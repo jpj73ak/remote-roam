@@ -1,0 +1,46 @@
+// The texts people read: the kind's and view's titles, the ticks' labels, the panel's words.
+
+import { roamPlugin } from "./plugin.ts";
+
+export const messages = roamPlugin.messages({
+	en: {
+		kindTitle: "Tailscale access",
+		view: "Status",
+		tickRead: "Read",
+		tickControl: "Control",
+		// The view.
+		hostname: "MagicDNS name",
+		tailnet: "Tailnet",
+		url: "Address",
+		serve: "Serve (tailnet)",
+		funnel: "Funnel (public)",
+		funnelUntil: "Funnel closes",
+		publicHost: "Public address",
+		peers: "Tailnet peers",
+		updatedAt: "Checked",
+		none: "None",
+		direct: "direct",
+		relay: "relay",
+		online: "online",
+		offline: "offline",
+		refresh: "Refresh",
+		serveOn: "Serve on",
+		serveOff: "Serve off",
+		funnelOn: "Funnel 1 h",
+		funnelOnLong: "Funnel 8 h",
+		funnelOff: "Funnel off",
+		loginLink: "Login link & QR",
+		inviteLink: "Invite link & QR",
+		scanTitle: "Scan to open",
+		lastError: "Last problem",
+		// The Share dialog's guest funnel.
+		funnelTitle: "Tailscale guests",
+		funnelLine: "Guest funnel:",
+		funnelOpen: "open",
+		funnelClosed: "closed",
+		funnel15m: "15 min",
+		funnel1h: "1 h",
+		funnel8h: "8 h",
+		funnel24h: "24 h",
+	},
+});
