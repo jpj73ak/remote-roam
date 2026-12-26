@@ -70,6 +70,14 @@ Then, once:
 Funneling needs Tailscale Funnel enabled for the tailnet (the first `funnel` names the page), and on Linux the
 `tailscale` CLI needs operator rights for config writes: `sudo tailscale set --operator=$USER` once.
 
+**If the install says `npm isn't available to this Pi`**: that Pi Roam build runs a Node that ships no npm, so it
+can't unpack npm sources. Clone this repository into the Pi's family plugin folder instead (every Pi there loads
+it), then start the Pi:
+
+```sh
+git clone https://github.com/jpj73ak/tailscale-roam.git ~/.config/pi/plugins/tailscale-roam
+```
+
 ## Requirements
 
 - Pi Roam 1.12 or newer, listening on loopback (the default).
