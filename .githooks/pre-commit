@@ -1,0 +1,30 @@
+#!/bin/sh
+# Secret scan before anything is committed: the working tree.
+# TruffleHog 3.101 exits 0 even on findings, so the hooks read its output for findings,
+# and refuse to pass when the scan itself failed (never silently green).
+# Skip once, knowingly, with: TRUFFLEHOG=0 git commit ...
+[ "${TRUFFLEHOG:-1}" = "1" ] || exit 0
+TRUFFLEHOG_BIN=$(command -v trufflehog || echo "$HOME/.local/bin/trufflehog")
+[ -x "$TRUFFLEHOG_BIN" ] || {
+	echo "trufflehog not found (PATH or ~/.local/bin) — install it:"
+	echo "  https://github.com/trufflesecurity/trufflehog"
+	echo "or commit once with TRUFFLEHOG=0."
+	exit 1
+}
+echo "trufflehog: scanning the tree for secrets..."
+exclude=.githooks/exclude
+[ -f "$exclude" ] && exclude_arg="-x $exclude" || exclude_arg=
+out=$("$TRUFFLEHOG_BIN" filesystem . --results=unverified,verified --no-update $exclude_arg 2>/dev/null)
+status=$?
+if printf '%s\n' "$out" | grep -q "Detector Type:"; then
+	printf '%s\n' "$out" | grep -E "Found|Detector Type:|Raw result:" | head -30
+	echo ""
+	echo "  Possible secrets above. Remove them, or commit once with TRUFFLEHOG=0 and fix the finding."
+	exit 1
+fi
+[ "$status" -eq 0 ] || {
+	echo "  trufflehog exited $status without a clean scan — treat as findings and check by hand:"
+	echo "    $TRUFFLEHOG_BIN filesystem . --results=unverified,verified"
+	exit 1
+}
+echo "trufflehog: nothing found."

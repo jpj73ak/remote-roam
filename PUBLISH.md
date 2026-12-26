@@ -2,22 +2,36 @@
 
 The repository is push-ready; these are the steps only you can do (they need your accounts).
 
-## 1. GitHub
+## 0. Secret scan (wired into the hooks)
+
+The repo's `.githooks/` run TruffleHog on every commit (working tree) and every push (whole history), and fail
+the git operation on any finding or on a failed scan. Enable them and install the binary:
+
+```sh
+git config core.hooksPath .githooks
+mkdir -p ~/.local/bin && curl -sfL \
+  https://github.com/trufflesecurity/trufflehog/releases/download/v3.101.0/trufflehog_3.101.0_linux_amd64.tar.gz \
+  | tar -xz -C ~/.local/bin trufflehog
+```
+
+The hooks also pass on this machine's own sweep: no personal names, hostnames, tailnet ids, tokens or session
+ids in any tracked file — the only such strings were two doc-comment examples in `contract.ts`, already
+rewritten to `pi.example.ts.net` before the history was published anywhere.
+
+## 1. GitHub — done at publish time
 
 ```sh
 cd tailscale-roam
-git init                       # done, with the first commit
-git remote add origin git@github.com:<you>/tailscale-roam.git
-git push -u origin main
-gh repo edit --add-topic pi-roam-plugin   # how Pi Roam users and GitHub search find plugins
+git init                                    # done, with the commits
+gh repo create tailscale-roam --public --source . --push
+gh repo edit --add-topic pi-roam-plugin     # how Pi Roam users and GitHub search find plugins
 ```
 
-## 2. package.json, once the remote exists
+## 2. package.json — done
 
-- Add `"repository": "github:<you>/tailscale-roam"` (the check asks for it once a remote exists).
-- Decide the npm name: `tailscale-roam` is free to take; a scope (`@<you>/tailscale-roam`) is nicer if you may
-  publish more plugins (the npm name plays no role in Pi Roam itself — the manifest's `name` does).
-- Drop `"private"` — it must never appear (npm refuses to publish such a package; it isn't set).
+`"repository": "github:jpj73ak/tailscale-roam"` is set; the npm name is `tailscale-roam` (a scope
+`@jpj73ak/…` is the alternative if more plugins follow; the npm name plays no role in Pi Roam itself).
+No `"private"` (npm would refuse such a package).
 
 ## 3. npm
 

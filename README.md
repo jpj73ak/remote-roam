@@ -28,6 +28,20 @@ Install it, and your Pi is a QR code away from any device you own — and one li
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` — the panel's buttons from a session's agents, each resolving the one access thing itself.
 
+## Secret scanning before GitHub
+
+The repository ships its own git hooks (`.githooks/`): a **pre-commit** scan of the working tree and a
+**pre-push** scan of the whole history, both [TruffleHog](https://github.com/trufflesecurity/trufflehog), failing
+the git operation on any finding (and on a failed scan — never silently green). They expect `trufflehog` on the
+`PATH` or in `~/.local/bin`, and run once you point git at them:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+An override exists for a scanned false positive, knowingly, once: `TRUFFLEHOG=0 git commit …` — then fix the
+finding and rewrite before pushing.
+
 ## The security model
 
 - Pi Roam keeps listening on **loopback only**; the plugin never rebinds it. Reachability comes from
