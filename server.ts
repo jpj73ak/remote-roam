@@ -382,14 +382,7 @@ export default defineFacet((host) => {
 						public: true,
 						handler: async () => ({ kind: "json" as const, value: MANIFEST }),
 					},
-					"GET /_tailscale-roam/sw.js": {
-						public: true,
-						handler: async () => ({
-							kind: "bytes" as const,
-							mime: "text/javascript",
-							read: async () => new TextEncoder().encode(SERVICE_WORKER),
-						}),
-					},
+					"GET /_tailscale-roam/sw.js": swRoute(),
 					"GET /_tailscale-roam/icon-192.png": iconRoute(192),
 					"GET /_tailscale-roam/icon-512.png": iconRoute(512),
 				},
@@ -400,8 +393,28 @@ export default defineFacet((host) => {
 	);
 });
 
-/** One icon route: the PNG at `size`, answered whole. */
-function iconRoute(size: number) {
+/**
+ * The worker script's route. A `kind: "bytes"` answer is a *ranged* read: the host calls `read(offset, length)` again
+ * and again, walking through the body until a read comes back short, so `read` must cut from `offset` and `size` must
+ * say how far the body goes - a read that answers the whole body whatever the offset streams it forever, and a browser
+ * assembling the worker script then grows its buffer until it dies (issue #1).
+ */
+export function swRoute() {
+	const bytes = new TextEncoder().encode(SERVICE_WORKER);
+	return {
+		public: true,
+		handler: async () => ({
+			kind: "bytes" as const,
+			mime: "text/javascript",
+			size: bytes.length,
+			inline: true as const,
+			read: async (offset: number, length: number) => bytes.subarray(offset, offset + length),
+		}),
+	};
+}
+
+/** One icon route: the PNG at `size`, answered whole (a ranged read like `swRoute`, at a declared `size`). */
+export function iconRoute(size: number) {
 	const body = ICONS.get(size);
 	return {
 		public: true,
@@ -410,7 +423,7 @@ function iconRoute(size: number) {
 			mime: "image/png",
 			size: body?.length,
 			inline: true as const,
-			read: async () => body ?? new Uint8Array(),
+			read: async (offset: number, length: number) => (body ?? new Uint8Array()).subarray(offset, offset + length),
 		}),
 	};
 }

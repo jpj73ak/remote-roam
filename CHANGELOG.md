@@ -12,3 +12,14 @@
 - Login and invite links rewritten to the `.ts.net` address, each with a terminal block-character and SVG QR code.
 - The PWA: web app manifest, icons, theme color and service worker, linked into every page's head.
 - The tools `status`, `serve`, `funnel`, `login-link` and `invite-link` for the session's agents.
+
+## 0.1.1 — 2026-12-26
+
+### Fixed
+
+- **The app-shell worker's route streamed forever.** A `kind: "bytes"` route answers a *ranged* read: the host walks
+  `read(offset, length)` through the body until a short read, so a route that ignores `offset` and answers the whole
+  body every call streams it without end. Chrome assembling that script grew its buffer to GiBs and crashed
+  (`WorkerClassicScriptLoader`, SIGILL) — the app's pages registered the worker on every load, so each visit to Pi Roam
+  brought the browser down. The route now declares its `size` and cuts each read from its offset (`swRoute()`,
+  `iconRoute()`); a test walks the ranged loop and fails if a body doesn't end (issue #1).
