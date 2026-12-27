@@ -33,18 +33,19 @@ gh repo edit --add-topic pi-roam-plugin     # how Pi Roam users and GitHub searc
 `@jpj73ak/…` is the alternative if more plugins follow; the npm name plays no role in Pi Roam itself).
 No `"private"` (npm would refuse such a package).
 
-## 3. npm — published through 0.1.1; the next publish is a normal one
+## 3. npm — published through 0.2.2; the next publish is a normal one
 
 ```sh
 npm publish --otp=<code>    # source only: no build, "type": "module", exports naming the contract
 ```
 
 Published so far: `0.0.0-stage` (the account's placeholder), `0.1.0`, `0.1.1` (the ranged-read fix, issue #1),
-`0.1.2`, and `0.2.0` (the current `latest`: recovery links, remove person, the panel's redesign). `0.2.2` is
-committed and waiting on a publish — it carries the unified panel, **Ways in** (with the tailcat bridge),
-**People** (who's who, sign-in links, remove person), the link ledger and its edits, and the remove-person fix
-(through `AllPeople.removePerson`). A stale package page (an npmjs.com render predating a readme) is fixed by
-re-adding the dist-tag: `npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
+`0.1.2`, `0.2.0` (recovery links, remove person, the panel's redesign) and `0.2.2` — the current `latest`: the
+unified panel, **Ways in** (with the tailcat bridge), **People** (who's who, sign-in links, remove person), the
+link ledger and its edits, and the remove-person fix (through `AllPeople.removePerson`). The published `0.2.2`
+tarball is 41 files, 78 kB — source only (`bridge.ts`, `ledger.ts`, `who.ts`, the three new test files: present).
+A stale package page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
+`npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
 
 If `npm publish` fails with `404 Not Found - PUT https://registry.npmjs.org/tailscale-roam`, check the token
 first: `npm whoami` must name the owner (`jpj73`). A `401 Unauthorized` there means the token in `~/.npmrc` is
