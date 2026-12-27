@@ -118,8 +118,8 @@ export const AccessKind = roamPlugin.thing("access", {
 /** The one access thing's id, as `OneThing { kind }` takes it. */
 export const ACCESS_KIND = AccessKind.name;
 
-/** One person of this Pi, as the recovery remote lists them. */
-export const PersonRow = obj({ person: PersonId, name: str({ max: 300 }) });
+/** One person of this Pi, as the recovery remote lists them (`owner`: never removable). */
+export const PersonRow = obj({ person: PersonId, name: str({ max: 300 }), owner: bool() });
 export type PersonRowData = Static<typeof PersonRow>;
 
 /** What a recovery link method answers: the URL, its expiry, and the QR code as terminal text and SVG. */

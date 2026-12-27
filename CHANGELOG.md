@@ -1,3 +1,25 @@
+## [0.2.0] — 2026-12-27
+
+### Added
+
+- **Remove person (owner only).** A two-step "Remove person…" in the recovery section calls Pi Roam's own
+  `AllPeople.removePerson`: one commit takes the person's row, every role row and group membership naming them,
+  and revokes the invite links they made; the sign-in plugin's removed-persons step then ends their sign-ins and
+  closes their links. Owners are never removable, and the button hides for them.
+- **The panel's look.** Status chips for Serve and Funnel (the funnel's closing time in the chip), a key–value
+  block for the addresses with copy buttons, a Links & QR section, peer rows with an online dot, a path chip and
+  traffic sizes, and the recovery section above the peers.
+
+### Added Pi Roam mints a person's device sign-in link only from one of that
+  person's own signed-in browsers, so a person locked out of all of them has no way back into their existing
+  account. The panel's new **Recovery sign-in link** section (owner only, `admitOwner`-gated server remote,
+  deliberately never an agent tool) mints a one-time, 10-minute device link through Pi Roam's own `DeviceLinks`
+  store for an **existing** person's row — no duplicate person, all roles kept — at the Pi's configured public
+  address (so it works over Serve with the funnel off), with a QR code to scan. An asked origin is accepted only
+  when this Pi answers on it. See the README's "Where it fits" and "What it adds" for the honest caveat: the
+  owner can sign a browser in as another person, and that is why the capability exists and why it stays
+  owner-only.
+
 ## [0.1.2] — 2026-12-26
 
 ### Added
@@ -30,17 +52,3 @@
   (`WorkerClassicScriptLoader`, SIGILL) — the app's pages registered the worker on every load, so each visit to Pi Roam
   brought the browser down. The route now declares its `size` and cuts each read from its offset (`swRoute()`,
   `iconRoute()`); a test walks the ranged loop and fails if a body doesn't end (issue #1).
-
-## 0.2.0 — 2026-12-27
-
-### Added
-
-- **Recovery sign-in links, owner only.** Pi Roam mints a person's device sign-in link only from one of that
-  person's own signed-in browsers, so a person locked out of all of them has no way back into their existing
-  account. The panel's new **Recovery sign-in link** section (owner only, `admitOwner`-gated server remote,
-  deliberately never an agent tool) mints a one-time, 10-minute device link through Pi Roam's own `DeviceLinks`
-  store for an **existing** person's row — no duplicate person, all roles kept — at the Pi's configured public
-  address (so it works over Serve with the funnel off), with a QR code to scan. An asked origin is accepted only
-  when this Pi answers on it. See the README's "Where it fits" and "What it adds" for the honest caveat: the
-  owner can sign a browser in as another person, and that is why the capability exists and why it stays
-  owner-only.

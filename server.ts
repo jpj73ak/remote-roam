@@ -353,15 +353,16 @@ export default defineFacet((host) => {
 				listPeople: async (_input, ctx) => {
 					const people = await ctx.get(People, {});
 					const roles = await ctx.get(RolePersons, { workspace: PI_WORKSPACE });
+					const theOwner = String((await people.owner({}, ctx)).person);
 					const ids = new Set<string>([
 						...(roles.persons.value as readonly PersonId[]).map(String),
 						// The owner: role rows may name nobody, but the owner can always sign in as anyone here.
-						String((await people.owner({}, ctx)).person),
+						theOwner,
 					]);
-					const rows: { person: PersonId; name: string }[] = [];
+					const rows: { person: PersonId; name: string; owner: boolean }[] = [];
 					for (const id of ids) {
 						const known = await people.named({ person: id as PersonId }, ctx);
-						if (known !== null) rows.push({ person: id as PersonId, name: known.name });
+						if (known !== null) rows.push({ person: id as PersonId, name: known.name, owner: id === theOwner });
 					}
 					return rows.sort((a, b) => a.name.localeCompare(b.name));
 				},

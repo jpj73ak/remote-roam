@@ -52,6 +52,11 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   Serve with the funnel off, and is gated `admitOwner` on the server: **never an agent tool**, so a guest
   session's agent cannot mint a person's sign-in link. It does give the owner the power to sign a browser in as
   another person — a capability stock Pi Roam withholds — which is why it exists and why it stays owner-only.
+- **Remove person (owner only).** The same section's two-step **Remove person…** calls Pi Roam's own
+  `AllPeople.removePerson`: one commit takes the person's row, every role row and group membership naming them,
+  and revokes the invite links they made; the sign-in plugin then ends their sign-ins and closes their links.
+  Owners are never removable, the button hides for them, and rows they set for others keep. The irreversible
+  kind of goodbye — the softer one (end just their sign-ins, keep the account) stays in Pi Roam's own hands.
 
 ## Secret scanning before GitHub
 

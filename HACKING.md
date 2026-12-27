@@ -1,16 +1,22 @@
-# Hacking on tailscale-roam without npm
+# Hacking on tailscale-roam
 
-This repository was built on a machine that ships no `npm`, so its `node_modules` are managed by hand:
+## Where `node_modules` comes from
 
-- `node_modules/@earendil-works/pi-roam` is a **symlink** to the running Pi's package (the peer dependency, the
-  same instance the plugin runs against).
-- `node_modules/qrcode`, `dijkstrajs` and `pngjs` are **vendored** from the npm registry's tarballs (`qrcode`'s
-  dependencies), matching the versions `package.json` declares.
+Two ways, both fine:
 
-Anything installing this package from npm never sees this: `npm install` restores the same tree normally, and no
-`package-lock.json` is shipped (Pi Roam accepts a hand-managed `node_modules` without one).
+- **With npm** (this machine has one via nvm; the Pi's own Node ships none): `npm install` builds the normal
+  tree. Note a build quirk some machines hit: `pi-roam plugin install npm:…` looks for an npm bundled where Pi's
+  own Node lives (`<install>/node/lib/node_modules/npm`); a build that ships none refuses with "npm isn't
+  available to this Pi" — link one there, or install a folder source by clone instead (the README's install
+  section has the fallback).
+- **Without npm** (the original state of this machine): `node_modules/@earendil-works/pi-roam` is a **symlink**
+  to the running Pi's package (the peer dependency, the same instance the plugin runs against), and
+  `node_modules/qrcode`, `dijkstrajs` and `pngjs` are **vendored** from the registry's tarballs (`qrcode`'s
+  dependencies), matching the versions `package.json` declares. No `package-lock.json` ships: `npm install`
+  restores the same tree for anyone who installs the package, and Pi Roam accepts a hand-managed
+  `node_modules` without one.
 
-## Commands on such a machine
+## Commands
 
 `pi-roam` and `node` are not on the PATH; use the running install's own:
 
@@ -19,11 +25,25 @@ NODE=/home/<you>/.local/share/pi/install/pi-roam/<build>/node/bin/node
 CLI=/home/<you>/.local/share/pi/install/pi-roam/<build>/node_modules/@earendil-works/pi-roam/dist/pi-roam.js
 
 $NODE $CLI plugin check .
-cd tailscale-roam && $NODE --import @earendil-works/pi-roam/v1/testing/register --test "test/*.test.ts"
+$NODE --disable-warning=ExperimentalWarning \
+      --import @earendil-works/pi-roam/v1/testing/register --test "test/*.test.ts"
 ```
 
-Vendoring a package by hand (the registry tarballs carry read-only directory modes; unpack with Python's
-`tarfile` and fix the modes afterwards, or extract and `chmod -R u+rwX`).
+**The tests need Node ≥ 26** (the register uses test-runner APIs newer distributions lack — under Node 22 they
+fail with `getTestContext is not a function`; that is the harness, not the plugin). `package.json`'s `engines`
+says the same.
+
+## Two contracts to respect
+
+- **`kind: "bytes"` routes answer a ranged read.** The host calls `read(offset, length)` again and again,
+  walking the body until a read comes back short — so `read` must cut from `offset` and `size` must declare how
+  far the body goes. A stateless `read` that answers the whole body every call streams it forever (the #1
+  crash: a browser assembling that worker script grew its buffer until it died). `swRoute()` and `iconRoute()`
+  are the shapes to copy, and `test/pwa.test.ts` walks the loop so the bug cannot return silently.
+- **`own.server.ts` binds to Pi Roam's own `DeviceLinks` store** by contract name, version and schema
+  fingerprint (Chord resolves a `local` contract that way, so public `/v1` imports suffice). If a future Pi
+  Roam changes `pi.sign-in`'s device-links contract, `pi-roam plugin check` and the tests are where the drift
+  shows — update the reference's `members` to the new shape then, nothing else.
 
 ## Applying changes
 

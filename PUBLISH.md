@@ -33,13 +33,18 @@ gh repo edit --add-topic pi-roam-plugin     # how Pi Roam users and GitHub searc
 `@jpj73ak/…` is the alternative if more plugins follow; the npm name plays no role in Pi Roam itself).
 No `"private"` (npm would refuse such a package).
 
-## 3. npm
+## 3. npm — published through 0.1.1; the next publish is a normal one
 
 ```sh
-npm publish        # source only: no build, "type": "module", exports naming the contract
+npm publish --otp=<code>    # source only: no build, "type": "module", exports naming the contract
 ```
 
-## 3. The "buy me a beer" links — done once you have a Ko-fi page
+Published so far: `0.0.0-stage` (the account's placeholder), `0.1.0`, `0.1.1` (the ranged-read fix, issue #1).
+`0.2.0` (recovery links, remove person, the panel's redesign) is committed and waiting on a publish. A stale
+package page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
+`npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
+
+## 4. The "buy me a beer" links — done once you have a Ko-fi page
 
 Create a free page at [ko-fi.com](https://ko-fi.com), pick your handle, then put that handle in place of
 `YOUR-KO-FI-NAME` in the three spots that already wait for it:
@@ -54,7 +59,7 @@ One search-and-replace covers all three. If you'd rather take recurring sponsors
 Note: the Ko-fi handle is a public username, and the pre-push TruffleHog hook scans for secrets, not usernames —
 no conflict. But pick a handle you're happy to have tied to this repository.
 
-## 4. Verify a clean-room install
+## 5. Verify a clean-room install
 
 On any machine with npm and a spare Pi (or a second Pi of your own):
 
@@ -65,7 +70,16 @@ pi-roam plugin install npm:tailscale-roam   # or Add plugin on the Plugins page
 Check: the plugin builds with npm-installed `node_modules` (no vendored tree), the panel seeds and reads, Serve
 comes up, the funnel opens and closes itself after a short duration, and `pi-roam plugin check` stays clean.
 
-## 5. Screenshots for the README
+## 6. Screenshots for the README — still pending
 
-Two images sell it: the Settings panel (address, peers, Serve/Funnel, QR) and the Share dialog's "Tailscale
-guests" block. Drop them into `docs/` and reference them in README.md.
+Two images sell it: the Settings panel (chips, addresses, Links & QR, recovery, peers) and the Share dialog's
+"Tailscale guests" block. Drop them into `docs/` and reference them in README.md.
+
+## Done
+
+- GitHub: repository pushed, topics set, hooks enforced on every commit and push; commit authorship uses
+  GitHub's noreply address (`123202432+jpj73ak@users.noreply.github.com`) — the history was rewritten once for
+  that and force-pushed, so no personal email appears in any commit.
+- npm: through `0.1.1` (`latest`).
+- Clean-room proof: a scratch Pi installed the plugin from the registry, `plugin check` clean, tests 6/6 under
+  Node 26, the PWA routes served — the scratch Pi was removed afterwards.
