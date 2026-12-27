@@ -1,3 +1,10 @@
+## [0.1.2] — 2026-12-26
+
+### Added
+
+- Funding links: Ko-fi (`jpj73ak`) as npm's `funding` field (the "Fund" button on the package page), a sponsor
+  button on GitHub (`.github/FUNDING.yml`), and a README badge and section.
+
 ## [0.1.0]
 
 ### Added
@@ -13,7 +20,7 @@
 - The PWA: web app manifest, icons, theme color and service worker, linked into every page's head.
 - The tools `status`, `serve`, `funnel`, `login-link` and `invite-link` for the session's agents.
 
-## 0.1.1 — 2026-12-26
+## [0.1.1] — 2026-12-26
 
 ### Fixed
 
