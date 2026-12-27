@@ -2,11 +2,22 @@
 // rewritten row), the dead-man's switch that closes the funnel of itself, and the PWA's pieces — the web app manifest,
 // its icons, a tiny service worker, and the head script that links them into every page.
 
-import { defineFacet, type Ctx } from "@earendil-works/pi-roam/v1";
-import { Http, PageHeadScripts, PublicAddresses, ServerRuntime, thingServer, type Context } from "@earendil-works/pi-roam/v1/server";
+import { defineFacet, type Ctx, PI_WORKSPACE, type PersonId } from "@earendil-works/pi-roam/v1";
+import {
+	admitOwner,
+	Http,
+	PageHeadScripts,
+	People,
+	PublicAddresses,
+	RolePersons,
+	ServerRuntime,
+	thingServer,
+	type Context,
+} from "@earendil-works/pi-roam/v1/server";
 import { ICONS } from "./assets.ts";
-import { AccessId, AccessKind, type StatusData } from "./contract.ts";
+import { AccessId, AccessKind, type RecoveryData, SignInRecovery, type StatusData } from "./contract.ts";
 import { roamPlugin } from "./plugin.ts";
+import { DeviceLinks, deviceLinkUrl } from "./own.server.ts";
 import QRCode from "qrcode";
 import { serveStore, AccessStore } from "./store.ts";
 import {
@@ -293,6 +304,80 @@ export default defineFacet((host) => {
 			runtimeRef = self.registry(ServerRuntime);
 			return {};
 		},
+	);
+	// The owner's recovery links: Pi Roam's native device sign-in for an EXISTING person's row, for the moment every
+	// browser they signed in with is gone (stock Pi Roam mints a person's device link only from one of that person's
+	// own signed-in browsers). Owner only (`admitOwner`); deliberately never an agent tool, so a guest session's
+	// agent cannot mint a person's sign-in link. See contract.ts for the why.
+	host.serve(
+		SignInRecovery,
+		(_params, _principal, _admitted, self) => {
+			const addresses = self.registry(PublicAddresses);
+			const router = self.registry(Http);
+			/** Where a link opens: the configured public address first, else the router's admitted host names. */
+			const configuredOrigin = (): string | undefined => {
+				const host = (addresses.value ?? []).find((address) => address.kind === "host");
+				return host?.origin;
+			};
+			/** The host names the router admits: the start's `--public-host` names (an array from one contribution,
+			 * merged to a keyed object across contributions — both shapes name hosts). */
+			const admittedHosts = (): readonly string[] => {
+				const hosts = (router.value as { hosts?: unknown } | undefined)?.hosts;
+				const names = Array.isArray(hosts)
+					? hosts.map((entry) => (typeof (entry as { name?: string } | undefined)?.name === "string" ? (entry as { name: string }).name : ""))
+					: hosts !== undefined && typeof hosts === "object"
+						? Object.keys(hosts as Record<string, unknown>)
+						: [];
+				return names.filter((name) => name !== "");
+			};
+			/** Where the link goes. No asked origin: this Pi's own address. An asked one: only an address this Pi
+			 * answers on (or, on a Pi with no public address at all — a loopback or test Pi — the owner's own). */
+			const originOf = (asked: string | undefined): string => {
+				const configured = configuredOrigin();
+				if (asked !== undefined) {
+					const base = new URL(asked);
+					if (base.protocol !== "http:" && base.protocol !== "https:") throw new Error("invalid link origin");
+					if (configured !== undefined || admittedHosts().length > 0) {
+						const admitted = new Set(admittedHosts());
+						if (configured !== undefined) admitted.add(new URL(configured).host);
+						if (!admitted.has(base.host)) throw new Error("that origin is not an address this Pi answers on");
+					}
+					return base.origin;
+				}
+				if (configured !== undefined) return configured;
+				const first = admittedHosts()[0];
+				if (first !== undefined) return `https://${first}`;
+				throw new Error("No public address is set: add your .ts.net host name in Settings → Public address first.");
+			};
+			return {
+				listPeople: async (_input, ctx) => {
+					const people = await ctx.get(People, {});
+					const roles = await ctx.get(RolePersons, { workspace: PI_WORKSPACE });
+					const ids = new Set<string>([
+						...(roles.persons.value as readonly PersonId[]).map(String),
+						// The owner: role rows may name nobody, but the owner can always sign in as anyone here.
+						String((await people.owner({}, ctx)).person),
+					]);
+					const rows: { person: PersonId; name: string }[] = [];
+					for (const id of ids) {
+						const known = await people.named({ person: id as PersonId }, ctx);
+						if (known !== null) rows.push({ person: id as PersonId, name: known.name });
+					}
+					return rows.sort((a, b) => a.name.localeCompare(b.name));
+				},
+				makeLink: async ({ person, origin }, ctx): Promise<RecoveryData> => {
+					const people = await ctx.get(People, {});
+					const known = await people.named({ person }, ctx);
+					if (known === null) throw new Error("That person is no longer in this Pi.");
+					const links = await ctx.get(DeviceLinks, {});
+					const { token, expiresAt } = await links.mint({ person }, ctx);
+					const url = deviceLinkUrl(originOf(origin), token);
+					const { qr, svg } = await qrOf(url);
+					return { url, expiresAt, qr, svg };
+				},
+			};
+		},
+		{ admit: admitOwner },
 	);
 	// The dead-man's switch's memory: a funnel armed before a restart closes as soon as its time has passed, even
 	// if nobody opens the panel; and a live server's shutdown hooks go in now (a test's exit closes nothing).

@@ -2,20 +2,29 @@
 // kinds, and a login (or invite) link with its QR code. Configuration: one in Pi, shown on the Settings face.
 
 import { Button, Stack, Text } from "@earendil-works/elanor-react";
-import { useState } from "react";
-import { defineFacet, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
+import { useCallback, useEffect, useState } from "react";
+import { BACKGROUND_CONTEXT, defineFacet, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	LanIcon,
 	type ThingViewProps,
 	thingPage,
 	useAction,
+	useHeld,
 	useMessages,
 	useThing,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { ShareParts, type SharePartProps } from "@earendil-works/pi-roam/v1/web/things";
-import { AccessKind, AccessView, type LinkData, type StatusData } from "./contract.ts";
+import {
+	AccessKind,
+	AccessView,
+	type LinkData,
+	type PersonRowData,
+	type RecoveryData,
+	SignInRecovery,
+	type StatusData,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 
 /** What the view reads: the whole state. */
@@ -80,6 +89,93 @@ function GuestFunnelPart(_props: SharePartProps) {
 				)}
 			</Stack>
 			<ErrorLine text={action.error} />
+		</Stack>
+	);
+}
+
+/**
+ * The owner's recovery section: a sign-in link for an existing person's row, when every browser they signed in with
+ * is gone. The remote's admission is owner-only, so a non-owner's hold never becomes ready and this draws nothing.
+ */
+function RecoverySection() {
+	const { t } = useMessages(messages);
+	const hold = useHeld(SignInRecovery, {}, []);
+	const ready = hold.kind === "ready" ? hold.held : undefined;
+	const [people, setPeople] = useState<readonly PersonRowData[]>([]);
+	const [person, setPerson] = useState<string>("");
+	const [made, setMade] = useState<RecoveryData | undefined>(undefined);
+	const [copied, setCopied] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const load = useCallback(async (target: NonNullable<typeof ready>) => {
+		setError(null);
+		try {
+			const rows = (await target.plain.listPeople({}, BACKGROUND_CONTEXT)) as readonly PersonRowData[];
+			setPeople(rows);
+			setPerson((current) => (rows.some((row) => row.person === current) ? current : (rows[0]?.person ?? "")));
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+		}
+	}, []);
+	useEffect(() => {
+		if (ready !== undefined) void load(ready);
+	}, [ready, load]);
+	if (ready === undefined) return null;
+	const make = async () => {
+		if (person === "") return;
+		setError(null);
+		try {
+			const answer = (await ready.plain.makeLink({ person, origin: window.location.origin }, BACKGROUND_CONTEXT)) as RecoveryData;
+			setMade(answer);
+			setCopied(false);
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+		}
+	};
+	const chosen = people.find((row) => row.person === person);
+	return (
+		<Stack gap="small" data-tailscale-recovery>
+			<Text kind="title">{t("recoveryTitle")}</Text>
+			<Text>{t("recoveryLine")}</Text>
+			<Stack gap="small" direction="row">
+				<select
+					value={person}
+					onChange={(event) => {
+						setPerson(event.target.value);
+						setMade(undefined);
+					}}
+					style={{ flex: 1 }}
+				>
+					{people.map((row) => (
+						<option key={row.person} value={row.person}>{row.name}</option>
+					))}
+				</select>
+				<Button pending={false} disabled={person === ""} onClick={() => void make()}>{t("recoveryMake")}</Button>
+			</Stack>
+			{made !== undefined && (
+				<Stack gap="small" data-tailscale-recovery-link>
+					<Text>{t("recoveryFor").replace("{name}", chosen?.name ?? "")}</Text>
+					<Text data-tailscale-recovery-url>{made.url}</Text>
+					<Stack gap="small" direction="row">
+						<Button
+							pending={false}
+							onClick={() =>
+								void navigator.clipboard
+									.writeText(made.url)
+									.then(() => setCopied(true))
+									.catch(() => {})
+							}
+						>
+							{copied ? t("recoveryCopied") : t("recoveryCopy")}
+						</Button>
+					</Stack>
+					<span
+						data-tailscale-recovery-qr
+						style={{ background: "#fff", padding: 8, borderRadius: 8, alignSelf: "flex-start" }}
+						dangerouslySetInnerHTML={{ __html: made.svg }}
+					/>
+				</Stack>
+			)}
+			<ErrorLine text={error} />
 		</Stack>
 	);
 }
@@ -219,6 +315,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 					<ErrorLine text={action.error ?? link.error} />
 				</>
 			)}
+			<RecoverySection />
 		</Stack>
 	);
 }

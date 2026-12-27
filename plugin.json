@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "tailscale.roam",
-	"version": "0.1.2",
+	"version": "0.2.0",
 	"title": "Tailscale Roam",
 	"description": "Tailscale access for this Pi: serve Pi Roam over the tailnet's MagicDNS hostname, a dead-man's-switch funnel for guests, tailnet peer status, and scannable login and invite QR codes.",
 	"requires": []

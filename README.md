@@ -43,6 +43,15 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` — the panel's buttons from a session's agents, each resolving the one access thing itself.
+- **Recovery sign-in links (owner only).** Stock Pi Roam mints a person's device sign-in link only from one of
+  that person's own signed-in browsers — so a person locked out of all of them (an incognito-only visit, a lost
+  device) has no way back into their existing account, and an invite link signed in the wrong browser mints a
+  duplicate person instead. The panel's **Recovery sign-in link** section lets the Pi's owner make a one-time,
+  10-minute device link that signs the person back into their **existing** row with all its roles — with a QR
+  code to scan. It mints through Pi Roam's own `DeviceLinks` store (no new person is ever created), works over
+  Serve with the funnel off, and is gated `admitOwner` on the server: **never an agent tool**, so a guest
+  session's agent cannot mint a person's sign-in link. It does give the owner the power to sign a browser in as
+  another person — a capability stock Pi Roam withholds — which is why it exists and why it stays owner-only.
 
 ## Secret scanning before GitHub
 

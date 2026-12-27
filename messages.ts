@@ -42,5 +42,12 @@ export const messages = roamPlugin.messages({
 		funnel1h: "1 h",
 		funnel8h: "8 h",
 		funnel24h: "24 h",
+		// The owner's recovery section.
+		recoveryTitle: "Recovery sign-in link",
+		recoveryLine: "Locked out of every signed-in browser? Make a one-time sign-in link for an existing person's account — it lasts 10 minutes, signs in as their roles, and replaces their previous unused link.",
+		recoveryMake: "Make link",
+		recoveryFor: "One-time sign-in link for {name}:",
+		recoveryCopy: "Copy link",
+		recoveryCopied: "Copied",
 	},
 });

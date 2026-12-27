@@ -2,7 +2,23 @@
 // MagicDNS name, whether Serve and Funnel are on, when the funnel closes, and the last snapshot of the tailnet's
 // peers. Read sees the state; Control (Admin's) drives Serve, Funnel and the links. Data only: every facet imports it.
 
-import { arr, bool, type IdOf, int, method, nul, obj, opt, str, type Static, union, viewer } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	EpochMs,
+	type IdOf,
+	int,
+	method,
+	nul,
+	obj,
+	opt,
+	PersonId,
+	Server,
+	str,
+	type Static,
+	union,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { roamPlugin } from "./plugin.ts";
 
@@ -101,6 +117,41 @@ export const AccessKind = roamPlugin.thing("access", {
 
 /** The one access thing's id, as `OneThing { kind }` takes it. */
 export const ACCESS_KIND = AccessKind.name;
+
+/** One person of this Pi, as the recovery remote lists them. */
+export const PersonRow = obj({ person: PersonId, name: str({ max: 300 }) });
+export type PersonRowData = Static<typeof PersonRow>;
+
+/** What a recovery link method answers: the URL, its expiry, and the QR code as terminal text and SVG. */
+export const RecoveryAnswer = obj({
+	url: str(),
+	expiresAt: EpochMs,
+	qr: str(),
+	svg: str(),
+});
+export type RecoveryData = Static<typeof RecoveryAnswer>;
+
+/**
+ * The owner's recovery remote (`tailscale.roam.sign-in-recovery`): native sign-in links for an EXISTING person's
+ * row, for the moment every browser they signed in with is gone. Stock Pi Roam mints a person's device link only
+ * from one of that person's own signed-in browsers (`MySignIns.linkDevice`), so a person locked out of all of them
+ * has no way back in without a duplicate person row. This remote mints through Pi Roam's own `DeviceLinks` store
+ * (no new person is ever created), and admits the Pi's owner alone (`admit: admitOwner` on the server) — it is
+ * deliberately NOT an agent tool, so a guest session's agent cannot mint a person's sign-in link.
+ */
+export const SignInRecovery = roamPlugin.remote("sign-in-recovery", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: {
+		/** The people of this Pi (root roles), by name. */
+		listPeople: method(obj({}), arr(PersonRow)),
+		/** A one-time sign-in link for that person's existing row, at this Pi's public address, with its QR code. */
+		makeLink: method(obj({ person: PersonId, origin: opt(str({ min: 1, max: 500 })) }), RecoveryAnswer),
+	},
+});
 
 /** An access thing's id. */
 export type AccessId = IdOf<typeof AccessKind>;
