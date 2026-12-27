@@ -1,5 +1,7 @@
 # Tailscale Roam
 
+[![Buy me a beer](https://img.shields.io/badge/🍺-Buy_me_a_beer-FF5E5B?logo=ko-fi&logoColor=white&labelColor=555555)](https://ko-fi.com/jpj73ak)
+
 Tailscale access for [Pi Roam](https://pi.dev), in place of Radius Roaming: Pi Roam stays bound to loopback (its
 DNS-rebinding guard intact) while Tailscale Serve answers for it at your machine's MagicDNS HTTPS address —
 `https://<your-host>.ts.net` — for your tailnet, or the whole internet through a **self-expiring funnel**.
@@ -96,6 +98,10 @@ git clone https://github.com/jpj73ak/tailscale-roam.git ~/.config/pi/plugins/tai
 
 - Pi Roam 1.12 or newer, listening on loopback (the default).
 - Tailscale installed and logged in on the machine (`tailscale` on the server's PATH).
+
+## Buy me a beer
+
+If the plugin saves you a config headache or two, a beer is always appreciated — [ko-fi.com/jpj73ak](https://ko-fi.com/jpj73ak) (any amount, no account needed on your side).
 
 ## Status
 

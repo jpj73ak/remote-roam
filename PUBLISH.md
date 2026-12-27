@@ -39,6 +39,21 @@ No `"private"` (npm would refuse such a package).
 npm publish        # source only: no build, "type": "module", exports naming the contract
 ```
 
+## 3. The "buy me a beer" links — done once you have a Ko-fi page
+
+Create a free page at [ko-fi.com](https://ko-fi.com), pick your handle, then put that handle in place of
+`YOUR-KO-FI-NAME` in the three spots that already wait for it:
+
+- `.github/FUNDING.yml` — GitHub shows a **"♥ Sponsor this project"** button in the repo sidebar.
+- `package.json`'s `funding` field — npmjs.com shows a **"Fund"** button next to the package name.
+- `README.md` — the 🍺 badge under the title and a short section near the bottom.
+
+One search-and-replace covers all three. If you'd rather take recurring sponsorships through GitHub itself, add a
+`sponsors:` line to `FUNDING.yml` (your GitHub username) — the repo button then covers both.
+
+Note: the Ko-fi handle is a public username, and the pre-push TruffleHog hook scans for secrets, not usernames —
+no conflict. But pick a handle you're happy to have tied to this repository.
+
 ## 4. Verify a clean-room install
 
 On any machine with npm and a spare Pi (or a second Pi of your own):

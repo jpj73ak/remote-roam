@@ -38,6 +38,10 @@
 	"dependencies": {
 		"qrcode": "1.5.4"
 	},
+	"funding": {
+		"type": "ko-fi",
+		"url": "https://ko-fi.com/jpj73ak"
+	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/jpj73ak/tailscale-roam.git"
