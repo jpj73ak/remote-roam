@@ -40,7 +40,9 @@ npm publish --otp=<code>    # source only: no build, "type": "module", exports n
 ```
 
 Published so far: `0.0.0-stage` (the account's placeholder), `0.1.0`, `0.1.1` (the ranged-read fix, issue #1).
-`0.2.0` (recovery links, remove person, the panel's redesign) is committed and waiting on a publish. A stale
+`0.2.2` is committed and waiting on a publish — it carries the unified panel, **Ways in** (with the tailcat
+bridge), **People** (who's who, sign-in links, remove person), the link ledger and its edits, and the recovery
+links/remove-person work of the unpublished `0.2.0` (plus its fix: remove person through `AllPeople`). A stale
 package page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
 `npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
 

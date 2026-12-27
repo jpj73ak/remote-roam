@@ -1,10 +1,11 @@
 {
 	"name": "tailscale-roam",
-	"version": "0.2.0",
-	"description": "Tailscale access for this Pi: serve Pi Roam over the tailnet's MagicDNS hostname, a dead-man's-switch funnel for guests, tailnet peer status, and scannable login and invite QR codes.",
+	"version": "0.2.2",
+	"description": "Tailscale and tailcat access for this Pi: serve over the tailnet's MagicDNS hostname, a dead-man's-switch funnel for guests, a tailcat bridge, people & who's who, a link ledger, recovery sign-in links, and scannable QR codes.",
 	"keywords": [
 		"pi-roam-plugin",
 		"tailscale",
+		"tailcat",
 		"serve",
 		"funnel",
 		"remote-access",

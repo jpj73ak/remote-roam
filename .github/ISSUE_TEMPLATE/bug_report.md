@@ -22,7 +22,7 @@ labels: bug
 
 ### Area (if you know)
 
-<!-- serve / funnel / peer panel / PWA & service worker / sign-in & invite links / other -->
+<!-- ways in (serve / funnel / tailcat bridge) / people (who's who, sign-in link, remove) / links & QR / link ledger / peers / PWA & service worker / sign-in & invite links / other -->
 
 ### Anything else
 

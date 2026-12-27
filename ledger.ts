@@ -1,0 +1,155 @@
+// The link ledger's storage: one row per link or QR minted here — what it was for, who the owner said it was for (and
+// the person it is bound to), the door it was made to travel, when it was made and when it stops working of itself.
+// Server code only: it checks no caller (the access kind's control tick decides who reaches it).
+
+import {
+	and,
+	arr,
+	EpochMs,
+	eq,
+	epochNow,
+	type FacetHost,
+	int,
+	isNull,
+	method,
+	nul,
+	obj,
+	opt,
+	type PiRoamPrincipal,
+	PersonId,
+	query,
+	str,
+	type Static,
+	union,
+	uuidv7,
+} from "@earendil-works/pi-roam/v1";
+import { type LedgerRowData, LedgerRow, LinkChannel, LinkId, LinkPurpose } from "./contract.ts";
+import { roamPlugin } from "./plugin.ts";
+
+/** A link as it is logged: everything of a ledger row but its id and its replacement, which the store decides. */
+export const NewLink = obj({
+	purpose: LinkPurpose,
+	person: union([nul(), PersonId]),
+	intendedFor: str({ max: 300 }),
+	channel: LinkChannel,
+	origin: str({ max: 400 }),
+	expiresAt: union([nul(), EpochMs]),
+});
+export type NewLinkData = Static<typeof NewLink>;
+
+/** One row per link minted here. */
+const Links = roamPlugin.table("links", {
+	version: 1,
+	columns: {
+		link: LinkId,
+		purpose: str<LinkPurpose>(),
+		person: opt(PersonId),
+		intendedFor: str(),
+		channel: str<LinkChannel>(),
+		origin: str(),
+		madeAt: EpochMs,
+		expiresAt: opt(EpochMs),
+		replacedAt: opt(EpochMs),
+	},
+	key: ["link"],
+	indexes: { by_made: ["madeAt"] },
+});
+
+/**
+ * The ledger's writes and reads: `log` records a freshly minted link (answering its new id), and a newer link of a
+ * kind that takes its older one's place — any owner login, a recovery link for the same person — marks the older
+ * `replacedAt`; `recent` answers the newest rows first.
+ */
+export const LedgerStore = roamPlugin.local("ledger", {
+	version: 1,
+	params: {},
+	members: {
+		/** Records one minted link and answers its id. */
+		log: method(obj({ link: NewLink }), LinkId),
+		/** The newest `limit` rows (100 by default, at most 200), newest first. */
+		recent: method(obj({ limit: opt(int()) }), arr(LedgerRow, { max: 200 })),
+		/** Puts the owner's words for who link `link` is for on its row (again); answers the row as it now stands. */
+		relabel: method(obj({ link: LinkId, intendedFor: str({ max: 300 }) }), LedgerRow),
+	},
+});
+
+/** Serves `LedgerStore` on `host`. */
+export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(LedgerStore, (_params, self) => {
+		const links = self.table(Links);
+		/** A stored row as the ledger reads it: its absent optionals as `null`, as the contract says. */
+		const toRow = (row: {
+			link: LinkId;
+			purpose: LinkPurpose;
+			person?: PersonId;
+			intendedFor: string;
+			channel: LinkChannel;
+			origin: string;
+			madeAt: EpochMs;
+			expiresAt?: EpochMs;
+			replacedAt?: EpochMs;
+		}): LedgerRowData => ({
+			link: row.link,
+			purpose: row.purpose,
+			person: row.person ?? null,
+			intendedFor: row.intendedFor,
+			channel: row.channel,
+			origin: row.origin,
+			madeAt: row.madeAt,
+			expiresAt: row.expiresAt ?? null,
+			replacedAt: row.replacedAt ?? null,
+		});
+		return {
+			log: ({ link }, ctx) =>
+				self.tx(async (tx) => {
+					const madeAt = epochNow();
+					const id = uuidv7() as LinkId;
+					// A newer link of a kind that puts its older one out of use: any owner login (Pi keeps one); a recovery
+					// link per person (Pi keeps one device link per person, a newer one making the older invalid). Marked
+					// before the new row is written: a write of the same transaction counts in the condition.
+					if (link.purpose === "owner-login") {
+						tx.updateWhere(links, (row) => and(eq(row.purpose, "owner-login"), isNull(row.replacedAt)), {
+							replacedAt: madeAt,
+						});
+					} else if (link.purpose === "recovery" && link.person !== null) {
+						const person = link.person;
+						tx.updateWhere(
+							links,
+							(row) => and(eq(row.purpose, "recovery"), eq(row.person, person), isNull(row.replacedAt)),
+							{ replacedAt: madeAt },
+						);
+					}
+					tx.put(links, {
+						link: id,
+						purpose: link.purpose,
+						intendedFor: link.intendedFor,
+						channel: link.channel,
+						origin: link.origin,
+						madeAt,
+						...(link.person === null ? {} : { person: link.person }),
+						...(link.expiresAt === null ? {} : { expiresAt: link.expiresAt }),
+					});
+					return id;
+				}, ctx),
+			recent: ({ limit }, ctx) =>
+				self.tx(async (tx) => {
+					const count = Math.min(Math.max(limit ?? 100, 1), 200);
+					const page = await tx.page(
+						links,
+						query(Links)
+							.orderBy((row) => row.madeAt, "desc")
+							.orderBy((row) => row.link, "desc"),
+						count,
+					);
+					return page.items.map(toRow);
+				}, ctx),
+			relabel: ({ link, intendedFor }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(links, { link });
+					if (row === undefined) throw new Error("That link is no longer in the ledger.");
+					tx.update(links, { link }, { intendedFor });
+					return toRow({ ...row, intendedFor });
+				}, ctx),
+		};
+	});
+}

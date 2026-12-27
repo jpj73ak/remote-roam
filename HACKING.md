@@ -33,7 +33,7 @@ $NODE --disable-warning=ExperimentalWarning \
 fail with `getTestContext is not a function`; that is the harness, not the plugin). `package.json`'s `engines`
 says the same.
 
-## Two contracts to respect
+## Three contracts to respect
 
 - **`kind: "bytes"` routes answer a ranged read.** The host calls `read(offset, length)` again and again,
   walking the body until a read comes back short — so `read` must cut from `offset` and `size` must declare how
@@ -44,6 +44,14 @@ says the same.
   fingerprint (Chord resolves a `local` contract that way, so public `/v1` imports suffice). If a future Pi
   Roam changes `pi.sign-in`'s device-links contract, `pi-roam plugin check` and the tests are where the drift
   shows — update the reference's `members` to the new shape then, nothing else.
+- **The tailcat bridge is a child process that must never outlive its welcome** (`bridge.ts`). `startBridge`
+  runs `tailcat serve --json --key=new --log <port>` — the ephemeral key is not optional (a saved default key
+  would make the address long-lived), the address comes from stdout's `{"listenAddr":"tc…"}` and never goes
+  into a ledger row, its time is a timer, a marker file (`~/.cache/pi-tailscale-roam/bridge.json`) lets
+  `killStaleBridge` end a child left by a crash or a reload (pid + `/proc/<pid>/cmdline` checked first), and
+  Pi Roam's shutdown hook stops it. Tests use a stand-in `tailcat` script through `$TAILCAT_BIN`
+  (`test/bridge.test.ts`); for a live tryout the binary is looked for at `$TAILCAT_BIN`,
+  `~/.cache/pi-tailscale-roam/tailcat`, then `PATH`.
 
 ## Applying changes
 

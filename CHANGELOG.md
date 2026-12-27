@@ -1,3 +1,50 @@
+## [0.2.2] — 2026-12-27
+
+### Added
+
+- **One unified panel.** Settings → Tailscale access is one designed flow of `Section`s: the address block (copy
+  buttons, Refresh, last problem), **Ways in**, **People**, **Links & QR**, **Link ledger**, and the tailnet
+  **peers** — one look throughout (heading, a line of what it is for, content).
+- **Ways in — three doors.** The tailnet (**Serve**) and the public **Funnel** as two state-chip rows with their
+  buttons, and the new **Tailcat bridge**: `tailcat serve` shares this Pi's own port behind one single-use `tc…`
+  address — no account, no public door. **30 min · 2 h · 8 h**; a fresh ephemeral key every run (`--key=new`); the
+  panel shows the address, the guest's one-liner (`tailcat forward --open-browser <address> 0:<port>`), its QR
+  code and the `[peer]`/`[conn]` access log (who connected, by node key, via DERP or a direct path). It closes of
+  itself at its time and dies with Pi Roam's shutdown; a stale child from a crash or reload is ended on load; a
+  second start replaces the first (the old address dies). The ledger records a `bridge` row — never the address.
+  New: `bridge` / `bridgeStart` / `bridgeStop` on the control tick, the `tailcat-bridge` agent tool, `bridge.ts`
+  (the binary at `$TAILCAT_BIN`, `~/.cache/pi-tailscale-roam/tailcat`, or on `PATH`), `test/bridge.test.ts` with a
+  stand-in `tailcat` (start, ledger, replace, stop, closing time).
+- **People — one row per person (owner only).** Their own name, the owner's words for who they really are
+  (**Who's who** — Member is Real Name: one alias per person, `who` / `aliasPerson`, the person's own name never
+  touched); a one-time **Sign-in link** for their existing account — the recovery link, now minted beside the
+  person and named for the ledger by their alias ("Real Name (Member)"); and **Remove person**. Viewers hold none of it.
+- **The link ledger.** Every link and QR made through the panel or the tools is recorded: its purpose (owner
+  login, invite, recovery, bridge), who the owner made it for (a typed name like "Real Name (Member)", or a person of
+  this Pi it is bound to), the door it was made to travel (Tailnet, Funnel or Bridge), the origin it opens at
+  (never its secret), when it was made, when it stops working of itself, and where it stands (`live`, `expired`,
+  or `replaced`: a fresh owner login replaces the older one; a newer recovery link for the same person replaces the
+  older one, as Pi Roam's device links do). A link made without a name is kept, listed apart under **Unnamed
+  links**. New: `ledger` on the control tick and the `ledger` agent tool.
+- **Mint-time recipient.** `inviteLink` takes `intendedFor` (a name) and `person` (bind to someone already in this
+  Pi; their name stands in for an empty name); the recovery `makeLink` takes `intendedFor` too. In **Links & QR**,
+  *who is this for?* comes first — type a name or pick a person (picking fills their name in) — then the invite
+  link, then its QR.
+- **Edit who a link is for, after the fact.** `relabel` on the control tick and the `relabel-link` agent tool put
+  the owner's words on a ledger row again — "Member" becomes "Real Name (Member)"; an empty name sets it back to unnamed.
+  Only the claim changes; the bound person and the link's other facts stay. Each ledger row has **Edit who it is
+  for** (Save / Cancel).
+- **New agent tools** beside the existing five: `ledger`, `relabel-link`, `who`, `alias-person`, `tailcat-bridge`.
+
+### Fixed
+
+- **Remove person now completes.** The second press ("Really remove {name}?") called `removePerson` on the
+  recovery remote's client, where it does not exist: it threw and left the row armed. It now goes through Pi
+  Roam's own `AllPeople.removePerson` (held as Pi Roam's All-people page holds it), and a failed removal disarms
+  the button and shows the error.
+- **Recovery links minted beside their person** (People's **Sign-in link**) so the person, their alias and the
+  link live on one row; the ledger row they add is named from the alias when there is one.
+
 ## [0.2.0] — 2026-12-27
 
 ### Added

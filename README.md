@@ -24,39 +24,66 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 
 ## What it adds
 
-- **The Tailscale access panel** (Settings → Tailscale access): your `.ts.net` address, whether Serve and Funnel
-  are on, when the funnel closes of itself, and every tailnet peer with its path kind — **direct WireGuard** or a
-  **DERP relay**. Buttons refresh the state, turn Serve on or off, open or close the funnel, and make a login or
-  invite link with its **QR code**.
+- **The Tailscale access panel** (Settings → Tailscale access): one panel for everything. Top:
+  your `.ts.net` address (copy button), MagicDNS name, tailnet and public address, *Checked … ago* with
+  **Refresh** and the last problem, if any. Then **Ways in**, **People**, **Links & QR**, **Link ledger**, and the
+  tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
+- **Ways in — three doors.**
+  - **Tailnet** — `tailscale serve` (Serve on/off): your own devices only, at `https://<your-host>.ts.net`.
+  - **Public funnel** — the whole internet, for a while: **1 h** · **8 h** and the closing time shown. The funnel
+    is a **dead-man's switch**: a timer closes it at the duration's end, Pi Roam's shutdown closes it, and after a
+    restart the marker file closes it the moment its time is past. A funnel opened outside the plugin is never
+    touched.
+  - **Tailcat bridge** — one person, no account, no public door: [`tailcat`](https://github.com/tailscale/tailcat)
+    `serve` shares this Pi's own port behind a single-use address (`tc…`), encrypted and hole-punched, a relay
+    only as the fallback. **30 min** · **2 h** · **8 h**; a fresh ephemeral key every run (`--key=new`); the
+    panel shows the address, the guest's one line (`tailcat forward --open-browser <address> 0:<port>`), its QR
+    code and the access log (node key; via DERP or direct). It closes of itself at its time and dies with Pi
+    Roam's shutdown; a second start replaces the first. The ledger notes a bridge row — never the address. The
+    binary is looked for at `$TAILCAT_BIN`, `~/.cache/pi-tailscale-roam/tailcat`, then `PATH` (static builds on
+    tailcat's GitHub releases; the cache copy is the fallback).
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
-  reach the Pi" are one screen apart. The funnel is a **dead-man's switch**: a timer closes it at the duration's
-  end, Pi Roam's shutdown closes it, and after a restart the marker file closes it the moment its time is past. A
-  funnel opened outside the plugin is never touched.
-- **Rewritten links.** A login link (`pi-roam login --link`) is rewritten from `http://127.0.0.1:<port>/…` to
-  `https://<your-host>.ts.net/…`. An invite link (made in a place's Share) opens at your Pi's public address —
-  add the `.ts.net` host name in **Public address** once and Pi Roam rewrites invites and device links itself;
-  the `invite-link` tool rewrites any localhost link you hand it.
-- **QR codes everywhere a link is made**: terminal block characters for the transcript, SVG for the panel —
-  scannable from a phone or tablet.
+  reach the Pi" are one screen apart.
+- **People — one row per person (owner only).**
+  - **Who's who** — your own words for who the people here really are (**Member is Real Name**): one
+    alias per person, listed by their own name with a field to say who they are, and Save. The alias is your claim
+    alone: the person's own name stays theirs (Pi Roam lets only the person rename themselves), and only Admin
+    reads it.
+  - **Sign-in link** — a one-time, 10-minute link that signs a browser in as that **existing** person with all
+    their roles, with a QR code to scan. Stock Pi Roam mints a person's device link only from one of that
+    person's own signed-in browsers, so someone locked out of all of them (an incognito-only visit, a lost
+    device) has no way back in without a duplicate person; this does, through Pi Roam's own `DeviceLinks` store
+    (no new person is ever created), and works over Serve with the funnel off. It is gated `admitOwner` on the
+    server and **never an agent tool**, so a guest session's agent cannot mint one. It does give the owner the
+    power to sign a browser in as another person — a capability stock Pi Roam withholds — which is why it exists
+    and why it stays owner-only. The ledger row it records is named from the person's alias when there is one.
+  - **Remove person…** — two-step, calling Pi Roam's own `AllPeople.removePerson`: one commit takes the person's
+    row, every role row and group membership naming them, and revokes the invite links they made; the sign-in
+    plugin then ends their sign-ins and closes their links. Owners are never removable, the button hides for
+    them, and rows they set for others keep. The irreversible kind of goodbye — the softer one (end just their
+    sign-ins, keep the account) stays in Pi Roam's own hands.
+- **Links & QR.** Send someone in from one place: say *who is this for* (type a name, or pick a person — picking
+  fills their name in), paste the invite link from Share, get it rewritten to the `.ts.net` address (or your
+  **Public address**) with a **QR code** — terminal block characters for the transcript, SVG for the panel. An
+  invite link made in a place's Share opens at your Pi's public address already once the host name is set; the
+  `invite-link` tool rewrites any localhost link you hand it. Beside it, a fresh **owner login link**
+  (`pi-roam login --link`, rewritten to the same address) for signing in on your own other device — one use,
+  10 minutes.
+- **The link ledger.** Every link and QR made through the panel or the tools is recorded: what it was for (owner
+  login, invite, recovery, bridge), **who you made it for** — a name you type (`Real Name (Member)`) or a person of this
+  Pi it is bound to — the door it was made to travel (**Tailnet**, **Funnel** or **Bridge**), the origin it opens
+  at (never the link's secret), when it was made, when it stops working of itself, and where it now stands
+  (`live`, `expired`, or `replaced` by a newer link of its kind — a fresh owner login, a newer recovery link for
+  the same person). A link made without a name is kept, listed apart under **Unnamed links**, so it is never lost
+  and never mistaken for a named one. Who you thought a link was for stays editable — **Edit who it is for** on
+  any ledger row, through `relabel` / `relabel-link` too; only that claim changes.
 - **The PWA.** Every page's head gets a web app manifest, icons, a theme color and a service worker:
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
-  `invite-link` — the panel's buttons from a session's agents, each resolving the one access thing itself.
-- **Recovery sign-in links (owner only).** Stock Pi Roam mints a person's device sign-in link only from one of
-  that person's own signed-in browsers — so a person locked out of all of them (an incognito-only visit, a lost
-  device) has no way back into their existing account, and an invite link signed in the wrong browser mints a
-  duplicate person instead. The panel's **Recovery sign-in link** section lets the Pi's owner make a one-time,
-  10-minute device link that signs the person back into their **existing** row with all its roles — with a QR
-  code to scan. It mints through Pi Roam's own `DeviceLinks` store (no new person is ever created), works over
-  Serve with the funnel off, and is gated `admitOwner` on the server: **never an agent tool**, so a guest
-  session's agent cannot mint a person's sign-in link. It does give the owner the power to sign a browser in as
-  another person — a capability stock Pi Roam withholds — which is why it exists and why it stays owner-only.
-- **Remove person (owner only).** The same section's two-step **Remove person…** calls Pi Roam's own
-  `AllPeople.removePerson`: one commit takes the person's row, every role row and group membership naming them,
-  and revokes the invite links they made; the sign-in plugin then ends their sign-ins and closes their links.
-  Owners are never removable, the button hides for them, and rows they set for others keep. The irreversible
-  kind of goodbye — the softer one (end just their sign-ins, keep the account) stays in Pi Roam's own hands.
+  `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
+  `alias-person`, `tailcat-bridge` — the panel's buttons from a session's agents, each resolving the one access
+  thing itself.
 
 ## Secret scanning before GitHub
 
@@ -82,6 +109,14 @@ finding and rewrite before pushing.
   **30 d**, closed on expiry, on shutdown, and instantly by hand.
 - For a guest with a Tailscale account, **node sharing** in the Tailscale admin console is tighter than the
   funnel (per-person reachability, no public exposure); the funnel is for everyone else.
+- The **link ledger** keeps a link's origin only — never its token, path or hash — and is readable by Admin alone
+  (its own tick): the owner sees who a link was made for and which door it was made to travel, nobody below.
+  **Who's who** (the owner's alias per person) is the same tick's, and never changes a person's own name.
+- The **tailcat bridge** exposes nothing publicly: like the rest of Tailscale's data plane it dials out to a DERP
+  relay to meet its one guest, then hole-punches a direct path — there is no listening port to scan. Each run
+  uses a fresh **ephemeral** key (`--key=new`, never a saved one), so the address is single-use and dies with the
+  process; the address itself is never stored (not in the ledger), the bridge closes of itself at its time and on
+  Pi Roam's shutdown, and a child left by a crash or reload is ended when the plugin loads.
 
 ## Install
 
@@ -112,6 +147,9 @@ git clone https://github.com/jpj73ak/tailscale-roam.git ~/.config/pi/plugins/tai
 
 - Pi Roam 1.12 or newer, listening on loopback (the default).
 - Tailscale installed and logged in on the machine (`tailscale` on the server's PATH).
+- For the tailcat bridge only: the `tailcat` binary — a static build from
+  [tailscale/tailcat](https://github.com/tailscale/tailcat) releases — at `$TAILCAT_BIN`,
+  `~/.cache/pi-tailscale-roam/tailcat`, or on `PATH`. Everything else works without it.
 
 ## Buy me a beer
 
@@ -119,9 +157,9 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 
 ## Status
 
-0.1.0, experimental: tested on one Linux machine against Tailscale 1.106, with one tailnet. The dead-man's
-switch's paths (timer, marker file, shutdown hooks) are the parts a second machine would test best. Issues and
-PRs welcome — see [CHANGELOG.md](CHANGELOG.md) for what changed.
+0.2.2, experimental: tested on one Linux machine against Tailscale 1.106 and tailcat 0.8.0, with one tailnet. The
+dead-man's switch's paths (timer, marker file, shutdown hooks — the funnel's and the bridge's) are the parts a
+second machine would test best. Issues and PRs welcome — see [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Developing
 

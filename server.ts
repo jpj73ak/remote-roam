@@ -2,7 +2,7 @@
 // rewritten row), the dead-man's switch that closes the funnel of itself, and the PWA's pieces — the web app manifest,
 // its icons, a tiny service worker, and the head script that links them into every page.
 
-import { defineFacet, type Ctx, PI_WORKSPACE, type PersonId } from "@earendil-works/pi-roam/v1";
+import { type Ctx, defineFacet, epochNow, epochOf, epochPlus, PI_WORKSPACE, type PersonId } from "@earendil-works/pi-roam/v1";
 import {
 	admitOwner,
 	Http,
@@ -15,10 +15,24 @@ import {
 	type Context,
 } from "@earendil-works/pi-roam/v1/server";
 import { ICONS } from "./assets.ts";
-import { AccessId, AccessKind, type RecoveryData, SignInRecovery, type StatusData } from "./contract.ts";
+import {
+	AccessId,
+	AccessKind,
+	type BridgeStateData,
+	type LedgerEntryData,
+	type LinkChannel,
+	type LinkState,
+	type RecoveryData,
+	SignInRecovery,
+	type StatusData,
+	type WhoRowData,
+} from "./contract.ts";
 import { roamPlugin } from "./plugin.ts";
 import { DeviceLinks, deviceLinkUrl } from "./own.server.ts";
 import QRCode from "qrcode";
+import { killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
+import { LedgerStore, serveLedger } from "./ledger.ts";
+import { serveWho, WhoStore } from "./who.ts";
 import { serveStore, AccessStore } from "./store.ts";
 import {
 	durationMs,
@@ -97,8 +111,9 @@ function armFunnelExpiry(until: number): void {
 	}
 }
 
-/** A Pi Roam shutdown: an armed funnel closes first, then the server may go. */
+/** A Pi Roam shutdown: the tailcat bridge and an armed funnel close first, then the server may go. */
 function shutdownHook(): void {
+	stopBridge();
 	if (armedUntil === 0 && !markerFunnelOpen()) return;
 	const marker = markerRead();
 	if (armedUntil !== 0 || (marker !== null && marker > Date.now())) funnelOffSync();
@@ -213,6 +228,40 @@ async function serveUp(port: number): Promise<void> {
 	await tailscale(["serve", "--bg", String(port)]);
 }
 
+// --- The link ledger -------------------------------------------------------
+
+/** How long an owner link lasts (as Pi Roam's own: 10 minutes, used once). */
+const OWNER_LINK_MS = 10 * 60_000;
+
+/** The door a link is minted to travel: the funnel when it is open to the public, else the tailnet. */
+function channelOf(funnelOn: boolean): LinkChannel {
+	return funnelOn ? "funnel" : "tailnet";
+}
+
+/** A link's origin (`scheme://host`), with nothing of its path, query or hash: safe to keep in the ledger. */
+function originOnly(url: string): string {
+	try {
+		return new URL(url).origin;
+	} catch {
+		return "";
+	}
+}
+
+/** The bridge's state with its address as a QR code (the panel's block characters and SVG). */
+async function bridgeAnswer(): Promise<BridgeStateData> {
+	const reading = readBridge();
+	if (reading.address === "") return { ...reading, qr: "", svg: "" };
+	const codes = await qrOf(reading.address);
+	return { ...reading, ...codes };
+}
+
+/** One ledger row as the panel reads it: the row, and where it stands now (replaced beats expired). */
+function withState(row: Omit<LedgerEntryData, "state">, now: number): LedgerEntryData {
+	const state: LinkState =
+		row.replacedAt !== null ? "replaced" : row.expiresAt !== null && row.expiresAt <= now ? "expired" : "live";
+	return { ...row, state };
+}
+
 // --- The QR codes ----------------------------------------------------------
 
 /** A link's QR code, as terminal text and as SVG markup. */
@@ -297,6 +346,10 @@ self.addEventListener("activate", function (event) {
 
 export default defineFacet((host) => {
 	serveStore(host);
+	serveLedger(host);
+	serveWho(host);
+	// A bridge left by an earlier generation or a crashed run ends here, before anything new is offered.
+	killStaleBridge();
 	// The base's runtime, for the live-server check and the port a close puts back.
 	host.serve(
 		roamPlugin.local("runtime", { version: 1, params: {}, members: {} }),
@@ -366,7 +419,7 @@ export default defineFacet((host) => {
 					}
 					return rows.sort((a, b) => a.name.localeCompare(b.name));
 				},
-				makeLink: async ({ person, origin }, ctx): Promise<RecoveryData> => {
+				makeLink: async ({ person, origin, intendedFor }, ctx): Promise<RecoveryData> => {
 					const people = await ctx.get(People, {});
 					const known = await people.named({ person }, ctx);
 					if (known === null) throw new Error("That person is no longer in this Pi.");
@@ -374,6 +427,21 @@ export default defineFacet((host) => {
 					const { token, expiresAt } = await links.mint({ person }, ctx);
 					const url = deviceLinkUrl(originOf(origin), token);
 					const { qr, svg } = await qrOf(url);
+					// The ledger: bound to the person it signs in; the owner's name for them when given, else their own.
+					const ledger = await ctx.get(LedgerStore, {});
+					await ledger.log(
+						{
+							link: {
+								purpose: "recovery",
+								person,
+								intendedFor: (intendedFor ?? "").trim() || known.name,
+								channel: channelOf((await funnelIsOn()) === true),
+								origin: originOnly(url),
+								expiresAt,
+							},
+						},
+						ctx,
+					);
 					return { url, expiresAt, qr, svg };
 				},
 			};
@@ -392,6 +460,8 @@ export default defineFacet((host) => {
 	thingServer(host, AccessKind, {
 		implement: ({ thing, self }) => {
 			const store = self.get(AccessStore, {});
+			const ledger = self.get(LedgerStore, {});
+			const whoStore = self.get(WhoStore, {});
 			publicAddresses ??= self.registry(PublicAddresses);
 			// The port this Pi listens on, as the base's runtime says it (read at the object's start).
 			const port = self.registry(ServerRuntime).value.listening?.()?.port ?? 0;
@@ -442,14 +512,122 @@ export default defineFacet((host) => {
 					const raw = await freshOwnerLink();
 					const url = rewriteLink(raw, status.hostname === "" ? "" : `https://${status.hostname}`);
 					const codes = await qrOf(url);
+					// The ledger: an owner's own login, bound to the owner (a fresh owner link puts the older one out of use).
+					const owner = await (await ctx.get(People, {})).owner({}, ctx);
+					await ledger.log(
+						{
+							link: {
+								purpose: "owner-login",
+								person: owner.person,
+								intendedFor: owner.name,
+								channel: channelOf(status.funnelOn),
+								origin: originOnly(url),
+								expiresAt: epochPlus(epochNow(), OWNER_LINK_MS),
+							},
+						},
+						ctx,
+					);
 					return { url, hostname: status.hostname, ...codes };
 				},
-				inviteLink: async ({ url }, ctx) => {
+				inviteLink: async ({ url, intendedFor, person }, ctx) => {
 					const status = await refresh(thing, store, ctx);
 					const host = status.publicHost !== "" ? status.publicHost : status.hostname;
 					const rewritten = rewriteLink(url, host === "" ? "" : `https://${host}`);
 					const codes = await qrOf(rewritten);
+					// The ledger: who the owner says it is for, and the person it is bound to when one is named. A blank name
+					// with a person bound takes that person's name; a link left unnamed is logged as `""` (the panel sets it
+					// apart).
+					let bound: PersonId | null = null;
+					let named = (intendedFor ?? "").trim();
+					if (person !== undefined) {
+						const known = await (await ctx.get(People, {})).named({ person }, ctx);
+						if (known === null) throw new Error("That person is no longer in this Pi.");
+						bound = known.person;
+						if (named === "") named = known.name;
+					}
+					await ledger.log(
+						{
+							link: {
+								purpose: "invite",
+								person: bound,
+								intendedFor: named,
+								channel: channelOf(status.funnelOn),
+								origin: originOnly(rewritten),
+								expiresAt: null,
+							},
+						},
+						ctx,
+					);
 					return { url: rewritten, hostname: host, ...codes };
+				},
+				ledger: async (_input, ctx) => {
+					const rows = await ledger.recent({ limit: 100 }, ctx);
+					const now = Date.now();
+					return rows.map((row) => withState(row, now));
+				},
+				relabel: async ({ link, intendedFor }, ctx) => {
+					const row = await ledger.relabel({ link, intendedFor: intendedFor.trim() }, ctx);
+					return withState(row, Date.now());
+				},
+				who: async (_input, ctx) => {
+					const people = await ctx.get(People, {});
+					const roles = await ctx.get(RolePersons, { workspace: PI_WORKSPACE });
+					const owner = await people.owner({}, ctx);
+					const notes = await whoStore.all({}, ctx);
+					const aliases = new Map(notes.map((note) => [String(note.person), note.alias]));
+					// The people of this Pi: its owner, whoever has a role at Pi, and anyone still named by a note.
+					const ids = new Set<string>([
+						String(owner.person),
+						...(roles.persons.value as readonly PersonId[]).map(String),
+						...aliases.keys(),
+					]);
+					const rows: WhoRowData[] = [];
+					for (const id of ids) {
+						const known = await people.named({ person: id as PersonId }, ctx);
+						if (known === null) continue;
+						rows.push({
+							person: known.person,
+							name: known.name,
+							alias: aliases.get(id) ?? "",
+							owner: String(known.person) === String(owner.person),
+						});
+					}
+					return rows.sort((a, b) => a.name.localeCompare(b.name) || a.person.localeCompare(b.person));
+				},
+				aliasPerson: async ({ person, alias }, ctx) => {
+					const people = await ctx.get(People, {});
+					const known = await people.named({ person }, ctx);
+					if (known === null) throw new Error("That person is no longer in this Pi.");
+					const trimmed = alias.trim();
+					await whoStore.set({ person, alias: trimmed }, ctx);
+					const owner = await people.owner({}, ctx);
+					return { person, name: known.name, alias: trimmed, owner: String(known.person) === String(owner.person) };
+				},
+				bridge: async (_input, _ctx) => bridgeAnswer(),
+				bridgeStart: async ({ duration, intendedFor }, ctx) => {
+					const ms = durationMs(duration);
+					if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+					if (port === 0) throw new Error("pi-roam: the server does not listen yet");
+					const reading = await startBridge(port, ms);
+					// The ledger records the bridge and who it is for — never the address, which is the capability itself.
+					await ledger.log(
+						{
+							link: {
+								purpose: "bridge",
+								person: null,
+								intendedFor: (intendedFor ?? "").trim(),
+								channel: "bridge",
+								origin: "",
+								expiresAt: reading.expiresAt === null ? null : epochOf(reading.expiresAt),
+							},
+						},
+						ctx,
+					);
+					return bridgeAnswer();
+				},
+				bridgeStop: async (_input, _ctx) => {
+					stopBridge();
+					return bridgeAnswer();
 				},
 			};
 		},

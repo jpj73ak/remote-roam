@@ -1,5 +1,6 @@
-// The access thing on the page: the panel — this Pi's tailnet address, Serve and Funnel, the peers with their path
-// kinds, and a login (or invite) link with its QR code. Configuration: one in Pi, shown on the Settings face.
+// The access thing on the page: one panel for everything — this Pi's tailnet address and its ways in (Serve, the
+// public funnel), the people here (who the owner says they are, a recovery sign-in link, remove), links and their QR
+// codes (with who each is for), the link ledger, and the tailnet's peers. Configuration: one in Pi, on Settings.
 
 import {
 	Button,
@@ -13,7 +14,7 @@ import {
 	Text,
 } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { BACKGROUND_CONTEXT, defineFacet, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
+import { AllPeople, BACKGROUND_CONTEXT, defineFacet, PI_WORKSPACE, type PersonId, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	LanIcon,
@@ -29,11 +30,14 @@ import { ShareParts, type SharePartProps } from "@earendil-works/pi-roam/v1/web/
 import {
 	AccessKind,
 	AccessView,
+	type BridgeStateData,
+	type LedgerEntryData,
 	type LinkData,
-	type PersonRowData,
+	type LinkId,
 	type RecoveryData,
 	SignInRecovery,
 	type StatusData,
+	type WhoRowData,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -63,6 +67,8 @@ const MONO: CSSProperties = { fontFamily: "ui-monospace, monospace", fontSize: "
 
 const MUTED: CSSProperties = { opacity: 0.7, fontSize: "12.5px" };
 
+const FIELD: CSSProperties = { ...SURFACE, ...MONO, minWidth: 0 };
+
 function Row({ gap = 10, between = false, style, children }: { gap?: number; between?: boolean; style?: CSSProperties; children: ReactNode }) {
 	return (
 		<div
@@ -79,6 +85,19 @@ function Row({ gap = 10, between = false, style, children }: { gap?: number; bet
 		>
 			{children}
 		</div>
+	);
+}
+
+/** One block of the panel: its heading, a line saying what it is for, and its content — the same look throughout. */
+function Section({ part, title, hint, children }: { readonly part: string; readonly title: string; readonly hint?: string; readonly children: ReactNode }) {
+	return (
+		<section data-tailscale-part={part} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+			<div>
+				<Heading level={3} size={5}>{title}</Heading>
+				{hint !== undefined && <Text style={MUTED}>{hint}</Text>}
+			</div>
+			{children}
+		</section>
 	);
 }
 
@@ -198,20 +217,399 @@ function LinkShow({ answer }: { readonly answer: LinkData | RecoveryData }) {
 	);
 }
 
-/** The access panel: the address, Serve and Funnel, the peers, the links' QR codes, and the owner's recovery. */
+/** The word each ledger purpose, channel and state is shown with (the messages' keys). */
+const PURPOSE_WORDS = {
+	"owner-login": "ledgerOwnerLogin",
+	invite: "ledgerInvite",
+	recovery: "ledgerRecovery",
+	bridge: "ledgerBridge",
+} as const;
+const CHANNEL_WORDS = { tailnet: "ledgerChannelTailnet", funnel: "ledgerChannelFunnel", bridge: "ledgerChannelBridge" } as const;
+const STATE_WORDS = { live: "ledgerStateLive", expired: "ledgerStateExpired", replaced: "ledgerStateReplaced" } as const;
+
+/** When something in the ledger happened, short ("27 Dec, 22:10"). */
+function whenOf(ms: number): string {
+	return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** One ledger row: who it is for (or Unnamed), what it is, the door it travels, when it was made, and where it stands. */
+function LedgerRow({
+	entry,
+	unnamed = false,
+	onRelabel,
+}: {
+	readonly entry: LedgerEntryData;
+	readonly unnamed?: boolean;
+	readonly onRelabel?: (link: LinkId, intendedFor: string) => Promise<boolean>;
+}) {
+	const { t } = useMessages(messages);
+	const [editing, setEditing] = useState(false);
+	const [draft, setDraft] = useState(entry.intendedFor);
+	const [saving, setSaving] = useState(false);
+	const made = t("ledgerMade").replace("{when}", whenOf(entry.madeAt));
+	const ends = entry.expiresAt === null ? "" : ` · ${t("ledgerEnds").replace("{when}", whenOf(entry.expiresAt))}`;
+	const save = async () => {
+		if (onRelabel === undefined) return;
+		setSaving(true);
+		const done = await onRelabel(entry.link, draft.trim());
+		setSaving(false);
+		if (done) setEditing(false);
+	};
+	return (
+		<Row gap={8} data-ledger-link={entry.link} style={SURFACE}>
+			{editing ? (
+				<>
+					<input
+						value={draft}
+						onChange={(event) => setDraft(event.target.value)}
+						placeholder={t("inviteForPlaceholder")}
+						aria-label={t("ledgerEdit")}
+						style={{ ...FIELD, flex: "1 1 140px" }}
+					/>
+					<Button hierarchy="secondary" pending={saving} disabled={saving} onClick={() => void save()}>
+						{t("ledgerSave")}
+					</Button>
+					<Button
+						hierarchy="secondary"
+						disabled={saving}
+						onClick={() => {
+							setDraft(entry.intendedFor);
+							setEditing(false);
+						}}
+					>
+						{t("ledgerCancel")}
+					</Button>
+				</>
+			) : (
+				<>
+					<strong style={{ fontSize: "13.5px" }}>{unnamed ? t("ledgerUnnamed") : entry.intendedFor}</strong>
+					{onRelabel !== undefined && (
+						<Button
+							hierarchy="secondary"
+							aria-label={t("ledgerEdit")}
+							onClick={() => {
+								setDraft(entry.intendedFor);
+								setEditing(true);
+							}}
+						>
+							{t("ledgerEdit")}
+						</Button>
+					)}
+				</>
+			)}
+			<Chip.Root variant="outline" density="compact">
+				<Chip.Label>{t(PURPOSE_WORDS[entry.purpose])}</Chip.Label>
+			</Chip.Root>
+			<Chip.Root variant="outline" density="compact" semantic={entry.channel === "funnel" ? "warning" : "neutral"}>
+				<Chip.Label>{t(CHANNEL_WORDS[entry.channel])}</Chip.Label>
+			</Chip.Root>
+			<span style={MUTED}>{made}{ends}</span>
+			<Chip.Root variant="soft" density="compact" semantic={entry.state === "live" ? "positive" : "neutral"}>
+				<Chip.Label>{t(STATE_WORDS[entry.state])}</Chip.Label>
+			</Chip.Root>
+		</Row>
+	);
+}
+
+/** The ledger: the named links in their order, then the unnamed ones apart, with the hint that they carry no name. */
+function LedgerSection({
+	ledger,
+	onRelabel,
+}: {
+	readonly ledger: readonly LedgerEntryData[] | undefined;
+	readonly onRelabel?: (link: LinkId, intendedFor: string) => Promise<boolean>;
+}) {
+	const { t } = useMessages(messages);
+	const entries = ledger ?? [];
+	const named = entries.filter((entry) => entry.intendedFor !== "");
+	const unnamed = entries.filter((entry) => entry.intendedFor === "");
+	return (
+		<Section part="ledger" title={t("ledgerTitle")} hint={t("ledgerLine")}>
+			{ledger !== undefined &&
+				(entries.length === 0 ? (
+					<Text style={MUTED}>{t("ledgerEmpty")}</Text>
+				) : (
+					<Stack gap="small">
+						{named.map((entry) => (
+							<LedgerRow key={entry.link} entry={entry} onRelabel={onRelabel} />
+						))}
+						{unnamed.length > 0 && (
+							<>
+								<Row gap={8} between>
+									<span style={{ fontSize: "12.5px", fontWeight: 600 }}>{t("ledgerUnnamed")}</span>
+									<span style={MUTED}>{t("ledgerUnnamedHint")}</span>
+								</Row>
+								{unnamed.map((entry) => (
+									<LedgerRow key={entry.link} entry={entry} unnamed onRelabel={onRelabel} />
+								))}
+							</>
+						)}
+					</Stack>
+				))}
+		</Section>
+	);
+}
+
+/** One person: their own name, the owner's word for who they are, and (owner only) a sign-in link or remove. */
+function WhoLine({
+	row,
+	onAlias,
+	recovery,
+	removable,
+	busy,
+	removing,
+	onLink,
+	onRemove,
+}: {
+	readonly row: WhoRowData;
+	readonly onAlias: (person: PersonId, alias: string) => Promise<boolean>;
+	readonly recovery: boolean;
+	readonly removable: boolean;
+	readonly busy: boolean;
+	readonly removing: boolean;
+	readonly onLink: () => void;
+	readonly onRemove: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const [draft, setDraft] = useState(row.alias);
+	const [saving, setSaving] = useState(false);
+	const changed = draft.trim() !== row.alias;
+	const save = async () => {
+		setSaving(true);
+		await onAlias(row.person, draft.trim());
+		setSaving(false);
+	};
+	return (
+		<Row gap={8} data-who-person={row.person} style={SURFACE}>
+			<strong style={{ fontSize: "13.5px", minWidth: 60 }}>{row.name}</strong>
+			<input
+				value={draft}
+				onChange={(event) => setDraft(event.target.value)}
+				placeholder={t("whoPlaceholder")}
+				aria-label={`${t("whoTitle")}: ${row.name}`}
+				style={{ ...FIELD, flex: "1 1 140px" }}
+			/>
+			<Button hierarchy="secondary" pending={saving} disabled={!changed || saving} onClick={() => void save()}>
+				{t("whoSave")}
+			</Button>
+			{recovery && (
+				<Button hierarchy="secondary" pending={busy && !removing} disabled={busy} onClick={onLink}>
+					{t("whoLink")}
+				</Button>
+			)}
+			{removable && (
+				<Button semantic="negative" pending={busy && removing} disabled={busy} onClick={onRemove}>
+					{removing ? t("recoveryRemoveSure").replace("{name}", row.name) : t("recoveryRemove")}
+				</Button>
+			)}
+		</Row>
+	);
+}
+
+/**
+ * The people of this Pi, one row each: who the owner says they are (an alias, saved per person), a one-time recovery
+ * sign-in link for their existing account (the owner-only `SignInRecovery` remote), and removal. Admin's alone.
+ */
+function PeopleSection({
+	who,
+	onAlias,
+	onChanged,
+	onLinkMade,
+}: {
+	readonly who: readonly WhoRowData[] | undefined;
+	readonly onAlias: (person: PersonId, alias: string) => Promise<boolean>;
+	readonly onChanged: () => void;
+	readonly onLinkMade: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const hold = useHeld(SignInRecovery, {}, []);
+	const ready = hold.kind === "ready" ? hold.held : undefined;
+	// Removing a person is Pi Roam's own owner act: `AllPeople.removePerson` (its All-people page holds it the same way).
+	const actsHold = useHeld(AllPeople, {}, []);
+	const acts = actsHold.kind === "ready" ? actsHold.held.plain : undefined;
+	const [made, setMade] = useState<{ name: string; data: RecoveryData } | undefined>(undefined);
+	const [removing, setRemoving] = useState<PersonId | undefined>(undefined);
+	const [busy, setBusy] = useState<PersonId | undefined>(undefined);
+	const [error, setError] = useState<string | null>(null);
+	const makeLink = async (row: WhoRowData) => {
+		if (ready === undefined) return;
+		setError(null);
+		setBusy(row.person);
+		try {
+			// The owner's name for them goes on the ledger row: "Real Name (Member)" when they have an alias.
+			const named = row.alias === "" ? "" : `${row.alias} (${row.name})`;
+			const answer = (await ready.plain.makeLink(
+				{
+					person: row.person,
+					origin: window.location.origin,
+					...(named === "" ? {} : { intendedFor: named }),
+				},
+				BACKGROUND_CONTEXT,
+			)) as RecoveryData;
+			setMade({ name: row.name, data: answer });
+			onLinkMade();
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+		} finally {
+			setBusy(undefined);
+		}
+	};
+	// Removing a person is Pi Roam's own owner act (`AllPeople.removePerson`): one commit takes their row, every
+	// role row and group membership naming them, revokes the invite links they made, and the sign-in plugin's
+	// removed-persons step ends their sign-ins and closes their links. Owners are never removable; the button
+	// asks twice before it calls.
+	const remove = async (row: WhoRowData) => {
+		if (acts === undefined) return;
+		setError(null);
+		setBusy(row.person);
+		try {
+			await acts.removePerson({ person: row.person }, BACKGROUND_CONTEXT);
+			setRemoving(undefined);
+			setMade(undefined);
+			onChanged();
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+			setRemoving(undefined);
+		} finally {
+			setBusy(undefined);
+		}
+	};
+	const rows = who ?? [];
+	const chosen = rows.find((row) => row.person === removing);
+	return (
+		<Section part="people" title={t("whoTitle")} hint={t("whoLine")}>
+			{rows.length === 0 ? (
+				<Text style={MUTED}>{t("none")}</Text>
+			) : (
+				<Stack gap="small">
+					{rows.map((row) => (
+						<WhoLine
+							key={row.person}
+							row={row}
+							onAlias={onAlias}
+							recovery={ready !== undefined}
+							removable={acts !== undefined && !row.owner}
+							busy={busy === row.person}
+							removing={removing === row.person}
+							onLink={() => void makeLink(row)}
+							onRemove={removing === row.person ? () => void remove(row) : () => setRemoving(row.person)}
+						/>
+					))}
+				</Stack>
+			)}
+			{chosen !== undefined && <Text style={MUTED}>{t("recoveryRemoveLine")}</Text>}
+			{made !== undefined && (
+				<Stack gap="small" data-tailscale-recovery-link>
+					<Text>{t("recoveryFor").replace("{name}", made.name)}</Text>
+					<LinkShow answer={made.data} />
+				</Stack>
+			)}
+			<ErrorLine text={error} />
+		</Section>
+	);
+}
+
+/** The access panel: the address, the ways in, the people, links and QR codes, the ledger, and the peers. */
 function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>) {
 	const { t } = useMessages(messages);
 	const status = held.data as StatusData;
 	const control = held.can.control;
 	const action = useAction(held);
 	const link = useAction(held);
+	const ledgerRead = useAction(held);
+	// `overlap`: a reload while one is out (a mint's reload racing the first load) still runs; the newest wins.
+	const readLedger = ledgerRead.overlap;
+	const relabelAction = useAction(held);
+	const relabelRun = relabelAction.run;
+	const whoRead = useAction(held);
+	const readWho = whoRead.overlap;
+	const aliasAction = useAction(held);
+	const aliasRun = aliasAction.run;
+	const bridgeRead = useAction(held);
+	const readBridge = bridgeRead.overlap;
+	const bridgeAction = useAction(held);
+	const bridgeRun = bridgeAction.overlap;
 	const [login, setLogin] = useState<LinkData | undefined>(undefined);
 	const [inviteUrl, setInviteUrl] = useState("");
+	const [inviteFor, setInviteFor] = useState("");
+	const [invitePerson, setInvitePerson] = useState("");
+	const [ledger, setLedger] = useState<readonly LedgerEntryData[] | undefined>(undefined);
+	const [who, setWho] = useState<readonly WhoRowData[] | undefined>(undefined);
+	const [bridge, setBridge] = useState<BridgeStateData | undefined>(undefined);
+	const [bridgeFor, setBridgeFor] = useState("");
+	const [bridgeError, setBridgeError] = useState<string | null>(null);
+	const reloadLedger = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readLedger((ctx) => control.ledger({}, ctx));
+		if (answer.kind === "done") setLedger(answer.value);
+	}, [control, readLedger]);
+	useEffect(() => {
+		if (control !== undefined) void reloadLedger();
+	}, [control, reloadLedger]);
+	const reloadWho = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readWho((ctx) => control.who({}, ctx));
+		if (answer.kind === "done") setWho(answer.value);
+	}, [control, readWho]);
+	useEffect(() => {
+		if (control !== undefined) void reloadWho();
+	}, [control, reloadWho]);
+	const reloadBridge = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readBridge((ctx) => control.bridge({}, ctx));
+		if (answer.kind === "done") setBridge(answer.value);
+	}, [control, readBridge]);
+	useEffect(() => {
+		if (control !== undefined) void reloadBridge();
+	}, [control, reloadBridge]);
+	const startBridgeNow = async (duration: string) => {
+		if (control === undefined) return;
+		setBridgeError(null);
+		const named = bridgeFor.trim();
+		const answer = await bridgeRun((ctx) =>
+			control.bridgeStart({ duration, ...(named === "" ? {} : { intendedFor: named }) }, ctx),
+		);
+		if (answer.kind === "done") {
+			setBridge(answer.value);
+			setBridgeFor("");
+			void reloadLedger();
+		} else if (answer.kind === "failed") {
+			setBridgeError(answer.error);
+		}
+	};
+	const stopBridgeNow = async () => {
+		if (control === undefined) return;
+		setBridgeError(null);
+		const answer = await bridgeRun((ctx) => control.bridgeStop({}, ctx));
+		if (answer.kind === "done") setBridge(answer.value);
+		else if (answer.kind === "failed") setBridgeError(answer.error);
+	};
+	const saveLabel = useCallback(
+		async (linkId: LinkId, intendedFor: string): Promise<boolean> => {
+			if (control === undefined) return false;
+			const answer = await relabelRun((ctx) => control.relabel({ link: linkId, intendedFor }, ctx));
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
+			return true;
+		},
+		[control, relabelRun],
+	);
+	const saveAlias = useCallback(
+		async (person: PersonId, alias: string): Promise<boolean> => {
+			if (control === undefined) return false;
+			const answer = await aliasRun((ctx) => control.aliasPerson({ person, alias }, ctx));
+			if (answer.kind !== "done") return false;
+			setWho((rows) => rows?.map((row) => (row.person === person ? answer.value : row)));
+			return true;
+		},
+		[control, aliasRun],
+	);
 	const known = status.hostname !== "";
 	const closesAt =
 		status.funnelExpiresAt === null
 			? ""
 			: new Date(status.funnelExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	const people = who ?? [];
 	return (
 		<Card padded data-tailscale-panel>
 			<Stack gap="normal">
@@ -226,233 +624,299 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						/>
 					</Row>
 				</Row>
-				{!known ? (
+				{!known && (
 					<Text>
 						{t("asking")}
 						{status.lastError !== null ? ` — ${status.lastError}` : ""}
 					</Text>
-				) : (
-					<>
-						<KeyValue.Grid>
-							<KeyValue.Key>{t("url")}</KeyValue.Key>
-							<KeyValue.Value>
-								<Row gap={8}>
-									<code style={MONO}>{status.url !== "" ? status.url : `https://${status.hostname}`}</code>
-									{status.url !== "" && <CopyButton value={status.url} aria-label="Copy address" />}
-									{status.url === "" && <span style={MUTED}>({t("serveOff")})</span>}
-								</Row>
-							</KeyValue.Value>
-							<KeyValue.Key>{t("hostname")}</KeyValue.Key>
-							<KeyValue.Value><code style={MONO}>{status.hostname}</code></KeyValue.Value>
-							<KeyValue.Key>{t("tailnet")}</KeyValue.Key>
-							<KeyValue.Value><code style={MONO}>{status.tailnet}</code></KeyValue.Value>
-							{status.publicHost !== "" && (
-								<>
-									<KeyValue.Key>{t("publicHost")}</KeyValue.Key>
-									<KeyValue.Value><code style={MONO}>{status.publicHost}</code></KeyValue.Value>
-								</>
-							)}
-						</KeyValue.Grid>
-						{status.updatedAt > 0 && (
-							<Text style={MUTED}>{t("updatedAt")}: {agoOf(Date.now() - status.updatedAt)}</Text>
+				)}
+				{known && (
+					<KeyValue.Grid>
+						<KeyValue.Key>{t("url")}</KeyValue.Key>
+						<KeyValue.Value>
+							<Row gap={8}>
+								<code style={MONO}>{status.url !== "" ? status.url : `https://${status.hostname}`}</code>
+								{status.url !== "" && <CopyButton value={status.url} aria-label="Copy address" />}
+								{status.url === "" && <span style={MUTED}>({t("serveOff")})</span>}
+							</Row>
+						</KeyValue.Value>
+						<KeyValue.Key>{t("hostname")}</KeyValue.Key>
+						<KeyValue.Value><code style={MONO}>{status.hostname}</code></KeyValue.Value>
+						<KeyValue.Key>{t("tailnet")}</KeyValue.Key>
+						<KeyValue.Value><code style={MONO}>{status.tailnet}</code></KeyValue.Value>
+						{status.publicHost !== "" && (
+							<>
+								<KeyValue.Key>{t("publicHost")}</KeyValue.Key>
+								<KeyValue.Value><code style={MONO}>{status.publicHost}</code></KeyValue.Value>
+							</>
 						)}
-						{control !== undefined && (
+					</KeyValue.Grid>
+				)}
+				<Row gap={8} between>
+					<Text style={MUTED}>
+						{status.updatedAt > 0 ? `${t("updatedAt")}: ${agoOf(Date.now() - status.updatedAt)}` : ""}
+					</Text>
+					{control !== undefined && (
+						<Button
+							hierarchy="secondary"
+							pending={action.pending}
+							onClick={() => {
+								void action.run((ctx) => control.refresh({}, ctx));
+								void reloadLedger();
+								void reloadWho();
+								void reloadBridge();
+							}}
+						>
+							{t("refresh")}
+						</Button>
+					)}
+				</Row>
+				{known && status.lastError !== null && (
+					<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{t("lastError")}: {status.lastError}</Text>
+				)}
+				{control !== undefined && (
+					<Section part="ways-in" title={t("waysInTitle")} hint={t("waysInLine")}>
+						<Row gap={8} style={SURFACE} data-way="tailnet">
+							<StateChip on={status.serveOn} label={status.serveOn ? t("chipServeOn") : t("chipServeOff")} />
+							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+								<strong>{t("wayTailnet")}</strong>
+								<span style={MUTED}> — {t("wayTailnetHint")}</span>
+							</span>
+							{status.serveOn ? (
+								<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.serveStop({}, ctx))}>
+									{t("serveOff")}
+								</Button>
+							) : (
+								<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.serveStart({}, ctx))}>
+									{t("serveOn")}
+								</Button>
+							)}
+						</Row>
+						<Row gap={8} style={SURFACE} data-way="funnel">
+							<StateChip on={status.funnelOn} caution label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")} />
+							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+								<strong>{t("wayFunnel")}</strong>
+								<span style={MUTED}>
+									{" — "}
+									{status.funnelOn
+										? closesAt === ""
+											? t("wayFunnelOpen")
+											: t("wayFunnelOpenUntil").replace("{when}", closesAt)
+										: t("wayFunnelHint")}
+								</span>
+							</span>
+							{status.funnelOn ? (
+								<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}>
+									{t("funnelOff")}
+								</Button>
+							) : (
+								<Row gap={6}>
+									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))}>
+										{t("funnelOn")}
+									</Button>
+									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))}>
+										{t("funnelOnLong")}
+									</Button>
+								</Row>
+							)}
+						</Row>
+						{bridge?.on === true ? (
+							<>
+								<Row gap={8} style={SURFACE} data-way="bridge">
+									<StateChip on label={t("chipBridgeOn")} />
+									<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+										<strong>{t("wayBridge")}</strong>
+										<span style={MUTED}>
+											{" — "}
+											{bridge.expiresAt === null
+												? t("wayBridgeOpenNoTime")
+												: t("wayBridgeOpen").replace(
+														"{when}",
+														new Date(bridge.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+													)}
+										</span>
+									</span>
+									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void stopBridgeNow()}>
+										{t("bridgeStop")}
+									</Button>
+								</Row>
+								<Stack gap="small" style={SURFACE} data-tailscale-bridge>
+									<Row gap={8} between>
+										<span style={MUTED}>{t("bridgeAddress")}</span>
+										<CopyButton value={bridge.address} aria-label="Copy tailcat address" />
+									</Row>
+									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.address}</code>
+									<Row gap={8} between>
+										<span style={MUTED}>{t("bridgeGuest")}</span>
+										<CopyButton value={bridge.command} aria-label="Copy guest command" />
+									</Row>
+									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.command}</code>
+									<span
+										data-tailscale-bridge-qr
+										style={{ background: "#fff", padding: 10, borderRadius: 10, alignSelf: "flex-start", lineHeight: 0 }}
+										dangerouslySetInnerHTML={{ __html: bridge.svg }}
+									/>
+									<span style={MUTED}>{t("bridgeLog")}</span>
+									{bridge.log.length === 0 ? (
+										<span style={MUTED}>{t("bridgeLogEmpty")}</span>
+									) : (
+										bridge.log.map((line, index) => (
+											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>{line}</code>
+										))
+									)}
+								</Stack>
+							</>
+						) : (
+							<Row gap={8} style={SURFACE} data-way="bridge">
+								<StateChip on={false} label={t("chipBridgeOff")} />
+								<span style={{ flex: "1 1 150px", fontSize: "13px" }}>
+									<strong>{t("wayBridge")}</strong>
+									<span style={MUTED}> — {t("wayBridgeHint")}</span>
+								</span>
+								<input
+									value={bridgeFor}
+									onChange={(event) => setBridgeFor(event.target.value)}
+									placeholder={t("inviteForPlaceholder")}
+									aria-label={t("inviteFor")}
+									style={{ ...FIELD, flex: "1 1 120px" }}
+								/>
+								<Row gap={6}>
+									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void startBridgeNow("30m")}>
+										{t("bridge30m")}
+									</Button>
+									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void startBridgeNow("2h")}>
+										{t("bridge2h")}
+									</Button>
+									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void startBridgeNow("8h")}>
+										{t("bridge8h")}
+									</Button>
+								</Row>
+							</Row>
+						)}
+						{(bridge?.error ?? bridgeError) !== null && (
+							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{bridge?.error ?? bridgeError}</Text>
+						)}
+					</Section>
+				)}
+
+				{control !== undefined && (
+					<>
+						<Separator />
+						<PeopleSection
+							who={who}
+							onAlias={saveAlias}
+							onChanged={() => {
+								void reloadWho();
+								void reloadLedger();
+							}}
+							onLinkMade={() => void reloadLedger()}
+						/>
+
+						<Separator />
+						<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
+							<Row gap={8}>
+								<input
+									value={inviteFor}
+									onChange={(event) => setInviteFor(event.target.value)}
+									placeholder={t("inviteForPlaceholder")}
+									aria-label={t("inviteFor")}
+									style={{ ...FIELD, flex: "1 1 150px" }}
+								/>
+								<select
+									value={invitePerson}
+									onChange={(event) => {
+										const id = event.target.value;
+										setInvitePerson(id);
+										// Picking a person fills their name in, when nothing was typed yet.
+										if (id !== "" && inviteFor.trim() === "") {
+											const picked = people.find((row) => String(row.person) === id);
+											if (picked !== undefined) setInviteFor(picked.name);
+										}
+									}}
+									aria-label={t("inviteForPerson")}
+									style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
+								>
+									<option value="">{t("inviteForNew")}</option>
+									{people.map((row) => (
+										<option key={row.person} value={row.person}>
+											{row.name}
+										</option>
+									))}
+								</select>
+							</Row>
+							<Row gap={8}>
+								<input
+									value={inviteUrl}
+									onChange={(event) => setInviteUrl(event.target.value)}
+									placeholder={t("invitePlaceholder")}
+									style={{ ...FIELD, flex: "1 1 220px" }}
+								/>
+								<Button
+									hierarchy="secondary"
+									pending={link.pending}
+									disabled={inviteUrl.trim() === ""}
+									onClick={async () => {
+										const named = inviteFor.trim();
+										const answer = await link.run((ctx) =>
+											control.inviteLink(
+												{
+													url: inviteUrl.trim(),
+													...(named === "" ? {} : { intendedFor: named }),
+													...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
+												},
+												ctx,
+											),
+										);
+										if (answer.kind === "done") {
+											setLogin(answer.value);
+											void reloadLedger();
+										}
+									}}
+								>
+									{t("inviteLink")}
+								</Button>
+							</Row>
 							<Row gap={8}>
 								<Button
 									hierarchy="secondary"
-									pending={action.pending}
-									onClick={() => void action.run((ctx) => control.refresh({}, ctx))}
+									pending={link.pending}
+									onClick={async () => {
+										const answer = await link.run((ctx) => control.loginLink({}, ctx));
+										if (answer.kind === "done") {
+											setLogin(answer.value);
+											void reloadLedger();
+										}
+									}}
 								>
-									{t("refresh")}
+									{t("loginLink")}
 								</Button>
-								{status.serveOn ? (
-									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.serveStop({}, ctx))}>
-										{t("serveOff")}
-									</Button>
-								) : (
-									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.serveStart({}, ctx))}>
-										{t("serveOn")}
-									</Button>
-								)}
-								{status.funnelOn ? (
-									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}>
-										{t("funnelOff")}
-									</Button>
-								) : (
-									<>
-										<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))}>
-											{t("funnelOn")}
-										</Button>
-										<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))}>
-											{t("funnelOnLong")}
-										</Button>
-									</>
-								)}
+								<span style={MUTED}>{t("loginLinkHint")}</span>
 							</Row>
-						)}
-						{status.lastError !== null && <Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{t("lastError")}: {status.lastError}</Text>}
-						{control !== undefined && (
-							<>
-								<Separator />
-								<Heading level={3} size={5}>{t("linksTitle")}</Heading>
-								<Row gap={8}>
-									<Button
-										hierarchy="secondary"
-										pending={link.pending}
-										onClick={async () => {
-											const answer = await link.run((ctx) => control.loginLink({}, ctx));
-											if (answer.kind === "done") setLogin(answer.value);
-										}}
-									>
-										{t("loginLink")}
-									</Button>
-								</Row>
-								<Row gap={8}>
-									<input
-										value={inviteUrl}
-										onChange={(event) => setInviteUrl(event.target.value)}
-										placeholder={t("invitePlaceholder")}
-										style={{ ...SURFACE, ...MONO, flex: "1 1 240px", minWidth: 0 }}
-									/>
-									<Button
-										hierarchy="secondary"
-										pending={link.pending}
-										disabled={inviteUrl.trim() === ""}
-										onClick={async () => {
-											const answer = await link.run((ctx) => control.inviteLink({ url: inviteUrl.trim() }, ctx));
-											if (answer.kind === "done") setLogin(answer.value);
-										}}
-									>
-										{t("inviteLink")}
-									</Button>
-								</Row>
-								{login !== undefined && <LinkShow answer={login} />}
-							</>
-						)}
+							{login !== undefined && <LinkShow answer={login} />}
+						</Section>
 
+						<Separator />
+						<LedgerSection ledger={ledger} onRelabel={saveLabel} />
 					</>
 				)}
-				<Separator />
-				<RecoverySection />
+
 				<Separator />
 				<Row between>
 					<Heading level={3} size={5}>{t("peers")}</Heading>
-							<span style={MUTED}>{status.peers.length}</span>
-						</Row>
-						{status.peers.length === 0 ? (
-							<Text style={MUTED}>{t("none")}</Text>
-						) : (
-							<Stack gap="small">
-								{status.peers.map((peer) => (
-									<PeerRow key={peer.id} peer={peer} />
-								))}
-							</Stack>
-						)}				{known && <ErrorLine text={action.error ?? link.error} />}
+					<span style={MUTED}>{status.peers.length}</span>
+				</Row>
+				{status.peers.length === 0 ? (
+					<Text style={MUTED}>{t("none")}</Text>
+				) : (
+					<Stack gap="small">
+						{status.peers.map((peer) => (
+							<PeerRow key={peer.id} peer={peer} />
+						))}
+					</Stack>
+				)}
+				{known && <ErrorLine text={action.error ?? link.error} />}
 			</Stack>
 		</Card>
-	);
-}
-
-/**
- * The owner's recovery section: a sign-in link for an existing person's row, when every browser they signed in with
- * is gone. The remote's admission is owner-only, so a non-owner's hold never becomes ready and this draws nothing.
- */
-function RecoverySection() {
-	const { t } = useMessages(messages);
-	const hold = useHeld(SignInRecovery, {}, []);
-	const ready = hold.kind === "ready" ? hold.held : undefined;
-	const [people, setPeople] = useState<readonly PersonRowData[]>([]);
-	const [person, setPerson] = useState<string>("");
-	const [made, setMade] = useState<RecoveryData | undefined>(undefined);
-	const [removing, setRemoving] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const load = useCallback(async (target: NonNullable<typeof ready>) => {
-		setError(null);
-		try {
-			const rows = (await target.plain.listPeople({}, BACKGROUND_CONTEXT)) as readonly PersonRowData[];
-			setPeople(rows);
-			setPerson((current) => (rows.some((row) => row.person === current) ? current : (rows[0]?.person ?? "")));
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		}
-	}, []);
-	useEffect(() => {
-		if (ready !== undefined) void load(ready);
-	}, [ready, load]);
-	if (ready === undefined) return null;
-	const make = async () => {
-		if (person === "") return;
-		setError(null);
-		try {
-			const answer = (await ready.plain.makeLink({ person, origin: window.location.origin }, BACKGROUND_CONTEXT)) as RecoveryData;
-			setMade(answer);
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		}
-	};
-	const chosen = people.find((row) => row.person === person);
-	// Removing a person is Pi Roam's own owner act (`AllPeople.removePerson`): one commit takes their row, every
-	// role row and group membership naming them, revokes the invite links they made, and the sign-in plugin's
-	// removed-persons step ends their sign-ins and closes their links. Owners are never removable; the button
-	// asks twice before it calls.
-	const remove = async () => {
-		if (person === "") return;
-		setError(null);
-		try {
-			await (ready.plain as unknown as {
-				removePerson: (input: { person: string }, ctx: typeof BACKGROUND_CONTEXT) => Promise<unknown>;
-			}).removePerson({ person }, BACKGROUND_CONTEXT);
-			setPerson("");
-			setMade(undefined);
-			await load(ready);
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		} finally {
-			setRemoving(false);
-		}
-	};
-	const removable = chosen !== undefined && !chosen.owner;
-	return (
-		<Stack gap="small" data-tailscale-recovery>
-			<Row between>
-				<Heading level={3} size={5}>{t("recoveryTitle")}</Heading>
-				<Chip.Root variant="outline" density="compact"><Chip.Label>{t("recoveryOwnerOnly")}</Chip.Label></Chip.Root>
-			</Row>
-			<Text style={MUTED}>{t("recoveryLine")}</Text>
-			<Row gap={8}>
-				<select
-					value={person}
-					onChange={(event) => {
-						setPerson(event.target.value);
-						setMade(undefined);
-						setRemoving(false);
-					}}
-					style={{ ...SURFACE, flex: "1 1 200px", minWidth: 0 }}
-				>
-					{people.map((row) => (
-						<option key={row.person} value={row.person}>{row.name}</option>
-					))}
-				</select>
-				<Button pending={false} disabled={person === ""} onClick={() => void make()}>{t("recoveryMake")}</Button>
-				{removable && (
-					<Button
-						semantic="negative"
-						pending={removing}
-						onClick={() => (removing ? void remove() : setRemoving(true))}
-					>
-						{removing ? t("recoveryRemoveSure").replace("{name}", chosen?.name ?? "") : t("recoveryRemove")}
-					</Button>
-				)}
-			</Row>
-			{removing && <Text style={MUTED}>{t("recoveryRemoveLine")}</Text>}
-			{made !== undefined && (
-				<Stack gap="small" data-tailscale-recovery-link>
-					<Text>{t("recoveryFor").replace("{name}", chosen?.name ?? "")}</Text>
-					<LinkShow answer={made} />
-				</Stack>
-			)}
-			<ErrorLine text={error} />
-		</Stack>
 	);
 }
 

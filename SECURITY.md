@@ -37,6 +37,11 @@ these areas deserve particular scrutiny:
   must not be widened to the tailnet or funnel unintentionally.
 - **Sign-in and invite links** (`own.server.ts`, the DeviceLinks store): link minting, expiry and
   revocation, and anything that could let a link outlive its person or grant more than it should.
+- **The tailcat bridge** (`bridge.ts`): the address is a bearer capability — `--key=new` every run (never a
+  saved key), never stored in the ledger, ending at its time and on shutdown, with a stale child killed on load.
+  Anything that could let an address outlive its run, or be read by someone other than Admin, is a problem.
+- **The link ledger and Who's who** (`ledger.ts`, `who.ts`): the control tick's alone (Admin). The ledger keeps
+  origins only — never a token, path or hash — and the alias never renames a person.
 - **The PWA service worker and asset routes** (`web.tsx`, `worker.ts`, `assets.ts`): caching and
   ranged-read (`kind: "bytes"`) behaviour must not serve stale or truncated content to a different
   person.

@@ -1,10 +1,20 @@
 // The access thing as the session's agents act on it: the tools behind code mode, each resolving the one seeded
 // access thing itself (no id to pass) and opening it with the tick its call needs.
 
-import { defineFacet, arr, bool, int, nul, obj, opt, PI_WORKSPACE, str, ThingsList, union, type Ctx, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { defineFacet, arr, bool, int, nul, obj, opt, PI_WORKSPACE, PersonId, str, ThingsList, union, type Ctx, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, getThingWith, thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ACCESS_KIND, AccessKind, Duration, LinkAnswer, type StatusData } from "./contract.ts";
+import {
+	ACCESS_KIND,
+	AccessKind,
+	BridgeState,
+	Duration,
+	LedgerEntry,
+	LinkAnswer,
+	LinkId,
+	type StatusData,
+	WhoRow,
+} from "./contract.ts";
 
 /** The one seeded access thing's id, as Pi's list of the kind names it. */
 async function seededThing(ctx: Ctx<PiRoamPrincipal>): Promise<string> {
@@ -47,14 +57,13 @@ const STATUS_OUT = obj({
 	lastError: union([nul(), str()]),
 });
 
-import { int } from "@earendil-works/pi-roam/v1";
-
 export default defineFacet((_host, self) => {
 	thingTools(self, AccessKind, {
 		description:
 			"This Pi's Tailscale access: its MagicDNS address, Serve (tailnet) and Funnel (public, self-expiring), the " +
-			"tailnet's peers with their path kinds, and login or invite links with scannable QR codes.",
-		tools: () => [status(), serve(), funnel(), loginLink(), inviteLink()],
+			"tailnet's peers with their path kinds, login or invite links with scannable QR codes, and the link ledger " +
+			"(who each link was made for, and the door it was made to travel).",
+		tools: () => [status(), serve(), funnel(), loginLink(), inviteLink(), ledger(), relabel(), who(), aliasPerson(), bridge()],
 	});
 });
 
@@ -150,15 +159,147 @@ function inviteLink() {
 		description:
 			"Rewrites a multiplayer invite link (or any link made for `http://localhost:3000` or `127.0.0.1`) to this " +
 			"Pi's `https://<hostname>.ts.net` address, keeping its path and hash, and answers it with a scannable QR " +
-			"code. Answers `{ url, hostname, qr, svg }`.",
-		parameters: obj({ url: str({ min: 1, max: 2000 }) }),
+			"code. Records it in the link ledger: `intendedFor` is who it is for (a name, e.g. \"Real Name (Member)\"; left " +
+			"out, it is kept as an unnamed link) and `person` binds it to someone already in this Pi (their name stands " +
+			"in for an empty `intendedFor`). Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({
+			url: str({ min: 1, max: 2000 }),
+			intendedFor: opt(str({ min: 1, max: 300 })),
+			person: opt(PersonId),
+		}),
 		structuredOutputSchema: LinkAnswer,
-		execute: async ({ url }, _api, context) =>
+		execute: async ({ url, intendedFor, person }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
-					return await ref.inviteLink!({ url }, ctx);
+					return await ref.inviteLink!(
+						{
+							url,
+							...(intendedFor === undefined ? {} : { intendedFor }),
+							...(person === undefined ? {} : { person }),
+						},
+						ctx,
+					);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__ledger: the link ledger, newest first. */
+function ledger() {
+	return defineTool({
+		name: "ledger",
+		description:
+			"Lists the link ledger, newest first: every login, invite or recovery link and QR made here — its purpose, " +
+			"who it was made for (`intendedFor`, the owner's name for them; `\"\"` when unnamed, and the `person` it is " +
+			"bound to), the door it was made to travel (`channel`: tailnet or funnel), the origin it opens at, when it " +
+			"was made (`madeAt`), when it stops working of itself (`expiresAt`), and where it stands (`state`: live, " +
+			"expired or replaced by a newer link of its kind). Answers the entries as a list.",
+		parameters: obj({}),
+		structuredOutputSchema: arr(LedgerEntry),
+		execute: async (_args, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.ledger!({}, ctx);
+				}, context),
+			),
+	});
+}
+
+
+/** tailscale__roam__access__relabel-link: puts the owner's words for who a link is for on a ledger row. */
+function relabel() {
+	return defineTool({
+		name: "relabel-link",
+		description:
+			"Puts the owner's words for who a link is for on one ledger row (`link` from `ledger`): the claim is the " +
+			"owner's to change as they learn who they were speaking to (e.g. a link made for \"Member\" becomes " +
+			"\"Real Name (Member)\"; `\"\"` sets it back to unnamed). The person the link is bound to never changes. Answers " +
+			"the row as it now stands.",
+		parameters: obj({ link: LinkId, intendedFor: str({ max: 300 }) }),
+		structuredOutputSchema: LedgerEntry,
+		execute: async ({ link, intendedFor }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.relabel!({ link, intendedFor }, ctx);
+				}, context),
+			),
+	});
+}
+
+
+/** tailscale__roam__access__who: Who's who — the people here and the owner's words for who they really are. */
+function who() {
+	return defineTool({
+		name: "who",
+		description:
+			"Lists Who's who: every person of this Pi with their own `name` and the owner's `alias` for who they " +
+			"really are (\"Member\" → \"Real Name\"; `\"\"` while none), by name.",
+		parameters: obj({}),
+		structuredOutputSchema: arr(WhoRow),
+		execute: async (_args, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.who!({}, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__alias-person: puts the owner's words for who a person really is. */
+function aliasPerson() {
+	return defineTool({
+		name: "alias-person",
+		description:
+			"Puts the owner's words for who `person` really is: \"Member is Real Name\". Sets `alias` (`\"\"` clears it). " +
+			"The person's own name in Pi never changes. Answers the row: `{ person, name, alias }`.",
+		parameters: obj({ person: PersonId, alias: str({ max: 200 }) }),
+		structuredOutputSchema: WhoRow,
+		execute: async ({ person, alias }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.aliasPerson!({ person, alias }, ctx);
+				}, context),
+			),
+	});
+}
+
+
+/** tailscale__roam__access__tailcat-bridge: the tailcat bridge — this Pi's port behind one ephemeral address. */
+function bridge() {
+	return defineTool({
+		name: "tailcat-bridge",
+		description:
+			"The tailcat bridge: this Pi's own port shared behind one tailcat address — no account, no public door (an " +
+			"encrypted, hole-punched path for one person; nothing is publicly exposed). `on: true` starts it for " +
+			"`duration` (`30m`, `2h`, `8h`; default `1h`) — a fresh ephemeral address each run, closing of itself and " +
+			"dying with Pi Roam's shutdown, recorded in the ledger (`intendedFor`: who it is for). `on: false` stops it " +
+			"now. Without `on`: reads its state. Answers the state: `{ on, address, expiresAt, command, qr, svg, log, " +
+			"error }` — `command` is what the guest runs (`tailcat forward --open-browser <address> 0:<port>`).",
+		parameters: obj({ on: opt(bool()), duration: opt(Duration), intendedFor: opt(str({ min: 1, max: 300 })) }),
+		structuredOutputSchema: BridgeState,
+		execute: async ({ on, duration, intendedFor }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					if (on === false) return await ref.bridgeStop!({}, ctx);
+					if (on === true) {
+						return await ref.bridgeStart!(
+							{ duration: duration ?? "1h", ...(intendedFor === undefined ? {} : { intendedFor }) },
+							ctx,
+						);
+					}
+					return await ref.bridge!({}, ctx);
 				}, context),
 			),
 	});
