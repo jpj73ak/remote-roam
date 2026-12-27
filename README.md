@@ -6,6 +6,20 @@ DNS-rebinding guard intact) while Tailscale Serve answers for it at your machine
 
 Install it, and your Pi is a QR code away from any device you own — and one link away from any guest you invite.
 
+## Where it fits
+
+Pi Roam names two unrelated things "Radius", and this plugin replaces neither one's job — only the door:
+
+- **Radius the provider** (`@earendil-works/pi-radius`) is Earendil's optional package for their hosted models,
+  web search and API access. It has nothing to do with how you reach your Pi, and you can keep whatever model
+  provider you already use — this plugin is model-agnostic.
+- **Radius Roaming** is Pi Roam's built-in sign-in flow (`pi-roam login --radius`), which turns on remote access
+  through Earendil's service. **This is the piece the plugin replaces**: same capability — reach your Pi from
+  anywhere, bring guests in — but the door is your own Tailscale tailnet, not someone else's service.
+
+The two compose: a Pi signed in to a model provider of any kind keeps its models; this plugin only changes where
+the browser goes. Nothing here installs, configures or replaces a model provider.
+
 ## What it adds
 
 - **The Tailscale access panel** (Settings → Tailscale access): your `.ts.net` address, whether Serve and Funnel
