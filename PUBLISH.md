@@ -39,12 +39,17 @@ No `"private"` (npm would refuse such a package).
 npm publish --otp=<code>    # source only: no build, "type": "module", exports naming the contract
 ```
 
-Published so far: `0.0.0-stage` (the account's placeholder), `0.1.0`, `0.1.1` (the ranged-read fix, issue #1).
-`0.2.2` is committed and waiting on a publish — it carries the unified panel, **Ways in** (with the tailcat
-bridge), **People** (who's who, sign-in links, remove person), the link ledger and its edits, and the recovery
-links/remove-person work of the unpublished `0.2.0` (plus its fix: remove person through `AllPeople`). A stale
-package page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
-`npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
+Published so far: `0.0.0-stage` (the account's placeholder), `0.1.0`, `0.1.1` (the ranged-read fix, issue #1),
+`0.1.2`, and `0.2.0` (the current `latest`: recovery links, remove person, the panel's redesign). `0.2.2` is
+committed and waiting on a publish — it carries the unified panel, **Ways in** (with the tailcat bridge),
+**People** (who's who, sign-in links, remove person), the link ledger and its edits, and the remove-person fix
+(through `AllPeople.removePerson`). A stale package page (an npmjs.com render predating a readme) is fixed by
+re-adding the dist-tag: `npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
+
+If `npm publish` fails with `404 Not Found - PUT https://registry.npmjs.org/tailscale-roam`, check the token
+first: `npm whoami` must name the owner (`jpj73`). A `401 Unauthorized` there means the token in `~/.npmrc` is
+no longer valid (revoked or expired) — log in again (`npm login`) or replace the `_authToken` line with a fresh
+token from npmjs.com (Access Tokens), then `npm publish` (with `--otp=<code>` if 2FA asks).
 
 ## 4. The "buy me a beer" links — done once you have a Ko-fi page
 
