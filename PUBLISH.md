@@ -64,18 +64,15 @@ If you ever change handle, replace `jpj73ak` in those same three files. If you'd
 sponsorships through GitHub itself, add a `sponsors:` line to `FUNDING.yml` (your GitHub username) — the repo
 button then covers both.
 
-## 5. Verify a clean-room install
+## 5. Clean-room install — done (2026-12-28)
 
-On any machine with npm and a spare Pi (or a second Pi of your own):
-
-```sh
-pi-roam plugin install npm:remote-roam   # or Add plugin on the Plugins page
-```
-
-Check: the plugin builds with npm-installed `node_modules` (no vendored tree), the Remote Access page seeds on
-the Settings face, with its five tabs (Tailscale, OpenTunnel, NetBird, People, Links & QR), Serve comes up, the
-funnel opens and closes itself after a short duration, and `pi-roam plugin check` stays clean. (A Headscale
-network needs a live Headscale 0.30 server to try — not part of this check unless you have one.)
+A scratch Pi (`pi-roam --pi npmcheck start --port 3999`) installed **`npm:remote-roam@0.1.0`** straight from the
+registry: the plugin built with npm-installed dependencies (no vendored tree), loaded as `remote.roam`
+(origin `installed`, state `loaded`), and `pi-roam plugin check` on the installed copy reported **no findings**;
+the scratch Pi was stopped and removed. On the Pi that already loads this folder source the install is refused
+by design (`"remote.roam" is also claimed by …/tailscale-roam`) — use `--pi <scratch>` or another Pi for this
+check. Trying Serve/Funnel/doors for real is the remaining live check on a Pi where the plugin is installed from
+npm (a Headscale network needs a live Headscale 0.30 server).
 
 ## 6. Screenshots for the README — still pending
 

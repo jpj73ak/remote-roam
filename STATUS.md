@@ -59,6 +59,9 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 
 ## Verified
 
+- **Published**: `remote-roam@0.1.0` on npm (`latest`, 2026-12-28; tarball 55 files, no `node_modules`, plugin
+  `remote.roam` 0.1.0) and installed clean from the registry into a scratch Pi (`--pi npmcheck`): built, loaded,
+  `plugin check` no findings; scratch removed. `tailscale-roam` was removed from npm the same day.
 - **Tests: 66/66** (`test/*.test.ts`, Node 26 via Pi Roam's bundled node) — including the 7 new Phase 2 tests
   against a stand-in Headscale `/api/v2` server; Headscale is **not yet tested against a live 0.30 server**
   (0.30.0-beta.1 as of 2026-12-28). `pi-roam plugin check .`: no findings. Biome: clean apart from the
@@ -73,8 +76,7 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 
 1. Look the panel over — Remote Access (five tabs; dots on the three way-in tabs), the People tab (Add a
    person, invited list), the Links & QR tab.
-2. Alongside the release: README screenshots and a clean-room npm install check
-   (`pi-roam plugin install npm:remote-roam`, in `PUBLISH.md` §5).
+2. README screenshots (`PUBLISH.md` §6) whenever you like.
 
 ## Open ideas (nothing built)
 
