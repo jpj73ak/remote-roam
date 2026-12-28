@@ -8,6 +8,7 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	isNull,
@@ -34,11 +35,13 @@ export const NewLink = obj({
 	channel: LinkChannel,
 	origin: str({ max: 400 }),
 	expiresAt: union([nul(), EpochMs]),
+	/** A NetBird setup key row's key id (a plain id — never the key's plain text); absent on every other row. */
+	netbirdKey: opt(str({ max: 200 })),
 });
 export type NewLinkData = Static<typeof NewLink>;
 
-/** One row per link minted here. */
-const Links = roamPlugin.table("links", {
+/** One row per link minted here, as the columns stood at version 1 (the release's base, kept for the migration). */
+const LinksV1 = roamPlugin.table("links", {
 	version: 1,
 	columns: {
 		link: LinkId,
@@ -54,6 +57,11 @@ const Links = roamPlugin.table("links", {
 	key: ["link"],
 	indexes: { by_made: ["madeAt"] },
 });
+/**
+ * Version 2 adds `netbirdKey` — a NetBird setup key row's key id. An `opt` column, so the change is additive: rows
+ * written before it (every row of 0.2.4 and earlier) keep reading with it simply absent, and no data step is needed.
+ */
+const Links = evolveTable(LinksV1, (t) => t.add("netbirdKey", opt(str())));
 
 /**
  * The ledger's writes and reads: `log` records a freshly minted link (answering its new id), and a newer link of a
@@ -81,7 +89,7 @@ export const LedgerStore = roamPlugin.local("ledger", {
 export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(LedgerStore, (_params, self) => {
 		const links = self.table(Links);
-		/** A stored row as the ledger reads it: its absent optionals as `null`, as the contract says. */
+		/** A stored row as the ledger reads it: its absent optionals as `null`, a NetBird key id as itself absent. */
 		const toRow = (row: {
 			link: LinkId;
 			purpose: LinkPurpose;
@@ -92,6 +100,7 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			madeAt: EpochMs;
 			expiresAt?: EpochMs;
 			replacedAt?: EpochMs;
+			netbirdKey?: string;
 		}): LedgerRowData => ({
 			link: row.link,
 			purpose: row.purpose,
@@ -102,6 +111,7 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			madeAt: row.madeAt,
 			expiresAt: row.expiresAt ?? null,
 			replacedAt: row.replacedAt ?? null,
+			...(row.netbirdKey === undefined ? {} : { netbirdKey: row.netbirdKey }),
 		});
 		return {
 			log: ({ link }, ctx) =>
@@ -132,6 +142,7 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 						madeAt,
 						...(link.person === null ? {} : { person: link.person }),
 						...(link.expiresAt === null ? {} : { expiresAt: link.expiresAt }),
+						...(link.netbirdKey === undefined ? {} : { netbirdKey: link.netbirdKey }),
 					});
 					return id;
 				}, ctx),

@@ -1,3 +1,22 @@
+## [0.2.5] — 2026-12-28
+
+### Added
+
+- **Ways in — a fifth door: self-hosted NetBird.** [NetBird](https://github.com/netbirdio/netbird), the
+  self-hostable WireGuard mesh, as a way in — **self-hosted only** (a NetBird Cloud account will not work): the
+  plugin talks to *your* management server's REST API and never installs, starts or manages the stack.
+  [NETBIRD.md](NETBIRD.md) is the owner's guide to standing the stack up in containers under its own user
+  (podman-first, behind an existing Caddy, with nothing private in this repo). In the panel: a **NetBird** line in
+  **Ways in** (state + **Set up** / **Test** / **Forget** — the token is pasted once, kept in one local 0600 file,
+  never shown again, never in the ledger), a **NetBird** section with the network's peers (connected, address,
+  last seen, user, per-peer **Remove**) and this Pi's own place on it, and — in **Links & QR** — a one-off
+  **Setup key** for a device: the key's plain text is shown exactly once, copy-only, never stored; its ledger row
+  (channel `netbird`, origin the management host only) is revocable like any link, and revoking stops new joins —
+  a device that already joined stays until its peer is removed. New `netbird.ts` (the API client with friendly
+  plain-English failures), contract methods `netbirdCheck/Peers/SetupKey/RemovePeer/Configure/Clear`, the
+  `netbird` agent tool, and a ledger table that gains an optional `netbirdKey` column through a versioned,
+  additive migration (old rows keep reading). 18 new tests — 46 in all.
+
 ## [0.2.3] — 2026-12-28
 
 ### Added

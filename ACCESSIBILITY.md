@@ -2,7 +2,8 @@
 
 tailscale-roam adds ways in to a [Pi Roam](https://github.com/earendil-works) server: Serve over the
 tailnet's MagicDNS hostname, a dead-man's-switch Funnel for guests, a tailcat bridge, an OpenTunnel
-door (public HTTPS with per-link addresses), the people here with the owner's names for them, a link
+door (public HTTPS with per-link addresses), a self-hosted NetBird network (status, peers, one-off
+setup keys), the people here with the owner's names for them, a link
 ledger, recovery sign-in links, peer status, and scannable QR codes. This statement describes the
 accessibility of the parts this plugin itself renders — its Settings panel and the pages' PWA
 additions.
@@ -18,15 +19,26 @@ conventions of the platform's built-in panels.
 - **Keyboard operability.** Every control in the Tailscale access panel (address, **Ways in** — Serve,
   Funnel, the tailcat bridge and OpenTunnel's start buttons, **Download opentunnel**, **New address**,
   **Stop OpenTunnel**, the door's **+30m / +2h / +8h** extend buttons, the door's per-link **Copy** and
-  **Revoke** buttons — the **People** fields and buttons, **Links & QR**'s radio
-  groups for **Where it opens** (Tailnet / OpenTunnel, each labelled with its address) and **What it is**
-  (Sign-in link / Invite someone new / Invite link from Share) with their person, name and role fields,
-  the ledger's **Edit who it is for**, **Revoke**, the **Show history / Hide history** toggle (with
-  `aria-expanded`), **Remove** on history rows and **Clear history**, **Refresh**) is reachable and activatable by
+  **Revoke** buttons, NetBird's **Set up** (with its management URL field and service-user token
+  field, **Save** and **Cancel**), **Test** and **Forget…** (which asks once more — **Really forget?** —
+  before the plugin forgets the URL and token) — the **People** fields and buttons, **Links & QR**'s radio
+  groups for **Where it opens** (Tailnet / OpenTunnel / NetBird, each labelled with its address or,
+  when it is off, the plain reason) and **What it is**
+  (Sign-in link / Invite someone new / Invite link from Share / Setup key, a choice that cannot be
+  taken shows its reason as text) with their person, name and role fields, NetBird's **Mint setup
+  key** with its who-for field and the key's **Copy** button, the ledger's **Edit who it is for**,
+  **Revoke** (on a NetBird setup-key row it also carries a tooltip saying it kills the key), the
+  **Show history / Hide history** toggle (with
+  `aria-expanded`), **Remove** on history rows and **Clear history**, the NetBird section's per-peer
+  **Remove…** with its **Really remove {name}?** confirm, **Refresh**) is reachable and activatable by
   keyboard, in a logical order — every radio group and text field has an accessible name.
 - **Screen-reader friendliness.** Controls are real interactive elements with accessible names;
-  status information (funnel closing time, peer connection kind, QR-code actions) is exposed as
-  text, not colour or icon alone.
+  status information (funnel closing time, peer connection kind, QR-code actions, NetBird peer
+  connected/offline state) is exposed as text, not colour or icon alone. The NetBird service-user
+  token field is a password field: what is pasted there is masked while typing and never shown
+  again after saving; a freshly minted NetBird setup key is plain text with a copy button and a bold
+  “shown once — copy it now; it is never kept” line, and no QR code accompanies it (nothing scans
+  it).
 - **Not colour-dependent.** State is never conveyed by colour only; text labels accompany it.
 - **Respects platform settings.** The interface uses Pi Roam's theme and does not hard-code colours
   or sizes that fight with system display settings.

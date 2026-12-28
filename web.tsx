@@ -43,6 +43,9 @@ import {
 	type LinkData,
 	type LinkId,
 	type LinkVia,
+	type NetbirdKeyAnswerData,
+	type NetbirdPeerData,
+	type NetbirdStatusData,
 	type StatusData,
 	type TunnelStateData,
 	type WhoRowData,
@@ -260,6 +263,52 @@ function PeerRow({ peer }: { readonly peer: StatusData["peers"][number] }) {
 	);
 }
 
+/** One NetBird peer: name, NetBird address, connected or offline, when last seen, its user — and Remove. */
+function NetbirdPeerRow({
+	peer,
+	armed,
+	removing,
+	onRemove,
+}: {
+	readonly peer: NetbirdPeerData;
+	readonly armed: boolean;
+	readonly removing: boolean;
+	readonly onRemove: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const seen =
+		peer.lastSeen === ""
+			? "—"
+			: new Date(peer.lastSeen).toLocaleString([], {
+					month: "short",
+					day: "numeric",
+					hour: "2-digit",
+					minute: "2-digit",
+				});
+	return (
+		<Row gap={8} data-netbird-peer={peer.id} style={SURFACE}>
+			<span
+				aria-hidden
+				style={{
+					width: 8,
+					height: 8,
+					borderRadius: "50%",
+					flex: "0 0 auto",
+					background: peer.connected ? "var(--elanor-color-semantic-positive, #2e9e5b)" : "rgba(140,140,140,0.55)",
+				}}
+			/>
+			<strong style={{ fontSize: "13.5px" }}>{peer.name}</strong>
+			<code style={MONO}>{peer.address}</code>
+			<span style={MUTED}>{peer.connected ? t("netbirdConnected") : t("offline")}</span>
+			<span style={MUTED}>{t("netbirdLastSeen").replace("{when}", seen)}</span>
+			<span style={MUTED}>{peer.user}</span>
+			<Button hierarchy="secondary" semantic="negative" pending={removing} disabled={removing} onClick={onRemove}>
+				{armed ? t("netbirdRemoveSure").replace("{name}", peer.name) : t("netbirdRemove")}
+			</Button>
+		</Row>
+	);
+}
+
 /** A made link's display: its URL with a copy button, and the QR on white. */
 function LinkShow({ answer }: { readonly answer: LinkData }) {
 	return (
@@ -295,12 +344,14 @@ const PURPOSE_WORDS = {
 	recovery: "ledgerRecovery",
 	bridge: "ledgerBridge",
 	door: "ledgerDoor",
+	"netbird-key": "netbirdLedgerKey",
 } as const;
 const CHANNEL_WORDS = {
 	tailnet: "ledgerChannelTailnet",
 	funnel: "ledgerChannelFunnel",
 	bridge: "ledgerChannelBridge",
 	opentunnel: "ledgerChannelOpenTunnel",
+	netbird: "netbirdLedgerChannel",
 } as const;
 const STATE_WORDS = {
 	live: "ledgerStateLive",
@@ -344,11 +395,14 @@ function LedgerRow({
 				? t("ledgerDoorName")
 				: t("ledgerUnnamed");
 	// What a live row can be revoked here: an OpenTunnel link route (not the door's own address), a tailnet/funnel
-	// sign-in link (recovery or owner login), or the tailcat bridge. Others say where they are managed instead.
+	// sign-in link (recovery or owner login), the tailcat bridge, or a NetBird setup key (its key dies with it).
 	const revocable =
 		entry.channel === "opentunnel"
 			? entry.purpose !== "door"
-			: entry.purpose === "recovery" || entry.purpose === "owner-login" || entry.purpose === "bridge";
+			: entry.purpose === "recovery" ||
+				entry.purpose === "owner-login" ||
+				entry.purpose === "bridge" ||
+				entry.purpose === "netbird-key";
 	const note =
 		entry.state !== "live"
 			? ""
@@ -356,7 +410,9 @@ function LedgerRow({
 				? t("ledgerDoorNote")
 				: entry.purpose === "invite" && entry.channel !== "opentunnel"
 					? t("ledgerInviteNote")
-					: "";
+					: entry.channel === "netbird"
+						? t("netbirdLedgerNote")
+						: "";
 	const save = async () => {
 		if (onRelabel === undefined) return;
 		setSaving(true);
@@ -429,6 +485,7 @@ function LedgerRow({
 					semantic="negative"
 					pending={revoking}
 					disabled={revoking}
+					title={entry.channel === "netbird" ? t("netbirdLedgerNote") : undefined}
 					onClick={() => void onRevoke(entry.link)}
 				>
 					{t("ledgerRevoke")}
@@ -685,13 +742,23 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const readTunnel = tunnelRead.overlap;
 	const tunnelAction = useAction(held);
 	const tunnelRun = tunnelAction.overlap;
+	const netbirdRead = useAction(held);
+	const readNetbirdCheck = netbirdRead.overlap;
+	const netbirdSaveAction = useAction(held);
+	const netbirdSaveRun = netbirdSaveAction.run;
+	const netbirdClearAction = useAction(held);
+	const netbirdClearRun = netbirdClearAction.run;
+	const netbirdPeersRead = useAction(held);
+	const readNetbirdPeers = netbirdPeersRead.overlap;
+	const netbirdRemoveAction = useAction(held);
+	const netbirdRemoveRun = netbirdRemoveAction.overlap;
 	const revokeAction = useAction(held);
 	const revokeRun = revokeAction.overlap;
 	const removeAction = useAction(held);
 	const removeRun = removeAction.overlap;
 	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
-	const [viaChoice, setViaChoice] = useState<LinkVia | undefined>(undefined);
-	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url">("signin");
+	const [viaChoice, setViaChoice] = useState<LinkVia | "netbird" | undefined>(undefined);
+	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url" | "setup-key">("signin");
 	const [signWho, setSignWho] = useState("");
 	const [inviteUrl, setInviteUrl] = useState("");
 	const [inviteFor, setInviteFor] = useState("");
@@ -709,6 +776,21 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
 	const [tunnelFor, setTunnelFor] = useState("");
 	const [tunnelError, setTunnelError] = useState<string | null>(null);
+	// NetBird: the part lives in no stored row — `netbirdCheck` answers it fresh — so the panel keeps the last answer
+	// itself. The token stays in its input alone, cleared the moment the save leaves; nothing else ever holds it.
+	const [nb, setNb] = useState<NetbirdStatusData | undefined>(undefined);
+	const [nbSettingUp, setNbSettingUp] = useState(false);
+	const [nbUrl, setNbUrl] = useState("");
+	const [nbToken, setNbToken] = useState("");
+	const [nbForgetting, setNbForgetting] = useState(false);
+	const [nbError, setNbError] = useState<string | null>(null);
+	const [nbPeers, setNbPeers] = useState<readonly NetbirdPeerData[] | undefined>(undefined);
+	const [nbArmed, setNbArmed] = useState<string | undefined>(undefined);
+	const [nbRemoving, setNbRemoving] = useState<string | undefined>(undefined);
+	const [nbKeyFor, setNbKeyFor] = useState("");
+	const [nbKey, setNbKey] = useState<{ readonly who: string; readonly data: NetbirdKeyAnswerData } | undefined>(
+		undefined,
+	);
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
@@ -815,10 +897,80 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (answer.kind === "done") setTunnel(answer.value);
 		else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
+	// NetBird: the part comes from its own check (`netbirdCheck` answers it fresh; the thing's stored state keeps
+	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
+	const checkNetbirdNow = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readNetbirdCheck((ctx) => control.netbirdCheck({}, ctx));
+		if (answer.kind === "done") setNb(answer.value);
+	}, [control, readNetbirdCheck]);
+	useEffect(() => {
+		if (control !== undefined) void checkNetbirdNow();
+	}, [control, checkNetbirdNow]);
+	const saveNetbirdNow = async () => {
+		if (control === undefined) return;
+		setNbError(null);
+		const answer = await netbirdSaveRun((ctx) =>
+			control.netbirdConfigure({ url: nbUrl.trim(), token: nbToken }, ctx),
+		);
+		// The token leaves its input whatever happened — shown never again, kept nowhere beyond the save.
+		setNbToken("");
+		if (answer.kind === "done") {
+			setNb(answer.value);
+			setNbSettingUp(false);
+		} else if (answer.kind === "failed") {
+			setNbError(answer.error);
+		}
+	};
+	const forgetNetbirdNow = async () => {
+		if (control === undefined) return;
+		setNbError(null);
+		const answer = await netbirdClearRun((ctx) => control.netbirdClear({}, ctx));
+		if (answer.kind === "done") {
+			setNb(answer.value);
+			setNbForgetting(false);
+			setNbPeers(undefined);
+			setNbArmed(undefined);
+			// A NetBird choice nowhere valid any more falls back to the doors that stand.
+			setViaChoice((choice) => (choice === "netbird" ? undefined : choice));
+			setKind((value) => (value === "setup-key" ? "signin" : value));
+			setMade(undefined);
+			setNbKey(undefined);
+		} else if (answer.kind === "failed") {
+			setNbError(answer.error);
+		}
+	};
+	const nbState = nb?.state;
+	const reloadNetbirdPeers = useCallback(async () => {
+		if (control === undefined || nbState !== "ready") return;
+		const answer = await readNetbirdPeers((ctx) => control.netbirdPeers({}, ctx));
+		if (answer.kind === "done") setNbPeers(answer.value);
+		else if (answer.kind === "failed") setNbError(answer.error);
+	}, [control, readNetbirdPeers, nbState]);
+	useEffect(() => {
+		if (nbState === "ready") void reloadNetbirdPeers();
+	}, [nbState, reloadNetbirdPeers]);
+	const removeNetbirdPeerNow = async (peer: NetbirdPeerData) => {
+		if (control === undefined) return;
+		setNbRemoving(peer.id);
+		const answer = await netbirdRemoveRun((ctx) => control.netbirdRemovePeer({ peer: peer.id }, ctx));
+		setNbRemoving(undefined);
+		if (answer.kind === "done") {
+			setNbArmed(undefined);
+			setNbPeers((rows) => rows?.filter((row) => row.id !== peer.id));
+			void checkNetbirdNow();
+			void reloadNetbirdPeers();
+		} else if (answer.kind === "failed") {
+			setNbError(answer.error);
+		}
+	};
 	// Links & QR: one builder — where a link opens (its door), then what it is. The chosen door and kind are shown as
 	// radio groups with their addresses, and the caption above the result names both.
 	const tailnetOn = status.hostname !== "" && (status.serveOn || status.funnelOn);
 	const tunnelOn = tunnel?.on === true;
+	// NetBird counts as a door of its own once configured; a setup key is the only thing that travels it.
+	const netbirdOn = nb !== undefined && nb.state !== "unset";
+	const viaIsNetbird = viaChoice === "netbird" && netbirdOn;
 	const via: LinkVia =
 		viaChoice === "tailnet" && tailnetOn
 			? "tailnet"
@@ -827,7 +979,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 				: tunnelOn
 					? "opentunnel"
 					: "tailnet";
-	const viaOn = via === "opentunnel" ? tunnelOn : tailnetOn;
+	const viaOn = viaIsNetbird ? nb?.state === "ready" : via === "opentunnel" ? tunnelOn : tailnetOn;
 	const viaWord = (choice: LinkVia) => (choice === "opentunnel" ? t("viaOpenTunnel") : t("viaTailnet"));
 	const showMade = (what: string, who: string, data: LinkData) =>
 		setMade({
@@ -881,6 +1033,25 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			void reloadLedger();
 			if (via === "opentunnel") void reloadTunnel();
 		}
+	};
+	const makeNetbirdKey = async () => {
+		if (control === undefined) return;
+		const named = nbKeyFor.trim();
+		const answer = await link.run((ctx) => control.netbirdSetupKey({ intendedFor: named }, ctx));
+		if (answer.kind === "done") {
+			// The plain key is shown here this once; it is kept nowhere — not in the ledger, not in any log.
+			setNbKey({ who: named, data: answer.value });
+			setNbKeyFor("");
+			setMade(undefined);
+			void reloadLedger();
+		}
+	};
+	// The NetBird state chip's words, from the last check's part.
+	const netbirdChipOf = (part: NetbirdStatusData): string => {
+		if (part.state === "ready") return t("netbirdChipReady").replace("{n}", String(part.peers));
+		if (part.state === "unchecked") return t("netbirdChipUnchecked");
+		if (part.state === "unreachable") return t("netbirdChipUnreachable");
+		return t("netbirdChipUnset");
 	};
 	// Revoke: one action for the ledger's rows and the door's own list. `revokeLink` ends the link (an OpenTunnel route,
 	// a tailnet recovery sign-in link, the bridge) and answers its row as it now stands.
@@ -1035,6 +1206,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								void reloadWho();
 								void reloadBridge();
 								void reloadTunnel();
+								void checkNetbirdNow();
 							}}
 						>
 							{t("refresh")}
@@ -1347,6 +1519,94 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								{tunnel?.error ?? tunnelError}
 							</Text>
 						)}
+						<Row gap={8} style={SURFACE} data-way="netbird">
+							<StateChip
+								on={nb?.state === "ready"}
+								caution={nb?.state === "unreachable"}
+								label={nb === undefined ? t("netbirdChipPending") : netbirdChipOf(nb)}
+							/>
+							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+								<strong>{t("netbirdWay")}</strong>
+								<span style={MUTED}> — {t("netbirdWayHint")}</span>
+							</span>
+							{nb === undefined || nb.state === "unset" ? (
+								<Button
+									hierarchy="secondary"
+									disabled={nb === undefined || netbirdRead.pending}
+									onClick={() => {
+										setNbSettingUp(true);
+										setNbForgetting(false);
+									}}
+								>
+									{t("netbirdSetUp")}
+								</Button>
+							) : (
+								<>
+									<Button
+										hierarchy="secondary"
+										pending={netbirdRead.pending}
+										disabled={netbirdRead.pending}
+										onClick={() => void checkNetbirdNow()}
+									>
+										{t("netbirdTest")}
+									</Button>
+									<Button
+										hierarchy="secondary"
+										semantic="negative"
+										pending={netbirdClearAction.pending}
+										disabled={netbirdClearAction.pending}
+										onClick={() => (nbForgetting ? void forgetNetbirdNow() : setNbForgetting(true))}
+									>
+										{nbForgetting ? t("netbirdForgetSure") : t("netbirdForget")}
+									</Button>
+								</>
+							)}
+						</Row>
+						{nbSettingUp && (
+							<Stack gap="small" style={SURFACE} data-tailscale-netbird-setup>
+								<input
+									value={nbUrl}
+									onChange={(event) => setNbUrl(event.target.value)}
+									placeholder={t("netbirdUrlPlaceholder")}
+									aria-label={t("netbirdUrl")}
+									style={{ ...FIELD, flex: "1 1 220px" }}
+								/>
+								<input
+									type="password"
+									value={nbToken}
+									onChange={(event) => setNbToken(event.target.value)}
+									placeholder="nbp_…"
+									aria-label={t("netbirdToken")}
+									style={{ ...FIELD, flex: "1 1 220px" }}
+								/>
+								<span style={MUTED}>{t("netbirdTokenHint")}</span>
+								<Row gap={8}>
+									<Button
+										hierarchy="secondary"
+										pending={netbirdSaveAction.pending}
+										disabled={netbirdSaveAction.pending || nbUrl.trim() === "" || nbToken.length < 10}
+										onClick={() => void saveNetbirdNow()}
+									>
+										{t("netbirdSave")}
+									</Button>
+									<Button
+										hierarchy="secondary"
+										disabled={netbirdSaveAction.pending}
+										onClick={() => {
+											setNbSettingUp(false);
+											setNbUrl("");
+											setNbToken("");
+										}}
+									>
+										{t("netbirdCancel")}
+									</Button>
+								</Row>
+							</Stack>
+						)}
+						{nbForgetting && <Text style={MUTED}>{t("netbirdForgetLine")}</Text>}
+						{nbError !== null && (nb === undefined || nb.state === "unset") && (
+							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{nbError}</Text>
+						)}
 					</Section>
 				)}
 
@@ -1379,11 +1639,13 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<input
 										type="radio"
 										name="tailscale-roam-via"
-										checked={via === "tailnet"}
+										checked={!viaIsNetbird && via === "tailnet"}
 										disabled={!tailnetOn}
 										onChange={() => {
 											setViaChoice("tailnet");
 											setMade(undefined);
+											setNbKey(undefined);
+											setKind((value) => (value === "setup-key" ? "signin" : value));
 										}}
 									/>
 									<strong>{t("viaTailnet")}</strong>
@@ -1401,11 +1663,13 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<input
 										type="radio"
 										name="tailscale-roam-via"
-										checked={via === "opentunnel"}
+										checked={!viaIsNetbird && via === "opentunnel"}
 										disabled={!tunnelOn}
 										onChange={() => {
 											setViaChoice("opentunnel");
 											setMade(undefined);
+											setNbKey(undefined);
+											setKind((value) => (value === "setup-key" ? "signin" : value));
 										}}
 									/>
 									<strong>{t("viaOpenTunnel")}</strong>
@@ -1413,31 +1677,65 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}
 									</span>
 								</label>
+								<label
+									style={{
+										display: "flex",
+										gap: 6,
+										alignItems: "center",
+										fontSize: "13px",
+										opacity: netbirdOn ? 1 : 0.6,
+									}}
+								>
+									<input
+										type="radio"
+										name="tailscale-roam-via"
+										checked={viaIsNetbird}
+										disabled={!netbirdOn}
+										onChange={() => {
+											setViaChoice("netbird");
+											setMade(undefined);
+											setNbKey(undefined);
+											setKind("setup-key");
+										}}
+									/>
+									<strong>{t("netbirdVia")}</strong>
+									<span style={MUTED}>{netbirdOn && nb !== undefined ? nb.url : t("netbirdViaOff")}</span>
+								</label>
 							</Row>
-							{/* What it is. */}
+							{/* What it is. On NetBird, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
 							<span style={MUTED}>{t("whatTitle")}</span>
 							<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
 								{(
 									[
-										["signin", "kindSignIn"],
-										["invite-new", "kindInviteNew"],
-										["invite-url", "kindInviteUrl"],
+										["signin", "kindSignIn", viaIsNetbird ? t("netbirdKindOnly") : ""],
+										["invite-new", "kindInviteNew", viaIsNetbird ? t("netbirdKindOnly") : ""],
+										["invite-url", "kindInviteUrl", viaIsNetbird ? t("netbirdKindOnly") : ""],
+										["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
 									] as const
-								).map(([value, key]) => (
+								).map(([value, key, why]) => (
 									<label
 										key={value}
-										style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}
+										style={{
+											display: "flex",
+											gap: 6,
+											alignItems: "center",
+											fontSize: "13px",
+											opacity: why === "" ? 1 : 0.6,
+										}}
 									>
 										<input
 											type="radio"
 											name="tailscale-roam-kind"
 											checked={kind === value}
+											disabled={why !== ""}
 											onChange={() => {
 												setKind(value);
 												setMade(undefined);
+												setNbKey(undefined);
 											}}
 										/>
 										<strong>{t(key)}</strong>
+										{why !== "" && <span style={MUTED}>{why}</span>}
 									</label>
 								))}
 							</Row>
@@ -1552,10 +1850,57 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									</Row>
 								</>
 							)}
+							{kind === "setup-key" && (
+								<Row gap={8}>
+									<input
+										value={nbKeyFor}
+										onChange={(event) => setNbKeyFor(event.target.value)}
+										placeholder={t("netbirdForPlaceholder")}
+										aria-label={t("netbirdFor")}
+										style={{ ...FIELD, flex: "1 1 160px" }}
+									/>
+									<Button
+										hierarchy="secondary"
+										pending={link.pending}
+										disabled={nbKeyFor.trim() === "" || !viaOn}
+										onClick={() => void makeNetbirdKey()}
+									>
+										{t("netbirdMake")}
+									</Button>
+									<span style={MUTED}>{t("netbirdMakeHint")}</span>
+								</Row>
+							)}
 							{made !== undefined && (
 								<Stack gap="small" data-tailscale-made>
 									<Text>{made.caption}</Text>
 									<LinkShow answer={made.data} />
+								</Stack>
+							)}
+							{nbKey !== undefined && (
+								<Stack gap="small" data-tailscale-netbird-key>
+									<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
+									<Row gap={8} between>
+										<code
+											style={{
+												...MONO,
+												...SURFACE,
+												padding: "6px 10px",
+												flex: "1 1 240px",
+												minWidth: 0,
+												overflowWrap: "anywhere",
+											}}
+										>
+											{nbKey.data.key}
+										</code>
+										<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
+									</Row>
+									<Text>
+										<strong>{t("netbirdKeyOnce")}</strong>
+									</Text>
+									<span style={MUTED}>
+										{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}
+									</span>
+									<span style={MUTED}>{t("netbirdKeyHint")}</span>
 								</Stack>
 							)}
 						</Section>
@@ -1652,6 +1997,86 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											))
 										)}
 									</Stack>
+								</Section>
+							</>
+						)}
+						{netbirdOn && nb !== undefined && (
+							<>
+								<Separator />
+								<Section part="netbird" title={t("netbirdTitle")} hint={t("netbirdLine")}>
+									<Row gap={8} between>
+										<Row gap={8}>
+											<StateChip
+												on={nb.state === "ready"}
+												caution={nb.state === "unreachable"}
+												label={netbirdChipOf(nb)}
+											/>
+											<code style={MONO}>{nb.url}</code>
+										</Row>
+										<Button
+											hierarchy="secondary"
+											pending={netbirdRead.pending}
+											disabled={netbirdRead.pending}
+											onClick={() => void checkNetbirdNow()}
+										>
+											{t("netbirdTest")}
+										</Button>
+									</Row>
+									{nb.state === "unreachable" && nb.error !== "" && (
+										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+											{nb.error}
+										</Text>
+									)}
+									{nb.self !== null ? (
+										<Text>
+											{t("netbirdSelfOn")
+												.replace("{name}", nb.self.name)
+												.replace("{address}", nb.self.address)}
+										</Text>
+									) : (
+										<Stack gap="small">
+											<Text>{t("netbirdSelfOff")}</Text>
+											<span style={MUTED}>{t("netbirdSelfOffHint")}</span>
+										</Stack>
+									)}
+									<Row gap={8} between>
+										<span style={{ fontSize: "12.5px", fontWeight: 600 }}>{t("netbirdPeersTitle")}</span>
+										<span style={MUTED}>{nb.peers}</span>
+									</Row>
+									{nb.state !== "ready" ? (
+										<Text style={MUTED}>{t("netbirdPeersNotReady")}</Text>
+									) : nbPeers === undefined ? (
+										<Text style={MUTED}>{t("netbirdPeersPending")}</Text>
+									) : nbPeers.length === 0 ? (
+										<Text style={MUTED}>{t("netbirdPeersEmpty")}</Text>
+									) : (
+										<Stack gap="small">
+											{nbPeers.map((peer) => (
+												<NetbirdPeerRow
+													key={peer.id}
+													peer={peer}
+													armed={nbArmed === peer.id}
+													removing={nbRemoving === peer.id}
+													onRemove={
+														nbArmed === peer.id
+															? () => void removeNetbirdPeerNow(peer)
+															: () => setNbArmed(peer.id)
+													}
+												/>
+											))}
+										</Stack>
+									)}
+									{nbArmed !== undefined && nbPeers !== undefined && (
+										<Text style={MUTED}>
+											{t("netbirdRemoveLine").replace(
+												"{name}",
+												nbPeers.find((row) => row.id === nbArmed)?.name ?? "",
+											)}
+										</Text>
+									)}
+									{nbError !== null && (
+										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{nbError}</Text>
+									)}
 								</Section>
 							</>
 						)}

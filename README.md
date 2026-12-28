@@ -27,8 +27,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 - **The Tailscale access panel** (Settings → Tailscale access): one panel for everything. Top:
   your `.ts.net` address (copy button), MagicDNS name, tailnet and public address, *Checked … ago* with
   **Refresh** and the last problem, if any. Then **Ways in**, **People**, **Links & QR**, **Link ledger**, and the
-  tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
-- **Ways in — four doors.**
+  tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay** — and, when set up, the
+  **NetBird** section: your self-hosted network's peers, this Pi's own place on it, and per-peer **Remove**.
+- **Ways in — five doors.**
   - **Tailnet** — `tailscale serve` (Serve on/off): your own devices only, at `https://<your-host>.ts.net`.
   - **Public funnel** — the whole internet, for a while: **1 h** · **8 h** and the closing time shown. The funnel
     is a **dead-man's switch**: a timer closes it at the duration's end, Pi Roam's shutdown closes it, and after a
@@ -60,6 +61,16 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     no service manager, so it never installs a login service. While the door is open Pi Roam admits its live route
     hosts (no Settings step); the host is in certificate transparency logs, the random route is not. The ledger
     keeps the tunnel's own host and **never the random route**.
+  - **NetBird — the network you own.** Self-hosted NetBird only (no NetBird Cloud): the plugin talks to *your*
+    management server's REST API and never installs, starts or manages the stack — your containers, your account;
+    [NETBIRD.md](NETBIRD.md) is the owner's guide (podman-first, behind an existing Caddy, nothing private in this
+    repo). **Ways in** carries one line: state (**Not set up / Set up, not checked / Unreachable / N peers**),
+    **Set up** (management URL + service-user token: pasted once, kept in one local 0600 file, never shown again),
+    **Test** and **Forget**. The **NetBird** section lists the network's peers (name, address, connected, last
+    seen, user) with per-peer **Remove**, and says whether this Pi itself is on the network. **Links & QR** can
+    mint a one-off **Setup key** for a device: its plain text is shown exactly once, copy-only, never stored; its
+    ledger row is revocable like any link (revoking stops new joins — a device that already joined stays until its
+    peer is removed). Agent tool: `netbird` (read / `configure` / `setup-key` / `remove-peer` / `clear`).
   - **Signing in through the door.** The door shows Pi Roam's signed-out page until a browser is signed in at its
     address. Sign-in links and invites are made in **Links & QR** (below), where **Where it opens** is chosen first:
     pick **OpenTunnel** to get a one-time, 10-minute **Sign-in link** (or **Invite someone new**) at the door's
@@ -79,8 +90,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   for a person are made in **Links & QR** (below), with their door chosen there.
 - **Links & QR — one builder: where it opens, then what it is.**
   - **Where it opens** — pick the door as a radio choice that spells its address out: **Tailnet**
-    (`https://<hostname>`, Serve) or **OpenTunnel** (`https://<route>.<id>…`, the open door). A door that is off is
-    disabled with its reason (Serve off / OpenTunnel off — start it in Ways in).
+    (`https://<hostname>`, Serve), **OpenTunnel** (`https://<route>.<id>…`, the open door) or **NetBird** (your
+    self-hosted network — what it makes there is a setup key, not a link). A door that is off is disabled with its
+    reason (Serve off / OpenTunnel off / NetBird not set up — start it in Ways in).
   - **What it is** — **Sign-in link** (a one-time, 10-minute link that signs a browser in as *You (the owner)* or
     any existing person with all their roles, through Pi Roam's own `DeviceLinks` store — no new person is ever
     created); **Invite someone new** (a name and a role: **Participant** default, **Viewer**, **Editor**,

@@ -64,8 +64,41 @@ export const StatusFields = {
 	lastError: union([nul(), str()]),
 };
 
-/** The whole state: what the panel and the tools read. */
-export const Status = obj({ ...StatusFields, peers: Peers });
+/**
+ * The NetBird part of the state: what the last check said about this Pi's self-hosted NetBird network — never a
+ * call of its own (a status read stays fast and never throws; `netbirdCheck` refreshes it).
+ */
+export const NetbirdStatusFields = {
+	/** `unset` (no configuration saved), `unchecked` (saved, never proven), `unreachable`, or `ready`. */
+	state: oneOf("unset", "unchecked", "unreachable", "ready"),
+	/** The management server's URL — its origin only, never the token; `""` while unset. */
+	url: str(),
+	/** A plain sentence about the last check's failure; `""` when all is well. */
+	error: str(),
+	/** The NetBird network's peers; `0` unless ready. */
+	peers: int({ min: 0 }),
+	/** This machine's own peer when one was found (best effort, by its host name); `null` without. */
+	self: union([nul(), obj({ name: str({ max: 300 }), address: str({ max: 100 }) })]),
+};
+export const NetbirdStatus = obj(NetbirdStatusFields);
+export type NetbirdStatusData = Static<typeof NetbirdStatus>;
+
+/** One peer of the NetBird network, as the panel reads it (its NetBird IP is its address). */
+export const NetbirdPeer = obj({
+	id: str({ max: 200 }),
+	name: str({ max: 300 }),
+	/** The peer's NetBird IP. */
+	address: str({ max: 100 }),
+	connected: bool(),
+	/** When the peer last reached management (ISO); `""` when NetBird has nothing to say. */
+	lastSeen: str({ max: 80 }),
+	user: str({ max: 200 }),
+	groups: arr(str({ max: 200 }), { max: 50 }),
+});
+export type NetbirdPeerData = Static<typeof NetbirdPeer>;
+
+/** The whole state: what the panel and the tools read. The NetBird part is the last known check, never a fresh call. */
+export const Status = obj({ ...StatusFields, peers: Peers, netbird: opt(NetbirdStatus) });
 export type StatusData = Static<typeof Status>;
 
 /** What a link method answers: the URL as it should be opened, and its QR code as terminal text and SVG. */
@@ -84,14 +117,33 @@ export type LinkId = Brand<string, "tailscale.roam.link">;
 export const LinkId = str<LinkId>();
 
 /**
- * What a link was minted for: an owner's own login, an invite, a recovery sign-in, a tailcat bridge, or the
- * OpenTunnel door's own address.
+ * A freshly minted NetBird setup key: the ledger row it made (`link`), its name, when it dies — and the PLAIN key,
+ * answered here this once and kept nowhere (no log, no answer and no ledger row after this one carries it).
  */
-export const LinkPurpose = oneOf("owner-login", "invite", "recovery", "bridge", "door");
+export const NetbirdKeyAnswer = obj({
+	link: LinkId,
+	/** The key's name, as NetBird's own key list and the ledger's row keep it (`Pi — <who>`). */
+	label: str({ max: 300 }),
+	/** The key's plain text — this answer alone. */
+	key: str(),
+	/** The management server's URL (its origin only, never the token). */
+	url: str({ max: 400 }),
+	expiresAt: EpochMs,
+});
+export type NetbirdKeyAnswerData = Static<typeof NetbirdKeyAnswer>;
+
+/**
+ * What a link was minted for: an owner's own login, an invite, a recovery sign-in, a tailcat bridge, the OpenTunnel
+ * door's own address, or a NetBird setup key.
+ */
+export const LinkPurpose = oneOf("owner-login", "invite", "recovery", "bridge", "door", "netbird-key");
 export type LinkPurpose = Static<typeof LinkPurpose>;
 
-/** The door a link was minted to travel: the tailnet (Serve), the public funnel, the tailcat bridge, or OpenTunnel. */
-export const LinkChannel = oneOf("tailnet", "funnel", "bridge", "opentunnel");
+/**
+ * The door a link was minted to travel: the tailnet (Serve), the public funnel, the tailcat bridge, OpenTunnel, or
+ * NetBird (a setup key row: NetBird's own network is the door).
+ */
+export const LinkChannel = oneOf("tailnet", "funnel", "bridge", "opentunnel", "netbird");
 export type LinkChannel = Static<typeof LinkChannel>;
 
 /**
@@ -118,6 +170,11 @@ const LedgerFields = {
 	expiresAt: union([nul(), EpochMs]),
 	/** When a newer link of its kind took its place; `null` while none has. */
 	replacedAt: union([nul(), EpochMs]),
+	/**
+	 * A NetBird setup key row's key id — a plain id, never the key's plain text (that leaves its mint alone). Absent
+	 * on every other row (and on this kind's older rows, written before the field existed).
+	 */
+	netbirdKey: opt(str({ max: 200 })),
 };
 
 /** One ledger row as the store keeps it. */
@@ -378,6 +435,42 @@ export const AccessKind = roamPlugin.thing("access", {
 		removeLink: method(obj({ link: LinkId }), nul()),
 		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
 		tunnelInstall: method(obj({}), TunnelState),
+		/**
+		 * Calls the NetBird management API now and answers the fresh NetBird part of the state: `ready` (with the peers
+		 * count and this Pi's own peer when found) or `unreachable` with a plain sentence naming the server — never a
+		 * thrown fetch error. The Status answer keeps the last known check; this is the one that goes and looks.
+		 */
+		netbirdCheck: method(obj({}), NetbirdStatus),
+		/**
+		 * The NetBird network's peers (their NetBird IPs, their groups, whether connected), when configured — a
+		 * friendly plain error when NetBird is not set up.
+		 */
+		netbirdPeers: method(obj({}), arr(NetbirdPeer, { max: 1000 })),
+		/**
+		 * Mints a one-off NetBird setup key named `Pi — <intendedFor>` — `days` to live (1 to 365, 7 by default; one day
+		 * is NetBird's own floor), one use, no groups — for a device to join the NetBird network with. Recorded in the
+		 * ledger: purpose `netbird-key`, channel `netbird`, origin the management URL's host, `netbirdKey` the key's id
+		 * — the PLAIN key is answered here this once and kept nowhere.
+		 */
+		netbirdSetupKey: method(
+			obj({ intendedFor: str({ min: 1, max: 300 }), days: opt(int({ min: 1, max: 365 })) }),
+			NetbirdKeyAnswer,
+		),
+		/**
+		 * Removes one NetBird peer: its id, or a name that matches exactly one peer (a name matching none or several
+		 * is a plain error naming it). A device that already joined stays joined until its peer is removed.
+		 */
+		netbirdRemovePeer: method(obj({ peer: str({ min: 1, max: 300 }) }), nul()),
+		/**
+		 * Saves the NetBird management URL and the service-user token (validated; the token lives only in its own
+		 * private file — never in an answer, a log or a ledger row) and checks it at once: answers the fresh NetBird part.
+		 */
+		netbirdConfigure: method(
+			obj({ url: str({ min: 1, max: 300 }), token: str({ min: 10, max: 500 }) }),
+			NetbirdStatus,
+		),
+		/** Forgets the NetBird configuration (the token with it); answers the fresh NetBird part (`unset`). */
+		netbirdClear: method(obj({}), NetbirdStatus),
 	},
 	ticks: {
 		// No rung: Admin's alone (people and agents alike). A Viewer or guest is given no tick of this kind, so the
@@ -395,6 +488,8 @@ export const AccessKind = roamPlugin.thing("access", {
 				"publicHost",
 				"updatedAt",
 				"lastError",
+				"netbirdCheck",
+				"netbirdPeers",
 			],
 		},
 		// No rung: Admin's (the machine's owner and their agents).
@@ -428,6 +523,10 @@ export const AccessKind = roamPlugin.thing("access", {
 				"inviteNewLink",
 				"revokeLink",
 				"tunnelInstall",
+				"netbirdSetupKey",
+				"netbirdRemovePeer",
+				"netbirdConfigure",
+				"netbirdClear",
 			],
 		},
 	},

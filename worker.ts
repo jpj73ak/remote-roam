@@ -8,6 +8,7 @@ import {
 	defineFacet,
 	int,
 	nul,
+	num,
 	obj,
 	opt,
 	PersonId,
@@ -29,6 +30,9 @@ import {
 	LinkAnswer,
 	LinkId,
 	LinkVia,
+	NetbirdPeer,
+	type NetbirdStatusData,
+	NetbirdStatusFields,
 	type StatusData,
 	TunnelState,
 	WhoRow,
@@ -45,7 +49,12 @@ async function seededThing(ctx: Ctx<PiRoamPrincipal>): Promise<string> {
 	return row.thing;
 }
 
-/** The status, as a tool answers it: the peers as the lines a person reads. */
+/** The NetBird part of a status answer, as a tool answers it (never absent: unset is a state too). */
+function netbirdOut(status: StatusData): NetbirdStatusData {
+	return status.netbird ?? { state: "unset", url: "", error: "", peers: 0, self: null };
+}
+
+/** The status, as a tool answers it: the peers as the lines a person reads, and NetBird's last known check. */
 function statusOut(status: StatusData) {
 	return {
 		url: status.url,
@@ -65,6 +74,7 @@ function statusOut(status: StatusData) {
 				: "offline";
 			return `${peer.name} (${peer.os || "unknown OS"}, ${path})`;
 		}),
+		netbird: netbirdOut(status),
 		lastError: status.lastError,
 	};
 }
@@ -78,7 +88,21 @@ const STATUS_OUT = obj({
 	funnelExpiresAt: union([nul(), int()]),
 	publicHost: str(),
 	peers: arr(str()),
+	netbird: obj(NetbirdStatusFields),
 	lastError: union([nul(), str()]),
+});
+
+/** The NetBird tool's answer: the state part, the peers themselves under `list`, and a minted key when one was made. */
+const NETBIRD_OUT = obj({
+	...NetbirdStatusFields,
+	/** The peers themselves, when NetBird is configured and reachable. */
+	list: arr(NetbirdPeer, { max: 1000 }),
+	/** A minted setup key's plain text — this answer alone, never kept anywhere. */
+	key: opt(str()),
+	/** The minted key's name (`Pi — <who>`), and its ledger row, when one was made. */
+	label: opt(str()),
+	link: opt(LinkId),
+	expiresAt: opt(int()),
 });
 
 export default defineFacet((_host, self) => {
@@ -86,9 +110,9 @@ export default defineFacet((_host, self) => {
 		description:
 			"This Pi's ways in: its MagicDNS address, Serve (tailnet), Funnel (public, self-expiring), the tailcat " +
 			"bridge (one person, ephemeral address), the OpenTunnel door (public HTTPS via opentunnel.xyz, no Tailscale " +
-			"needed, with per-link addresses), the tailnet's peers with their path kinds, login or invite links with " +
-			"scannable QR codes, who's who, and the link ledger (who each link was made for, and the door it was made " +
-			"to travel).",
+			"needed, with per-link addresses), its NetBird network (self-hosted WireGuard, with one-off setup keys), " +
+			"the tailnet's peers with their path kinds, login or invite links with scannable QR codes, who's who, and " +
+			"the link ledger (who each link was made for, and the door it was made to travel).",
 		tools: () => [
 			status(),
 			serve(),
@@ -109,6 +133,7 @@ export default defineFacet((_host, self) => {
 			inviteNew(),
 			revokeLink(),
 			removeLink(),
+			netbird(),
 		],
 	});
 });
@@ -569,6 +594,75 @@ function revokeLink() {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					return await ref.revokeLink!({ link }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__netbird: the NetBird network — its state and peers, configure or clear, setup keys. */
+function netbird() {
+	return defineTool({
+		name: "netbird",
+		description:
+			"This Pi's NetBird network (self-hosted WireGuard). Without options: checks the management server now " +
+			"and answers the state (`state`: `unset`, `unchecked`, `unreachable` or `ready`; `url` the management " +
+			"server; `error` a plain sentence when the last check failed; `peers` the count; `self` this machine's own " +
+			"peer when found) with the peers themselves under `list` when configured. `configure: {url, token}` saves " +
+			"the management URL and the service-user token (the token is never answered, logged or kept beyond its own " +
+			"private file) and checks it at once. `clear: true` forgets the configuration. `setup-key: true` mints a " +
+			"one-off setup key for `for` (who it is for, e.g. Guest) lasting `days` (1 to 365, 7 by default — one day " +
+			"is NetBird's own floor): the answer carries the PLAIN key once, under `key` with its `label`, its ledger " +
+			"row `link` and its `expiresAt` — hand it to the joining device's `netbird up --setup-key <key>`; it is " +
+			"kept nowhere after. `remove-peer` takes a peer's id or a name that matches exactly one peer. Answers " +
+			"`{ state, url, error, peers, self, list }`.",
+		parameters: obj({
+			configure: opt(obj({ url: str({ min: 1, max: 300 }), token: str({ min: 10, max: 500 }) })),
+			clear: opt(bool()),
+			"setup-key": opt(bool()),
+			for: opt(str()),
+			days: opt(num()),
+			"remove-peer": opt(str({ min: 1, max: 300 })),
+		}),
+		structuredOutputSchema: NETBIRD_OUT,
+		execute: async (
+			{ configure, clear, "setup-key": setupKey, for: forWho, days, "remove-peer": removePeer },
+			_api,
+			context,
+		) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					// The tool's read: the fresh state part, and the peers themselves when one is configured.
+					const read = async () => {
+						const part = await ref.netbirdCheck!({}, ctx);
+						const list = part.state === "ready" ? await ref.netbirdPeers!({}, ctx) : [];
+						return { ...part, list };
+					};
+					if (clear === true) return { ...(await ref.netbirdClear!({}, ctx)), list: [] };
+					if (configure !== undefined) {
+						await ref.netbirdConfigure!(configure, ctx);
+						return await read();
+					}
+					if (setupKey === true) {
+						const named = (forWho ?? "").trim();
+						if (named === "") throw new Error("Say who the setup key is for: use `for` (e.g. Guest).");
+						// 1 to 365 days, 7 by default — one day is NetBird's own floor.
+						const lived = Math.min(365, Math.max(1, Math.round(days ?? 7)));
+						const minted = await ref.netbirdSetupKey!({ intendedFor: named, days: lived }, ctx);
+						return {
+							...(await read()),
+							key: minted.key,
+							label: minted.label,
+							link: minted.link,
+							expiresAt: minted.expiresAt,
+						};
+					}
+					if (removePeer !== undefined) {
+						await ref.netbirdRemovePeer!({ peer: removePeer }, ctx);
+						return await read();
+					}
+					return await read();
 				}, context),
 			),
 	});
