@@ -13,6 +13,7 @@ import {
 	LinkAnswer,
 	LinkId,
 	type StatusData,
+	TunnelState,
 	WhoRow,
 } from "./contract.ts";
 
@@ -60,10 +61,26 @@ const STATUS_OUT = obj({
 export default defineFacet((_host, self) => {
 	thingTools(self, AccessKind, {
 		description:
-			"This Pi's Tailscale access: its MagicDNS address, Serve (tailnet) and Funnel (public, self-expiring), the " +
-			"tailnet's peers with their path kinds, login or invite links with scannable QR codes, and the link ledger " +
-			"(who each link was made for, and the door it was made to travel).",
-		tools: () => [status(), serve(), funnel(), loginLink(), inviteLink(), ledger(), relabel(), who(), aliasPerson(), bridge()],
+			"This Pi's ways in: its MagicDNS address, Serve (tailnet), Funnel (public, self-expiring), the tailcat " +
+			"bridge (one person, ephemeral address), the OpenTunnel door (public HTTPS via opentunnel.xyz, no Tailscale " +
+			"needed, with per-link addresses), the tailnet's peers with their path kinds, login or invite links with " +
+			"scannable QR codes, who's who, and the link ledger (who each link was made for, and the door it was made " +
+			"to travel).",
+		tools: () => [
+			status(),
+			serve(),
+			funnel(),
+			loginLink(),
+			inviteLink(),
+			ledger(),
+			relabel(),
+			who(),
+			aliasPerson(),
+			bridge(),
+			openTunnel(),
+			openTunnelLink(),
+			openTunnelRevoke(),
+		],
 	});
 });
 
@@ -193,9 +210,10 @@ function ledger() {
 		description:
 			"Lists the link ledger, newest first: every login, invite or recovery link and QR made here — its purpose, " +
 			"who it was made for (`intendedFor`, the owner's name for them; `\"\"` when unnamed, and the `person` it is " +
-			"bound to), the door it was made to travel (`channel`: tailnet or funnel), the origin it opens at, when it " +
-			"was made (`madeAt`), when it stops working of itself (`expiresAt`), and where it stands (`state`: live, " +
-			"expired or replaced by a newer link of its kind). Answers the entries as a list.",
+			"bound to), the door it was made to travel (`channel`: tailnet, funnel, bridge or opentunnel), the origin " +
+			"it opens at (for an OpenTunnel link, the tunnel's own host — never its random route), when it was made " +
+			"(`madeAt`), when it stops working of itself (`expiresAt`), and where it stands (`state`: live, expired, " +
+			"replaced by a newer link of its kind, or revoked). Answers the entries as a list.",
 		parameters: obj({}),
 		structuredOutputSchema: arr(LedgerEntry),
 		execute: async (_args, _api, context) =>
@@ -300,6 +318,104 @@ function bridge() {
 						);
 					}
 					return await ref.bridge!({}, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__opentunnel: the OpenTunnel door — state, start, stop, rotate, download the binary. */
+function openTunnel() {
+	return defineTool({
+		name: "opentunnel",
+		description:
+			"The OpenTunnel door: this Pi on a public HTTPS address through opentunnel.xyz's blind TLS relay — no " +
+			"Tailscale needed, no guest software; anyone with the URL reaches Pi Roam's sign-in. Without options: reads " +
+			"its state (`on`, `phase`: off/provisioning/on/error, `hostname`, `url`, `expiresAt`, `qr`, `svg`, `links` " +
+			"each with its own address, `visits` the access log, `connections`, `installed`, `error`). `on: true` opens " +
+			"it for `duration` (`30m`, `2h`, `8h`; default `1h`) on a fresh random door address (until its time, dead " +
+			"with Pi Roam's shutdown; recorded in the ledger as a `door` row, `intendedFor`: who it is for). `on: false` " +
+			"closes it now (every address dies, its links revoked). `rotate: true` puts the door on a fresh address (the " +
+			"old one dies, its ledger row revoked). `install: true` downloads the checksum-verified `opentunnel` " +
+			"binary into this plugin's cache when it is missing.",
+		parameters: obj({
+			on: opt(bool()),
+			rotate: opt(bool()),
+			install: opt(bool()),
+			duration: opt(Duration),
+			intendedFor: opt(str({ min: 1, max: 300 })),
+		}),
+		structuredOutputSchema: TunnelState,
+		execute: async ({ on, rotate, install, duration, intendedFor }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					if (install === true) return await ref.tunnelInstall!({}, ctx);
+					if (rotate === true) return await ref.tunnelRotate!({}, ctx);
+					if (on === false) return await ref.tunnelStop!({}, ctx);
+					if (on === true) {
+						return await ref.tunnelStart!(
+							{ duration: duration ?? "1h", ...(intendedFor === undefined ? {} : { intendedFor }) },
+							ctx,
+						);
+					}
+					return await ref.tunnel!({}, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__opentunnel-link: a link on its own OpenTunnel address, with its QR code. */
+function openTunnelLink() {
+	return defineTool({
+		name: "opentunnel-link",
+		description:
+			"Puts a link on its own OpenTunnel address, while the door is open: the link's path rewritten onto a fresh " +
+			"random route (`https://<route>.<hostname>/…`), answered with a scannable QR code (`qr`, `svg`), and " +
+			"recorded in the ledger as `invite` on the `opentunnel` door: `intendedFor` is who it is for and `person` " +
+			"binds it to someone already in this Pi (their name stands in for an empty `intendedFor`). The ledger keeps " +
+			"the tunnel's host, never the random route. The link dies with the door and can be revoked on its own " +
+			"(`opentunnel-revoke`). Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({
+			url: str({ min: 1, max: 2000 }),
+			intendedFor: opt(str({ min: 1, max: 300 })),
+			person: opt(PersonId),
+		}),
+		structuredOutputSchema: LinkAnswer,
+		execute: async ({ url, intendedFor, person }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.tunnelLink!(
+						{
+							url,
+							...(intendedFor === undefined ? {} : { intendedFor }),
+							...(person === undefined ? {} : { person }),
+						},
+						ctx,
+					);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__opentunnel-revoke: revokes one per-link OpenTunnel address now. */
+function openTunnelRevoke() {
+	return defineTool({
+		name: "opentunnel-revoke",
+		description:
+			"Revokes one per-link OpenTunnel address now (`link` from the ledger): its route stops working at once and " +
+			"its ledger row reads `revoked`. Not for the door's own address (rotate the door or stop OpenTunnel " +
+			"instead). Answers the door's state (`{ ...tunnel }`).",
+		parameters: obj({ link: LinkId }),
+		structuredOutputSchema: TunnelState,
+		execute: async ({ link }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.tunnelRevoke!({ link }, ctx);
 				}, context),
 			),
 	});

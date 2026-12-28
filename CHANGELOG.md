@@ -1,3 +1,56 @@
+## [0.2.3] — 2026-12-28
+
+### Added
+
+- **Ways in — a fourth door: OpenTunnel.** A public HTTPS address for this Pi with **no Tailscale account and no
+  guest software** ([`opentunnel`](https://github.com/anomalyco/opentunnel) v0.7.0: a **blind TLS tunnel** — the
+  certificate's private key stays here, the relay only reads the hostname and forwards the still-encrypted bytes
+  to this machine's `opentunnel` client, which terminates TLS and hands the request to Pi Roam's own loopback
+  port). In **Ways in**: **30 min · 2 h · 8 h** (with an optional "who is this for?"); the door opens on a fresh
+  **random 16-hex route** (`https://<route>.<id>.opentunnel.xyz`) with its QR code and closing time; **New address**
+  rotates it (the old route dies at once), **Stop OpenTunnel** closes it now. It closes of itself at its time
+  (timer + minute guard) and dies with Pi Roam's shutdown; on load an open door is adopted (its timer re-armed),
+  one past its time or with its service gone is ended and its addresses revoked.
+- **The OpenTunnel access log, live in the panel.** Each visit from the daemon's log shows the time, how it came in
+  — **Door**, or the link's owner-given name — the visitor's address as the relay saw it, and whether they came in
+  or left, with the connections open right now. A visit is filtered to the current session.
+- **Per-link OpenTunnel routes — one address per link, revocable alone.** In **Links & QR**, while the door is
+  open, **OpenTunnel link & QR** puts the pasted link's path on a **fresh random route of its own**
+  (`https://<route>.<id>.opentunnel.xyz/…`), answers it with a QR code and records a ledger row: invite, door
+  **OpenTunnel**, who it is for, bound to the door's closing time. The door's panel lists every live link route
+  with its URL, copy button and **Revoke** (that route leaves the routes file and the ledger row reads
+  `revoked`); all of them also die with the door.
+- **Ledger: the OpenTunnel door and `revoked`.** New ledger purpose **OpenTunnel door** (`door` — one row per door
+  address; New address revokes the old row and opens a new one, carrying the name), new door **OpenTunnel**
+  (`opentunnel`) for the door and its links, and a new state **`revoked`** — an address taken away before its time
+  (a revoke, a rotation, a stop). A door's natural closing leaves its rows `expired`. **The ledger keeps the
+  tunnel's own host as the origin, never the random route** (the route is the link's secret, as the tailcat
+  address is its own).
+- **Pi Roam's host admission, followed live.** Pi Roam refuses a `Host` no plugin admits: a plugin document
+  (`TunnelStore`: the door's own state — hostname, routes, closing time, revocations) derives the admitted host
+  names and the plugin contributes them to `Http` **only while the door is open** (the door's route + each live
+  link route). No Settings → Public address step is needed for the door to work; add the host there only if you
+  want Pi Roam's own copied invite links to open on it.
+- **The `opentunnel` binary, installable from the panel.** **Download opentunnel (3 MB)** fetches the release
+  (`v0.7.0`, platform-specific static build from GitHub releases) and verifies the archive's **SHA-256 against
+  the release's `SHA256SUMS`** before unpacking it into `~/.cache/pi-tailscale-roam/opentunnel/opentunnel`. The
+  lookup is `$OPENTUNNEL_BIN`, that copy, then `PATH`; `$OPENTUNNEL_API` is honoured for a self-hosted server.
+- **Isolation and the shutdown path** (`opentunnel.ts`). Every `opentunnel` command runs against this plugin's
+  own XDG directories under `~/.cache/pi-tailscale-roam/opentunnel/` (0700/0600) and with a `PATH` that names
+  one empty directory of ours — so the CLI finds no `systemctl`/`launchctl`, `up` runs a plain detached
+  `serve`, and the door never registers a login service. Routes are written to the plugin's own `pi.toml`
+  (sorted, 0600) and the daemon is reloaded over its control socket (`$XDG_RUNTIME_DIR/opentunnel/pi.sock`);
+  closing falls back from `opentunnel down` to the socket; Pi Roam's shutdown hook stops it synchronously.
+- **New agent tools**: `opentunnel` (state; `on: true` with a `duration` and `intendedFor`; `on: false`; `rotate`;
+  `install`), `opentunnel-link` (a link on its own OpenTunnel address, with its QR) and `opentunnel-revoke` (revoke
+  one link route). New control-tick methods: `tunnel`, `tunnelStart`, `tunnelStop`, `tunnelRotate`, `tunnelLink`,
+  `tunnelRevoke`, `tunnelInstall`; new contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`.
+- **Tests**: `test/opentunnel.test.ts` (6) on a whole test server with a stand-in `opentunnel` CLI (`$OPENTUNNEL_BIN`,
+  `$TAILSCALE_ROAM_CACHE`): open (address, QR, routes file, door ledger row, visits), per-link route (path kept,
+  ledger row, named visit, revoke alone, door row not revocable, unknown refused), rotate (new route, old revoked,
+  time and name kept), stop (service stopped, routes gone, rows revoked), closing time (timer ends it, rows
+  expired), failed start (closed, problem recorded, no row).
+
 ## [0.2.2] — 2026-12-27
 
 ### Added

@@ -28,7 +28,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   your `.ts.net` address (copy button), MagicDNS name, tailnet and public address, *Checked … ago* with
   **Refresh** and the last problem, if any. Then **Ways in**, **People**, **Links & QR**, **Link ledger**, and the
   tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
-- **Ways in — three doors.**
+- **Ways in — four doors.**
   - **Tailnet** — `tailscale serve` (Serve on/off): your own devices only, at `https://<your-host>.ts.net`.
   - **Public funnel** — the whole internet, for a while: **1 h** · **8 h** and the closing time shown. The funnel
     is a **dead-man's switch**: a timer closes it at the duration's end, Pi Roam's shutdown closes it, and after a
@@ -42,6 +42,20 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     Roam's shutdown; a second start replaces the first. The ledger notes a bridge row — never the address. The
     binary is looked for at `$TAILCAT_BIN`, `~/.cache/pi-tailscale-roam/tailcat`, then `PATH` (static builds on
     tailcat's GitHub releases; the cache copy is the fallback).
+  - **OpenTunnel** — a public HTTPS address with **no Tailscale account and no guest software**:
+    [`opentunnel`](https://github.com/anomalyco/opentunnel) (v0.7.0) runs a **blind TLS tunnel** to this Pi — the
+    certificate's private key stays here, the relay only reads the hostname you asked for and forwards the still
+    encrypted bytes. `30 min` · `2 h` · `8 h`; a fresh **random 16-hex route** for the door
+    (`https://<route>.<id>.opentunnel.xyz`), its QR code, and a live **Access log**: each visitor (the address the
+    relay saw), whether they came in on the **Door** or on a link, and when they left, with the connections open
+    now. **New address** rotates the door (the old one dies at once); **Stop OpenTunnel** closes it now. It closes
+    of itself at its time and dies with Pi Roam's shutdown. **Download opentunnel (3 MB)** fetches this plugin's
+    own copy from GitHub releases and checks it against the release's `SHA256SUMS` (or put the binary at
+    `$OPENTUNNEL_BIN`, `~/.cache/pi-tailscale-roam/opentunnel/opentunnel`, or `PATH`). The plugin runs it against
+    its own XDG directories under `~/.cache/pi-tailscale-roam/opentunnel/` (0700/0600) and with a `PATH` holding
+    no service manager, so it never installs a login service. While the door is open Pi Roam admits its live route
+    hosts (no Settings step); the host is in certificate transparency logs, the random route is not. The ledger
+    keeps the tunnel's own host and **never the random route**.
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
   reach the Pi" are one screen apart.
@@ -70,20 +84,29 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `invite-link` tool rewrites any localhost link you hand it. Beside it, a fresh **owner login link**
   (`pi-roam login --link`, rewritten to the same address) for signing in on your own other device — one use,
   10 minutes.
+- **OpenTunnel links — one address per link.** While the OpenTunnel door is open, **OpenTunnel link & QR** puts
+  the pasted link on a **fresh random route of its own** (`https://<route>.<id>.opentunnel.xyz/…`), with its QR
+  code and a ledger row of its own: who it is for, invite, door **OpenTunnel**, bound to the door's closing time.
+  Every live one is listed under the door with its URL and a **Revoke** button that kills that one address at once
+  (its ledger row reads `revoked`) without touching the door or the other links. The route is the link's secret,
+  so the ledger never keeps it.
 - **The link ledger.** Every link and QR made through the panel or the tools is recorded: what it was for (owner
-  login, invite, recovery, bridge), **who you made it for** — a name you type (`Real Name (Member)`) or a person of this
-  Pi it is bound to — the door it was made to travel (**Tailnet**, **Funnel** or **Bridge**), the origin it opens
-  at (never the link's secret), when it was made, when it stops working of itself, and where it now stands
-  (`live`, `expired`, or `replaced` by a newer link of its kind — a fresh owner login, a newer recovery link for
-  the same person). A link made without a name is kept, listed apart under **Unnamed links**, so it is never lost
-  and never mistaken for a named one. Who you thought a link was for stays editable — **Edit who it is for** on
-  any ledger row, through `relabel` / `relabel-link` too; only that claim changes.
+  login, invite, recovery, bridge, the OpenTunnel door), **who you made it for** — a name you type (`Real Name (Member)`)
+  or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**, **Funnel**, **Bridge** or
+  **OpenTunnel**), the origin it opens at (never the link's secret; an OpenTunnel row keeps the tunnel host, not
+  the random route), when it was made, when it stops working of itself, and where it now stands (`live`, `expired`,
+  `replaced` by a newer link of its kind — a fresh owner login, a newer recovery link for the same person — or
+  `revoked`: an OpenTunnel address taken away before its time by a revoke, a rotation or a stop). A link made
+  without a name is kept, listed apart under **Unnamed links**, so it is never lost and never mistaken for a named
+  one. Who you thought a link was for stays editable — **Edit who it is for** on any ledger row, through
+  `relabel` / `relabel-link` too; only that claim changes.
 - **The PWA.** Every page's head gets a web app manifest, icons, a theme color and a service worker:
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
-  `alias-person`, `tailcat-bridge` — the panel's buttons from a session's agents, each resolving the one access
-  thing itself.
+  `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `install`),
+  `opentunnel-link` (a link on its own OpenTunnel address) and `opentunnel-revoke` (revoke one) — the panel's
+  buttons from a session's agents, each resolving the one access thing itself.
 
 ## Secret scanning before GitHub
 
@@ -117,6 +140,17 @@ finding and rewrite before pushing.
   uses a fresh **ephemeral** key (`--key=new`, never a saved one), so the address is single-use and dies with the
   process; the address itself is never stored (not in the ledger), the bridge closes of itself at its time and on
   Pi Roam's shutdown, and a child left by a crash or reload is ended when the plugin loads.
+- The **OpenTunnel door** is a public HTTPS listener by design: anyone with the door URL reaches Pi Roam's own
+  sign-in page, and the door's host is in certificate transparency logs. The random route names (64 bits each)
+  are the private part: not in CT, **never in the ledger**, and each one dies when revoked, rotated, stopped, at
+  the door's closing time, or on shutdown. TLS terminates in this process with a key only it holds
+  (`~/.cache/pi-tailscale-roam/opentunnel/data`, 0600): the relay sees the hostname, visitor addresses, volume and
+  timing — not plaintext. The plugin runs `opentunnel` with its own XDG directories and a `PATH` without
+  `systemctl`/`launchctl`, so no login service is registered; the door closes on its timer, Pi Roam's shutdown,
+  and (after a crash or reload) when the plugin loads — past its time, or with its service gone, its addresses are
+  revoked. Pi Roam admits the door's live route hosts only **while the door is open**, and the visitor's `Host`
+  passes through verbatim (visitors can send `Host: localhost`, as with the funnel; Pi Roam's own sign-in still
+  decides). The Download button pins a release and verifies its `SHA256SUMS` before anything is unpacked.
 
 ## Install
 
@@ -150,6 +184,11 @@ git clone https://github.com/jpj73ak/tailscale-roam.git ~/.config/pi/plugins/tai
 - For the tailcat bridge only: the `tailcat` binary — a static build from
   [tailscale/tailcat](https://github.com/tailscale/tailcat) releases — at `$TAILCAT_BIN`,
   `~/.cache/pi-tailscale-roam/tailcat`, or on `PATH`. Everything else works without it.
+- For the OpenTunnel door only: the `opentunnel` binary (v0.7.0 static build from
+  [anomalyco/opentunnel](https://github.com/anomalyco/opentunnel) releases, Linux or macOS, x64 or arm64) — the
+  panel's **Download** button installs a checksum-verified copy into `~/.cache/pi-tailscale-roam/opentunnel/`, or
+  put it at `$OPENTUNNEL_BIN` or on `PATH`. Needs outbound HTTPS (and a WebSocket) to `opentunnel.xyz`
+  (or a self-hosted server named by `OPENTUNNEL_API`). Everything else works without it.
 
 ## Buy me a beer
 
@@ -157,9 +196,10 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 
 ## Status
 
-0.2.2, experimental: tested on one Linux machine against Tailscale 1.106 and tailcat 0.8.0, with one tailnet. The
-dead-man's switch's paths (timer, marker file, shutdown hooks — the funnel's and the bridge's) are the parts a
-second machine would test best. Issues and PRs welcome — see [CHANGELOG.md](CHANGELOG.md) for what changed.
+0.2.3, experimental: tested on one Linux machine against Tailscale 1.106, tailcat 0.8.0 and opentunnel 0.7.0,
+with one tailnet. The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the
+bridge's and the OpenTunnel door's) are the parts a second machine would test best. Issues and PRs welcome — see
+[CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Developing
 

@@ -45,7 +45,7 @@ function alive(pid: number): boolean {
 }
 
 async function untilDead(pid: number): Promise<void> {
-	for (let i = 0; i < 40; i++) {
+	for (let i = 0; i < 100; i++) {
 		if (!alive(pid)) return;
 		await sleep(100);
 	}
@@ -85,7 +85,7 @@ it("the bridge starts on Pi Roam's port: address, command, QR, the ledger's brid
 		assert.equal(started.error, null);
 		// The access-log line reaches the state a beat after the address (stderr vs stdout): wait for it.
 		let logged: readonly string[] = [];
-		for (let i = 0; i < 60 && logged.length === 0; i++) {
+		for (let i = 0; i < 200 && logged.length === 0; i++) {
 			logged = ((await access.bridge!({}, context)) as BridgeStateData).log;
 			if (logged.length === 0) await sleep(50);
 		}

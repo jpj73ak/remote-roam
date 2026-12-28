@@ -1,10 +1,11 @@
 # Accessibility Statement
 
-tailscale-roam adds Tailscale and tailcat access to a [Pi Roam](https://github.com/earendil-works)
-server: Serve over the tailnet's MagicDNS hostname, a dead-man's-switch Funnel for guests, a tailcat
-bridge, the people here with the owner's names for them, a link ledger, recovery sign-in links, peer
-status, and scannable QR codes. This statement describes the accessibility of the parts this plugin
-itself renders — its Settings panel and the pages' PWA additions.
+tailscale-roam adds ways in to a [Pi Roam](https://github.com/earendil-works) server: Serve over the
+tailnet's MagicDNS hostname, a dead-man's-switch Funnel for guests, a tailcat bridge, an OpenTunnel
+door (public HTTPS with per-link addresses), the people here with the owner's names for them, a link
+ledger, recovery sign-in links, peer status, and scannable QR codes. This statement describes the
+accessibility of the parts this plugin itself renders — its Settings panel and the pages' PWA
+additions.
 
 ## Our commitment
 
@@ -14,9 +15,11 @@ conventions of the platform's built-in panels.
 
 ## What we aim for
 
-- **Keyboard operability.** Every control in the Tailscale access panel (address, **Ways in**, the
-  **People** fields and buttons, **Links & QR**, the ledger's **Edit who it is for**, **Refresh**) is
-  reachable and activatable by keyboard, in a logical order — every text field has an accessible name.
+- **Keyboard operability.** Every control in the Tailscale access panel (address, **Ways in** — Serve,
+  Funnel, the tailcat bridge and OpenTunnel's start buttons, **Download opentunnel**, **New address**,
+  **Stop OpenTunnel**, **Revoke** per link — the **People** fields and buttons, **Links & QR**, the
+  ledger's **Edit who it is for**, **Refresh**) is reachable and activatable by keyboard, in a logical
+  order — every text field has an accessible name.
 - **Screen-reader friendliness.** Controls are real interactive elements with accessible names;
   status information (funnel closing time, peer connection kind, QR-code actions) is exposed as
   text, not colour or icon alone.
@@ -28,12 +31,13 @@ conventions of the platform's built-in panels.
 
 ## Known limitations
 
-- **QR codes are inherently graphical.** Login and invite links (and the tailcat bridge's address) are
-  shown as QR codes for scanning by another device. Every QR code is accompanied by its plain text —
-  the URL, the tailcat address and the guest's command — as selectable text with a copy button, so
-  screen readers and keyboards can copy and share it without scanning; the QR rendering itself is
-  not described visually. If a code's alt text or accompanying label is missing or unhelpful,
-  please tell us — that is a bug.
+- **QR codes are inherently graphical.** Login and invite links, the tailcat bridge's address and the
+  OpenTunnel door's address are shown as QR codes for scanning by another device. Every QR code is
+  accompanied by its plain text — the URL, the tailcat address and the guest's command, the OpenTunnel
+  address — as selectable text with a copy button, so screen readers and keyboards can copy and share
+  it without scanning; the QR rendering itself is not described visually. The OpenTunnel access log
+  is text: each visit's time, who (the door, or the link's name), visitor address and came in / left.
+  If a code's alt text or accompanying label is missing or unhelpful, please tell us — that is a bug.
 - **Platform inheritance.** The plugin renders inside Pi Roam's app shell; the surrounding shell's
   accessibility (focus management between pages, dialog semantics, zoom behaviour of the app as a
   whole) is Pi Roam's, not this plugin's.

@@ -42,6 +42,13 @@ these areas deserve particular scrutiny:
   Anything that could let an address outlive its run, or be read by someone other than Admin, is a problem.
 - **The link ledger and Who's who** (`ledger.ts`, `who.ts`): the control tick's alone (Admin). The ledger keeps
   origins only — never a token, path or hash — and the alias never renames a person.
+- **The OpenTunnel door** (`opentunnel.ts`, `server.ts`'s tunnel section, `test/opentunnel.test.ts`). The door is
+  a public HTTPS listener by design: anything that could let it stay open past its closing time, survive Pi
+  Roam's shutdown, register a login service, or admit a host while closed is a problem. The random route names
+  (64 bits) are the secret part — they must never reach the ledger or anything below Admin, and a revoked,
+  rotated or stopped route must stop being served. The tunnel's token and private key live 0600 in the plugin's
+  own cache; the download must keep verifying the release's SHA-256 before unpacking. The relay sees hostnames,
+  visitor addresses, volume and timing (not plaintext): say so wherever the door is offered.
 - **The PWA service worker and asset routes** (`web.tsx`, `worker.ts`, `assets.ts`): caching and
   ranged-read (`kind: "bytes"`) behaviour must not serve stale or truncated content to a different
   person.

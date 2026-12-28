@@ -1,0 +1,416 @@
+// The OpenTunnel door: a public HTTPS address through opentunnel.xyz's blind relay, driven by the `opentunnel` CLI
+// in the plugin's own XDG dirs. On a whole test server (a real port) with a stand-in `opentunnel` (`$OPENTUNNEL_BIN`
+// and `$TAILSCALE_ROAM_CACHE`): starting opens a random door address, records a `door` row in the ledger (origin =
+// the tunnel host only, never the route), serves the route at this Pi's port; a link gets its own route and ledger
+// row and can be revoked on its own; rotating and stopping revoke the old addresses; and its time closes it.
+
+import assert from "node:assert/strict";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList } from "@earendil-works/pi-roam/v1";
+import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { ACCESS_KIND, AccessKind, type LedgerEntryData, type LinkId, type TunnelStateData } from "../contract.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const FAKE_ID = "fakeid123456";
+const FAKE_HOST = `${FAKE_ID}.opentunnel.xyz`;
+
+// A stand-in `opentunnel` CLI: `up` writes the tunnel identity and runs a tiny daemon on the control socket (which
+// answers status/reload/stop and serves the routes file's names); `down` stops it. The plugin's own dirs (XDG under
+// $TAILSCALE_ROAM_CACHE) stay in a temp directory, so the real cache and the real binary are never touched.
+const DIR = mkdtempSync(join(tmpdir(), "opentunnel-fake-"));
+const CACHE = join(DIR, "cache");
+const FAKE_JS = join(DIR, "fake-opentunnel.mjs");
+const FAKE_CLI = join(DIR, "opentunnel");
+writeFileSync(
+	FAKE_JS,
+	[
+		'import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";',
+		'import { connect, createServer } from "node:net";',
+		'import { dirname, join } from "node:path";',
+		"const args = process.argv.slice(2);",
+		"const profile = args[args.includes('--profile') ? args.indexOf('--profile') + 1 : 2];",
+		"const command = args[args.indexOf('--profile') + 2];",
+		"const ID = 'fakeid123456';",
+		"const HOST = ID + '.opentunnel.xyz';",
+		"const paths = {",
+		"  identity: join(process.env.XDG_DATA_HOME, 'opentunnel', profile, 'tunnel.json'),",
+		"  socket: join(process.env.XDG_RUNTIME_DIR, 'opentunnel', profile + '.sock'),",
+		"  config: join(process.env.XDG_CONFIG_HOME, 'opentunnel', profile + '.toml'),",
+		"  log: join(process.env.XDG_STATE_HOME, 'opentunnel', profile, 'daemon.log'),",
+		"};",
+		"function routes() {",
+		"  const out = {};",
+		"  let text = '';",
+		"  try { text = readFileSync(paths.config, 'utf8'); } catch { return out; }",
+		"  for (const line of text.split('\\n')) {",
+		"    const found = /^([a-z0-9@-]+) = \"(.+)\"$/.exec(line.trim());",
+		"    if (found !== null && found[1] !== 'routes') out[found[1]] = found[2];",
+		"  }",
+		"  return out;",
+		"}",
+		"function request(command, timeoutMs = 2000) {",
+		"  return new Promise((resolve) => {",
+		"    let done = false;",
+		"    const finish = (value) => { if (!done) { done = true; resolve(value); } };",
+		"    const socket = connect(paths.socket);",
+		"    const timer = setTimeout(() => { socket.destroy(); finish(undefined); }, timeoutMs);",
+		"    let text = '';",
+		"    socket.on('connect', () => socket.write(JSON.stringify({ command }) + '\\n'));",
+		"    socket.on('data', (chunk) => { text += String(chunk); });",
+		"    socket.on('end', () => { clearTimeout(timer); try { finish(JSON.parse(text)); } catch { finish(undefined); } });",
+		"    socket.on('error', () => { clearTimeout(timer); finish(undefined); });",
+		"  });",
+		"}",
+		"async function status() { const answer = await request('status'); return answer?.ok === true ? answer.status : undefined; }",
+		"async function waitFor(want, ms = 4000) {",
+		"  const until = Date.now() + ms;",
+		"  while (Date.now() < until) {",
+		"    const now = (await status()) !== undefined;",
+		"    if (now === want) return true;",
+		"    await new Promise((resolve) => setTimeout(resolve, 40));",
+		"  }",
+		"  return false;",
+		"}",
+		"if (command === '--daemon-helper') {",
+		"  mkdirSync(dirname(paths.socket), { recursive: true, mode: 0o700 });",
+		"  mkdirSync(dirname(paths.log), { recursive: true, mode: 0o700 });",
+		"  rmSync(paths.socket, { force: true });",
+		"  const server = createServer((socket) => {",
+		"    let text = '';",
+		"    socket.on('data', (chunk) => {",
+		"      text += String(chunk);",
+		"      if (!text.includes('\\n')) return;",
+		"      let message = {};",
+		"      try { message = JSON.parse(text.trim()); } catch {}",
+		"      const answer = { ok: true, status: { pid: process.pid, version: '0.7.0-fake', profile, phase: 'running', tunnel: { state: 'connected', hostname: HOST, routes: routes(), session: 'sess_fake', connections: 0, connected_at: Date.now(), last_error: null }, last_error: null, started_at: Date.now() } };",
+		"      socket.end(JSON.stringify(answer));",
+		"      if (message.command === 'stop') {",
+		"        server.close(() => { rmSync(paths.socket, { force: true }); process.exit(0); });",
+		"        setTimeout(() => { rmSync(paths.socket, { force: true }); process.exit(0); }, 100);",
+		"      }",
+		"    });",
+		"  });",
+		"  server.listen(paths.socket);",
+		"  appendFileSync(paths.log, new Date().toISOString() + '  INFO opentunnel::daemon: service started profile=' + profile + ' pid=' + process.pid + '\\n');",
+		"} else if (command === 'up') {",
+		"  if (process.env.FAKE_OT_FAIL === '1') { process.stderr.write('opentunnel: cannot reach opentunnel.xyz\\n'); process.exit(2); }",
+		"  mkdirSync(dirname(paths.identity), { recursive: true, mode: 0o700 });",
+		"  if (!existsSync(paths.identity)) writeFileSync(paths.identity, JSON.stringify({ id: ID, hostname: HOST, certificateExpiry: new Date(Date.now() + 90 * 86400000).toISOString() }), { mode: 0o600 });",
+		"  if ((await status()) === undefined) {",
+		"    const { spawn } = await import('node:child_process');",
+		"    mkdirSync(dirname(paths.log), { recursive: true, mode: 0o700 });",
+		"    const errFile = join(dirname(paths.log), 'daemon-err.txt');",
+		"    const fd = openSync(errFile, 'a');",
+		"    spawn(process.execPath, [process.argv[1], '--profile', profile, '--daemon-helper'], { detached: true, stdio: ['ignore', fd, fd], env: process.env }).unref();",
+		"    closeSync(fd);",
+		"    if (!(await waitFor(true))) {",
+		"      let said = '';",
+		"      try { said = readFileSync(errFile, 'utf8'); } catch {}",
+		"      process.stderr.write('the fake daemon did not start: ' + said + '\\n');",
+		"      process.exit(3);",
+		"    }",
+		"  } else { await request('reload'); }",
+		"  process.stdout.write('Connected https://' + HOST + '\\n');",
+		"} else if (command === 'down') {",
+		"  const had = (await status()) !== undefined;",
+		"  if (had) { await request('stop'); await waitFor(false); }",
+		"  process.stdout.write(had ? 'Disconnected profile ' + profile + '.\\n' : 'Profile ' + profile + ' is not connected.\\n');",
+		"} else {",
+		"  process.stdout.write('opentunnel 0.7.0-fake\\n');",
+		"}",
+		"",
+	].join("\n"),
+	{ mode: 0o644 },
+);
+writeFileSync(FAKE_CLI, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_JS)} "$@"\n`, { mode: 0o755 });
+
+const previousBin = process.env.OPENTUNNEL_BIN;
+const previousCache = process.env.TAILSCALE_ROAM_CACHE;
+const previousFail = process.env.FAKE_OT_FAIL;
+process.env.OPENTUNNEL_BIN = FAKE_CLI;
+process.env.TAILSCALE_ROAM_CACHE = CACHE;
+
+const socketFile = () => join(CACHE, "opentunnel", "run", "opentunnel", "pi.sock");
+const routesFile = () => join(CACHE, "opentunnel", "config", "opentunnel", "pi.toml");
+const logFile = () => join(CACHE, "opentunnel", "state", "opentunnel", "pi", "daemon.log");
+
+/** Ends a stand-in daemon left by a test (a best-effort stop over its socket). */
+async function stopFakeDaemon(): Promise<void> {
+	if (!existsSync(socketFile())) return;
+	await new Promise<void>((resolve) => {
+		const socket = connect(socketFile());
+		socket.on("connect", () => socket.write(`${JSON.stringify({ command: "stop" })}\n`));
+		socket.on("error", () => resolve());
+		socket.on("close", () => resolve());
+		socket.resume();
+		setTimeout(() => {
+			socket.destroy();
+			resolve();
+		}, 500);
+	});
+	for (let i = 0; i < 30 && existsSync(socketFile()); i++) await sleep(50);
+}
+
+after(async () => {
+	await stopFakeDaemon();
+	if (previousBin === undefined) delete process.env.OPENTUNNEL_BIN;
+	else process.env.OPENTUNNEL_BIN = previousBin;
+	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
+	if (previousFail === undefined) delete process.env.FAKE_OT_FAIL;
+	else process.env.FAKE_OT_FAIL = previousFail;
+	rmSync(DIR, { recursive: true, force: true });
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The seeded access thing, held by the owner on a test server. */
+async function accessOf(server: Awaited<ReturnType<typeof testServer>>) {
+	const ownerPrincipal = await owner(server, context);
+	const ownerClient = await server.client(ownerPrincipal, context);
+	const things = await ownerClient.get(ThingsList, { workspace: PI_WORKSPACE, kind: ACCESS_KIND, from: "" }, context);
+	const listed = await things.list.watch(context);
+	listed.start(async () => {});
+	let row: { thing: string; hidden: boolean } | undefined;
+	for (let i = 0; i < 100 && row === undefined; i++) {
+		row = (listed.value as { rows: { thing: string; hidden: boolean }[] }).rows.find((candidate) => !candidate.hidden);
+		if (row === undefined) await sleep(50);
+	}
+	await listed.stop();
+	assert.notEqual(row, undefined, "the seeded access thing is in Pi");
+	return await ownerClient.get(AccessKind.contract, { workspace: PI_WORKSPACE, thing: row!.thing as ThingId }, context);
+}
+
+const routeOf = (url: string) => new URL(url).hostname.split(".")[0];
+
+it("opens the door on a random address with its QR and a ledger `door` row; the route serves this Pi's port; prints visits", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const before = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(before.on, false);
+		assert.equal(before.phase, "off");
+		assert.equal(before.installed, true, "the stand-in binary is found through $OPENTUNNEL_BIN");
+		assert.equal(before.url, "");
+		assert.equal(before.error, null);
+
+		const started = (await access.tunnelStart!({ duration: "30m", intendedFor: "Real Name (Member)" }, context)) as TunnelStateData;
+		assert.equal(started.on, true);
+		assert.equal(started.phase, "on");
+		assert.equal(started.hostname, FAKE_HOST);
+		assert.match(started.url, /^https:\/\/[0-9a-f]{16}\.fakeid123456\.opentunnel\.xyz$/);
+		const route = routeOf(started.url);
+		assert.ok(started.svg.includes("<svg"), "the door address comes as a QR code");
+		assert.ok(started.qr !== "");
+		assert.ok(started.expiresAt !== null && started.expiresAt > Date.now());
+		assert.equal(started.error, null);
+		assert.deepEqual(started.links, []);
+
+		// The routes file the daemon serves: the door's route at this Pi's own port.
+		assert.ok(readFileSync(routesFile(), "utf8").includes(`${route} = "127.0.0.1:${server.port}"`));
+		// The ledger: a `door` row for Real Name (Member), origin = the tunnel's own host, never the random route.
+		const entries = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(entries.length, 1);
+		assert.equal(entries[0].purpose, "door");
+		assert.equal(entries[0].channel, "opentunnel");
+		assert.equal(entries[0].intendedFor, "Real Name (Member)");
+		assert.equal(entries[0].origin, `https://${FAKE_HOST}`);
+		assert.equal(entries[0].state, "live");
+		assert.equal(entries[0].expiresAt, started.expiresAt);
+		assert.ok(!JSON.stringify(entries[0]).includes(route), "the random route is a secret and is never kept in the ledger");
+
+		// A second start while open is refused (stop or rotate instead).
+		await assert.rejects(access.tunnelStart!({ duration: "30m" }, context), /already open/);
+
+		// Visits: an access-log line of the daemon resolves to the door.
+		appendFileSync(
+			logFile(),
+			`${new Date().toISOString()}  INFO opentunnel::daemon: event={"type":"connection-opened","conn":7,"route":"${route}","peer":"[2001:db8::1]:51234"}\n`,
+		);
+		const visited = (await access.tunnel!({}, context)) as TunnelStateData;
+		const last = visited.visits[visited.visits.length - 1];
+		assert.equal(last.door, true);
+		assert.equal(last.label, "");
+		assert.equal(last.event, "open");
+		assert.equal(last.peer, "[2001:db8::1]:51234");
+
+		await access.tunnelStop!({}, context);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("a link on its own OpenTunnel route: rewritten onto it, recorded as invite (origin = the tunnel host), shown with its name, revocable alone", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.tunnelStart!({ duration: "30m" }, context)) as TunnelStateData;
+		const doorRoute = routeOf(started.url);
+
+		const made = (await access.tunnelLink!(
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/abc?x=1#frag", intendedFor: "Real Name (Member)" },
+			context,
+		)) as { url: string; hostname: string; qr: string; svg: string };
+		const path = new URL(made.url);
+		const route = routeOf(made.url);
+		assert.match(route, /^[0-9a-f]{16}$/);
+		assert.notEqual(route, doorRoute, "a link gets a route of its own");
+		assert.equal(path.hostname, `${route}.${FAKE_HOST}`);
+		assert.equal(made.hostname, FAKE_HOST);
+		assert.equal(`${path.pathname}${path.search}${path.hash}`, "/_pi-roam/invite/abc?x=1#frag", "the link's path is kept");
+		assert.ok(made.svg.includes("<svg"));
+		// Both routes are served at this Pi's port.
+		const toml = readFileSync(routesFile(), "utf8");
+		assert.ok(toml.includes(`${doorRoute} = "127.0.0.1:${server.port}"`));
+		assert.ok(toml.includes(`${route} = "127.0.0.1:${server.port}"`));
+
+		// The ledger entry: invite on OpenTunnel, bound to the door's expiry, origin the tunnel host (no route).
+		const entries = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const invite = entries.find((entry) => entry.purpose === "invite");
+		assert.notEqual(invite, undefined);
+		assert.equal(invite!.channel, "opentunnel");
+		assert.equal(invite!.intendedFor, "Real Name (Member)");
+		assert.equal(invite!.origin, `https://${FAKE_HOST}`);
+		assert.equal(invite!.expiresAt, started.expiresAt);
+		assert.equal(invite!.state, "live");
+		assert.ok(!JSON.stringify(invite).includes(route), "the link's route is never kept in the ledger");
+
+		// The door's state lists the link with its own address and name; a visit on its route carries that name.
+		let state = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(state.links.length, 1);
+		assert.equal(state.links[0].link, invite!.link);
+		assert.equal(state.links[0].intendedFor, "Real Name (Member)");
+		assert.equal(state.links[0].purpose, "invite");
+		assert.equal(state.links[0].url, made.url);
+		assert.equal(state.links[0].expiresAt, started.expiresAt);
+		appendFileSync(
+			logFile(),
+			`${new Date().toISOString()}  INFO opentunnel::daemon: event={"type":"connection-opened","conn":9,"route":"${route}","peer":"198.51.100.7:40000"}\n`,
+		);
+		state = (await access.tunnel!({}, context)) as TunnelStateData;
+		const visit = state.visits[state.visits.length - 1];
+		assert.equal(visit.door, false);
+		assert.equal(visit.label, "Real Name (Member)", "the visit is named by the link's owner-given name");
+		assert.equal(visit.peer, "198.51.100.7:40000");
+
+		// Revoking the link: its route leaves the routes file (the door's stays), the ledger row reads `revoked`.
+		const after = (await access.tunnelRevoke!({ link: invite!.link }, context)) as TunnelStateData;
+		assert.deepEqual(after.links, []);
+		const remaining = readFileSync(routesFile(), "utf8");
+		assert.ok(remaining.includes(`${doorRoute} = "127.0.0.1:${server.port}"`));
+		assert.ok(!remaining.includes(`${route} =`), "the revoked route is no longer served");
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.find((entry) => entry.link === invite!.link)!.state, "revoked");
+
+		// The door's own row cannot be revoked this way; an unknown link is refused.
+		const doorRow = rows.find((entry) => entry.purpose === "door")!;
+		await assert.rejects(access.tunnelRevoke!({ link: doorRow.link }, context), /door's own address/);
+		await assert.rejects(access.tunnelRevoke!({ link: "no-such-link" as LinkId }, context), /no OpenTunnel address/);
+
+		await access.tunnelStop!({}, context);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("rotating the door puts it on a fresh route, revoking the old one (its ledger row `revoked`), keeping the closing time and the name", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.tunnelStart!({ duration: "8h", intendedFor: "Ann" }, context)) as TunnelStateData;
+		const firstRoute = routeOf(started.url);
+
+		const rotated = (await access.tunnelRotate!({}, context)) as TunnelStateData;
+		assert.equal(rotated.on, true);
+		assert.notEqual(rotated.url, started.url, "a fresh random route");
+		assert.notEqual(routeOf(rotated.url), firstRoute);
+		assert.equal(rotated.expiresAt, started.expiresAt, "the closing time stays");
+		assert.ok(rotated.svg.includes("<svg"));
+		const toml = readFileSync(routesFile(), "utf8");
+		assert.ok(toml.includes(`${routeOf(rotated.url)} = "127.0.0.1:${server.port}"`));
+		assert.ok(!toml.includes(`${firstRoute} =`), "the old route is gone");
+
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const doors = rows.filter((entry) => entry.purpose === "door");
+		assert.equal(doors.length, 2);
+		assert.equal(doors[0].state, "live", "the newer door row is live");
+		assert.equal(doors[0].intendedFor, "Ann", "the name carries over to the new address");
+		assert.equal(doors[1].state, "revoked", "the old door row is revoked");
+		assert.equal(doors[0].origin, `https://${FAKE_HOST}`);
+
+		await access.tunnelStop!({}, context);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("stopping the door closes it now: the service stops, the routes go, and its ledger rows read `revoked`", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		await access.tunnelStart!({ duration: "30m", intendedFor: "Ann" }, context);
+		await access.tunnelLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Bob" }, context);
+		assert.ok(existsSync(socketFile()), "the stand-in daemon is running");
+
+		const stopped = (await access.tunnelStop!({}, context)) as TunnelStateData;
+		assert.equal(stopped.on, false);
+		assert.equal(stopped.phase, "off");
+		assert.equal(stopped.url, "");
+		assert.equal(stopped.qr, "");
+		assert.deepEqual(stopped.links, []);
+		assert.equal(stopped.expiresAt, null);
+		assert.equal(existsSync(socketFile()), false, "the daemon stopped");
+		assert.equal(readFileSync(routesFile(), "utf8").trim(), "[routes]", "no route is left");
+
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.length, 2);
+		assert.ok(rows.every((entry) => entry.state === "revoked"), "the door and its link are revoked in the ledger");
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("the door closes of itself at its time (the dead-man's switch): the service stops and its rows are expired, not revoked", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.tunnelStart!({ duration: "2s", intendedFor: "Ann" }, context)) as TunnelStateData;
+		assert.equal(started.on, true);
+		await sleep(2600);
+		const after = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(after.on, false, "past its time the door closed itself");
+		assert.equal(after.phase, "off");
+		assert.equal(after.url, "");
+		assert.equal(existsSync(socketFile()), false, "the daemon stopped");
+		assert.equal(readFileSync(routesFile(), "utf8").trim(), "[routes]", "no route is left");
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.length, 1);
+		assert.equal(rows[0].state, "expired", "a row whose own closing time passed reads expired");
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("a failed start leaves the door closed, says why, and records the problem", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		process.env.FAKE_OT_FAIL = "1";
+		await assert.rejects(access.tunnelStart!({ duration: "30m" }, context), /cannot reach opentunnel\.xyz/);
+		delete process.env.FAKE_OT_FAIL;
+		const state = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(state.on, false);
+		assert.equal(state.phase, "off");
+		assert.match(state.error ?? "", /cannot reach opentunnel\.xyz/);
+		assert.equal(readFileSync(routesFile(), "utf8").trim(), "[routes]", "no route is left after a failed start");
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.length, 0, "a failed start records no door row");
+	} finally {
+		await server.close(context);
+	}
+});

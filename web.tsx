@@ -37,6 +37,7 @@ import {
 	type RecoveryData,
 	SignInRecovery,
 	type StatusData,
+	type TunnelStateData,
 	type WhoRowData,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -223,9 +224,20 @@ const PURPOSE_WORDS = {
 	invite: "ledgerInvite",
 	recovery: "ledgerRecovery",
 	bridge: "ledgerBridge",
+	door: "ledgerDoor",
 } as const;
-const CHANNEL_WORDS = { tailnet: "ledgerChannelTailnet", funnel: "ledgerChannelFunnel", bridge: "ledgerChannelBridge" } as const;
-const STATE_WORDS = { live: "ledgerStateLive", expired: "ledgerStateExpired", replaced: "ledgerStateReplaced" } as const;
+const CHANNEL_WORDS = {
+	tailnet: "ledgerChannelTailnet",
+	funnel: "ledgerChannelFunnel",
+	bridge: "ledgerChannelBridge",
+	opentunnel: "ledgerChannelOpenTunnel",
+} as const;
+const STATE_WORDS = {
+	live: "ledgerStateLive",
+	expired: "ledgerStateExpired",
+	replaced: "ledgerStateReplaced",
+	revoked: "ledgerStateRevoked",
+} as const;
 
 /** When something in the ledger happened, short ("27 Dec, 22:10"). */
 function whenOf(ms: number): string {
@@ -300,7 +312,11 @@ function LedgerRow({
 			<Chip.Root variant="outline" density="compact">
 				<Chip.Label>{t(PURPOSE_WORDS[entry.purpose])}</Chip.Label>
 			</Chip.Root>
-			<Chip.Root variant="outline" density="compact" semantic={entry.channel === "funnel" ? "warning" : "neutral"}>
+			<Chip.Root
+				variant="outline"
+				density="compact"
+				semantic={entry.channel === "funnel" || entry.channel === "opentunnel" ? "warning" : "neutral"}
+			>
 				<Chip.Label>{t(CHANNEL_WORDS[entry.channel])}</Chip.Label>
 			</Chip.Root>
 			<span style={MUTED}>{made}{ends}</span>
@@ -529,6 +545,10 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const readBridge = bridgeRead.overlap;
 	const bridgeAction = useAction(held);
 	const bridgeRun = bridgeAction.overlap;
+	const tunnelRead = useAction(held);
+	const readTunnel = tunnelRead.overlap;
+	const tunnelAction = useAction(held);
+	const tunnelRun = tunnelAction.overlap;
 	const [login, setLogin] = useState<LinkData | undefined>(undefined);
 	const [inviteUrl, setInviteUrl] = useState("");
 	const [inviteFor, setInviteFor] = useState("");
@@ -538,6 +558,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [bridge, setBridge] = useState<BridgeStateData | undefined>(undefined);
 	const [bridgeFor, setBridgeFor] = useState("");
 	const [bridgeError, setBridgeError] = useState<string | null>(null);
+	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
+	const [tunnelFor, setTunnelFor] = useState("");
+	const [tunnelError, setTunnelError] = useState<string | null>(null);
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
@@ -584,6 +607,65 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (answer.kind === "done") setBridge(answer.value);
 		else if (answer.kind === "failed") setBridgeError(answer.error);
 	};
+	const reloadTunnel = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readTunnel((ctx) => control.tunnel({}, ctx));
+		if (answer.kind === "done") setTunnel(answer.value);
+	}, [control, readTunnel]);
+	useEffect(() => {
+		if (control !== undefined) void reloadTunnel();
+	}, [control, reloadTunnel]);
+	const startTunnelNow = async (duration: string) => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const named = tunnelFor.trim();
+		const answer = await tunnelRun((ctx) =>
+			control.tunnelStart({ duration, ...(named === "" ? {} : { intendedFor: named }) }, ctx),
+		);
+		if (answer.kind === "done") {
+			setTunnel(answer.value);
+			setTunnelFor("");
+			void reloadLedger();
+			void reloadTunnel();
+		} else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
+	const stopTunnelNow = async () => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const answer = await tunnelRun((ctx) => control.tunnelStop({}, ctx));
+		if (answer.kind === "done") {
+			setTunnel(answer.value);
+			void reloadLedger();
+			void reloadTunnel();
+		} else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
+	const rotateTunnelNow = async () => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const answer = await tunnelRun((ctx) => control.tunnelRotate({}, ctx));
+		if (answer.kind === "done") {
+			setTunnel(answer.value);
+			void reloadLedger();
+			void reloadTunnel();
+		} else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
+	const installTunnelNow = async () => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const answer = await tunnelRun((ctx) => control.tunnelInstall({}, ctx));
+		if (answer.kind === "done") setTunnel(answer.value);
+		else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
+	const revokeTunnelLink = async (linkId: LinkId) => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const answer = await tunnelRun((ctx) => control.tunnelRevoke({ link: linkId }, ctx));
+		if (answer.kind === "done") {
+			setTunnel(answer.value);
+			void reloadLedger();
+			void reloadTunnel();
+		} else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
 	const saveLabel = useCallback(
 		async (linkId: LinkId, intendedFor: string): Promise<boolean> => {
 			if (control === undefined) return false;
@@ -622,6 +704,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							caution
 							label={status.funnelOn ? `${t("chipFunnelOn")}${closesAt === "" ? "" : ` · ${closesAt}`}` : t("chipFunnelOff")}
 						/>
+						{tunnel !== undefined && tunnel.on && (
+							<StateChip
+								on
+								caution
+								label={`${t("chipTunnelOn")}${
+									tunnel.expiresAt === null
+										? ""
+										: ` · ${new Date(tunnel.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+								}`}
+							/>
+						)}
+						{tunnel?.phase === "error" && <StateChip on={false} label={t("chipTunnelError")} />}
 					</Row>
 				</Row>
 				{!known && (
@@ -665,6 +759,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								void reloadLedger();
 								void reloadWho();
 								void reloadBridge();
+								void reloadTunnel();
 							}}
 						>
 							{t("refresh")}
@@ -796,6 +891,152 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						{(bridge?.error ?? bridgeError) !== null && (
 							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{bridge?.error ?? bridgeError}</Text>
 						)}
+						{tunnel?.on === true ? (
+							<>
+								<Row gap={8} style={SURFACE} data-way="tunnel">
+									<StateChip on caution label={t("chipTunnelOn")} />
+									<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+										<strong>{t("wayTunnel")}</strong>
+										<span style={MUTED}>
+											{" — "}
+											{tunnel.expiresAt === null
+												? t("wayTunnelProvisioning")
+												: t("wayTunnelOpen").replace(
+														"{when}",
+														new Date(tunnel.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+													)}
+										</span>
+									</span>
+									<Button hierarchy="secondary" pending={tunnelAction.pending} onClick={() => void rotateTunnelNow()}>
+										{t("tunnelRotate")}
+									</Button>
+									<Button hierarchy="secondary" pending={tunnelAction.pending} onClick={() => void stopTunnelNow()}>
+										{t("tunnelStop")}
+									</Button>
+								</Row>
+								<Stack gap="small" style={SURFACE} data-tailscale-tunnel>
+									<Row gap={8} between>
+										<span style={MUTED}>{t("tunnelAddress")}</span>
+										<CopyButton value={tunnel.url} aria-label="Copy OpenTunnel address" />
+									</Row>
+									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{tunnel.url}</code>
+									<span
+										data-tailscale-tunnel-qr
+										style={{ background: "#fff", padding: 10, borderRadius: 10, alignSelf: "flex-start", lineHeight: 0 }}
+										dangerouslySetInnerHTML={{ __html: tunnel.svg }}
+									/>
+									<span style={MUTED}>{t("tunnelNote")}</span>
+									<span style={MUTED}>{t("tunnelLinks")}</span>
+									{tunnel.links.length === 0 ? (
+										<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
+									) : (
+										tunnel.links.map((link) => (
+											<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
+												<strong style={{ fontSize: "13px" }}>
+													{link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor}
+												</strong>
+												<code style={{ ...MONO, overflowWrap: "anywhere", flex: "1 1 200px" }}>{link.url}</code>
+												<CopyButton value={link.url} aria-label="Copy link" />
+												<Button
+													hierarchy="secondary"
+													semantic="negative"
+													pending={tunnelAction.pending}
+													onClick={() => void revokeTunnelLink(link.link)}
+												>
+													{t("tunnelRevoke")}
+												</Button>
+											</Row>
+										))
+									)}
+									<Row gap={8}>
+										<span style={MUTED}>{t("tunnelVisits")}</span>
+										{tunnel.connections > 0 && (
+											<span style={MUTED}>{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}</span>
+										)}
+									</Row>
+									{tunnel.visits.length === 0 ? (
+										<span style={MUTED}>{t("tunnelVisitsEmpty")}</span>
+									) : (
+										tunnel.visits.map((visit, index) => (
+											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
+												{new Date(visit.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}{" "}
+												{visit.door ? t("tunnelVisitDoor") : visit.label === "" ? t("ledgerUnnamed") : visit.label} ·{" "}
+												{visit.peer !== "" ? visit.peer : "—"} ·{" "}
+												{visit.event === "open" ? t("tunnelVisitOpen") : t("tunnelVisitClose")}
+											</code>
+										))
+									)}
+								</Stack>
+							</>
+						) : (
+							<Row gap={8} style={SURFACE} data-way="tunnel">
+								<StateChip
+									on={false}
+									label={tunnel?.phase === "error" ? t("chipTunnelError") : t("chipTunnelOff")}
+								/>
+								<span style={{ flex: "1 1 150px", fontSize: "13px" }}>
+									<strong>{t("wayTunnel")}</strong>
+									<span style={MUTED}>
+										{" — "}
+										{tunnel?.phase === "provisioning"
+											? t("wayTunnelProvisioning")
+											: tunnel?.phase === "error"
+												? `${t("wayTunnelError")}${tunnel.error === null ? "" : `: ${tunnel.error}`}`
+												: t("wayTunnelHint")}
+									</span>
+								</span>
+								{tunnel?.installed === false ? (
+									<>
+										<span style={MUTED}>{t("tunnelMissing")}</span>
+										<Button
+											hierarchy="secondary"
+											pending={tunnelAction.pending}
+											onClick={() => void installTunnelNow()}
+										>
+											{t("tunnelDownload")}
+										</Button>
+									</>
+								) : (
+									<>
+										<input
+											value={tunnelFor}
+											onChange={(event) => setTunnelFor(event.target.value)}
+											placeholder={t("inviteForPlaceholder")}
+											aria-label={t("inviteFor")}
+											style={{ ...FIELD, flex: "1 1 120px" }}
+										/>
+										<Row gap={6}>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void startTunnelNow("30m")}
+											>
+												{t("tunnel30m")}
+											</Button>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void startTunnelNow("2h")}
+											>
+												{t("tunnel2h")}
+											</Button>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void startTunnelNow("8h")}
+											>
+												{t("tunnel8h")}
+											</Button>
+										</Row>
+									</>
+								)}
+							</Row>
+						)}
+						{(tunnel?.error ?? tunnelError) !== null && (tunnel?.error ?? tunnelError) !== "" && (
+							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+								{tunnel?.error ?? tunnelError}
+							</Text>
+						)}
 					</Section>
 				)}
 
@@ -875,6 +1116,36 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								>
 									{t("inviteLink")}
 								</Button>
+							</Row>
+							<Row gap={8}>
+								<Button
+									hierarchy="secondary"
+									pending={link.pending}
+									disabled={inviteUrl.trim() === "" || tunnel?.on !== true}
+									onClick={async () => {
+										const named = inviteFor.trim();
+										const answer = await link.run((ctx) =>
+											control.tunnelLink(
+												{
+													url: inviteUrl.trim(),
+													...(named === "" ? {} : { intendedFor: named }),
+													...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
+												},
+												ctx,
+											),
+										);
+										if (answer.kind === "done") {
+											setLogin(answer.value);
+											void reloadLedger();
+											void reloadTunnel();
+										}
+									}}
+								>
+									{t("tunnelLinkMint")}
+								</Button>
+								<span style={MUTED}>
+									{tunnel?.on === true ? t("tunnelLinkHint") : t("tunnelLinkNeeds")}
+								</span>
 							</Row>
 							<Row gap={8}>
 								<Button

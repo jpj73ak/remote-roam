@@ -33,7 +33,7 @@ gh repo edit --add-topic pi-roam-plugin     # how Pi Roam users and GitHub searc
 `@jpj73ak/…` is the alternative if more plugins follow; the npm name plays no role in Pi Roam itself).
 No `"private"` (npm would refuse such a package).
 
-## 3. npm — published through 0.2.2; the next publish is a normal one
+## 3. npm — published through 0.2.2; 0.2.3 is committed and waiting on a publish
 
 ```sh
 npm publish --otp=<code>    # source only: no build, "type": "module", exports naming the contract
@@ -44,7 +44,8 @@ Published so far: `0.0.0-stage` (the account's placeholder), `0.1.0`, `0.1.1` (t
 unified panel, **Ways in** (with the tailcat bridge), **People** (who's who, sign-in links, remove person), the
 link ledger and its edits, and the remove-person fix (through `AllPeople.removePerson`). The published `0.2.2`
 tarball is 41 files, 78 kB — source only (`bridge.ts`, `ledger.ts`, `who.ts`, the three new test files: present).
-A stale package page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
+`0.2.3` adds the OpenTunnel door (`opentunnel.ts`, `test/opentunnel.test.ts` — `npm publish --otp=<code>` as
+usual). A stale package page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
 `npm dist-tag add tailscale-roam@<version> latest --otp=<code>`.
 
 If `npm publish` fails with `404 Not Found - PUT https://registry.npmjs.org/tailscale-roam`, check the token

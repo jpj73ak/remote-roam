@@ -82,16 +82,22 @@ export type LinkData = Static<typeof LinkAnswer>;
 export type LinkId = Brand<string, "tailscale.roam.link">;
 export const LinkId = str<LinkId>();
 
-/** What a link was minted for: an owner's own login, an invite, a recovery sign-in, or a tailcat bridge. */
-export const LinkPurpose = oneOf("owner-login", "invite", "recovery", "bridge");
+/**
+ * What a link was minted for: an owner's own login, an invite, a recovery sign-in, a tailcat bridge, or the
+ * OpenTunnel door's own address.
+ */
+export const LinkPurpose = oneOf("owner-login", "invite", "recovery", "bridge", "door");
 export type LinkPurpose = Static<typeof LinkPurpose>;
 
-/** The door a link was minted to travel: the tailnet (Serve), the public funnel, or the tailcat bridge. */
-export const LinkChannel = oneOf("tailnet", "funnel", "bridge");
+/** The door a link was minted to travel: the tailnet (Serve), the public funnel, the tailcat bridge, or OpenTunnel. */
+export const LinkChannel = oneOf("tailnet", "funnel", "bridge", "opentunnel");
 export type LinkChannel = Static<typeof LinkChannel>;
 
-/** Where a ledger entry stands: live, past its own time, or superseded by a newer link of its kind. */
-export const LinkState = oneOf("live", "expired", "replaced");
+/**
+ * Where a ledger entry stands: live, past its own time, superseded by a newer link of its kind, or revoked (an
+ * OpenTunnel address taken away before its time: rotated, stopped, or its link's own route removed).
+ */
+export const LinkState = oneOf("live", "expired", "replaced", "revoked");
 export type LinkState = Static<typeof LinkState>;
 
 /** The ledger's fields: one row per link minted here, as kept and as read. */
@@ -153,6 +159,68 @@ export const BridgeState = obj({
 	error: union([nul(), str()]),
 });
 export type BridgeStateData = Static<typeof BridgeState>;
+
+/** One live per-link route of the OpenTunnel door: a link on an address of its own under the tunnel. */
+export const TunnelLink = obj({
+	link: LinkId,
+	purpose: LinkPurpose,
+	/** The owner's name for who the link is for; `""` when unnamed. */
+	intendedFor: str(),
+	/** The person the link is bound to, if one was picked; `null` with none. */
+	person: union([nul(), PersonId]),
+	/** The link's public URL on its own random route. The ledger never keeps it: the route is the link's secret. */
+	url: str(),
+	/** When it stops working of itself (epoch ms): the door's closing time; `null` with no time. */
+	expiresAt: union([nul(), int()]),
+});
+export type TunnelLinkData = Static<typeof TunnelLink>;
+
+/** One visit in the OpenTunnel access log: a visitor the relay handed to the door, and which route they came in on. */
+export const TunnelVisit = obj({
+	at: int(),
+	event: oneOf("open", "close"),
+	/** Who connected, as the relay saw them: an address and port (IPv6 in brackets); `""` on a close with no match. */
+	peer: str(),
+	/** Whether the route was the door's own address (`label` is then unused), or a link's. */
+	door: bool(),
+	/** The link's owner-given name (the ledger's `intendedFor`); `""` for a link made unnamed or no longer known. */
+	label: str(),
+});
+export type TunnelVisitData = Static<typeof TunnelVisit>;
+
+/**
+ * The OpenTunnel door: this Pi on a public HTTPS address through opentunnel.xyz's blind TLS relay — no Tailscale
+ * account, no guest software — driven by this machine's `opentunnel` binary. One stable door address for the
+ * duration, plus optional per-link addresses of their own; all close of themselves after the duration, die with
+ * Pi Roam's shutdown, and can be revoked one by one. The tunnel's host is public (its certificate is in
+ * certificate transparency logs); a route name is not — it is random (64 bits) and the link's secret.
+ */
+export const TunnelState = obj({
+	/** The door is open now (a session whose closing time is in the future). */
+	on: bool(),
+	/** `off` (closed), `provisioning` (making the tunnel or waiting for its certificate), `on`, or `error`. */
+	phase: oneOf("off", "provisioning", "on", "error"),
+	/** The tunnel's own public host (`<id>.opentunnel.xyz`); `""` before one exists. */
+	hostname: str(),
+	/** The public door's address (`https://<16 hex>.<hostname>`); `""` while the door is closed. */
+	url: str(),
+	/** When the door closes of itself (epoch ms); `null` while closed. */
+	expiresAt: union([nul(), int()]),
+	/** The door address as a QR code: terminal block characters, and SVG markup; `""` while closed. */
+	qr: str(),
+	svg: str(),
+	/** Per-link addresses alive now, each tied to its own ledger row. */
+	links: arr(TunnelLink, { max: 256 }),
+	/** The access log, newest last (at most the latest 40 visits). */
+	visits: arr(TunnelVisit, { max: 40 }),
+	/** Connections open right now, as the tunnel's own status says. */
+	connections: int(),
+	/** Whether the `opentunnel` binary is on this machine (`$OPENTUNNEL_BIN`, the plugin's copy, or PATH). */
+	installed: bool(),
+	/** Why the door is not running, or why it stopped; `null` when all is well. */
+	error: union([nul(), str()]),
+});
+export type TunnelStateData = Static<typeof TunnelState>;
 
 /** A funnel duration: `30m`, `2h`, `8h`; at most 30 days. */
 export const Duration = str({ min: 2, max: 9, pattern: "^[1-9][0-9]*[smhd]$" });
@@ -217,6 +285,37 @@ export const AccessKind = roamPlugin.thing("access", {
 		bridgeStart: method(obj({ duration: Duration, intendedFor: opt(str({ min: 1, max: 300 })) }), BridgeState),
 		/** Stops the tailcat bridge now: its address dies with the process. Answers the bridge's state (off). */
 		bridgeStop: method(obj({}), BridgeState),
+		/** The OpenTunnel door's state: closed, starting or open (address, QR, closing time), its per-link addresses, its access log, errors. */
+		tunnel: method(obj({}), TunnelState),
+		/**
+		 * Opens the OpenTunnel door for `duration` (`30m`, `2h`, `8h`; at most `30d`): creates the tunnel on first use
+		 * (waiting for its certificate), serves this Pi on a fresh random address — recorded in the ledger as a `door`
+		 * row for `intendedFor` — and closes of itself after `duration`; it also dies with Pi Roam's shutdown. An
+		 * open door is refused: stop it first, or rotate its address. Answers the door's state.
+		 */
+		tunnelStart: method(obj({ duration: Duration, intendedFor: opt(str({ min: 1, max: 300 })) }), TunnelState),
+		/** Closes the OpenTunnel door now: every address of it dies and its ledger rows read `revoked`. */
+		tunnelStop: method(obj({}), TunnelState),
+		/** Puts the door on a fresh random address: the old address dies (its ledger row `revoked`), a new `door` row opens. */
+		tunnelRotate: method(obj({}), TunnelState),
+		/**
+		 * A link on its own OpenTunnel address, while the door is open: `url`'s path rewritten onto a fresh random
+		 * route, with its QR code, recorded in the ledger as `invite` on the `opentunnel` door (`intendedFor`/`person`
+		 * as `inviteLink` names them). The ledger keeps the tunnel's host, never the random route. The link dies with
+		 * the door and can be revoked on its own (`tunnelRevoke`).
+		 */
+		tunnelLink: method(
+			obj({
+				url: str({ min: 1, max: 2000 }),
+				intendedFor: opt(str({ min: 1, max: 300 })),
+				person: opt(PersonId),
+			}),
+			LinkAnswer,
+		),
+		/** Revokes one per-link OpenTunnel address now: its route dies and its ledger row reads `revoked`. Answers the door's state. */
+		tunnelRevoke: method(obj({ link: LinkId }), TunnelState),
+		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
+		tunnelInstall: method(obj({}), TunnelState),
 	},
 	ticks: {
 		read: {
@@ -243,6 +342,13 @@ export const AccessKind = roamPlugin.thing("access", {
 				"bridge",
 				"bridgeStart",
 				"bridgeStop",
+				"tunnel",
+				"tunnelStart",
+				"tunnelStop",
+				"tunnelRotate",
+				"tunnelLink",
+				"tunnelRevoke",
+				"tunnelInstall",
 			],
 		},
 	},

@@ -33,7 +33,7 @@ $NODE --disable-warning=ExperimentalWarning \
 fail with `getTestContext is not a function`; that is the harness, not the plugin). `package.json`'s `engines`
 says the same.
 
-## Three contracts to respect
+## Four contracts to respect
 
 - **`kind: "bytes"` routes answer a ranged read.** The host calls `read(offset, length)` again and again,
   walking the body until a read comes back short — so `read` must cut from `offset` and `size` must declare how
@@ -52,6 +52,18 @@ says the same.
   Pi Roam's shutdown hook stops it. Tests use a stand-in `tailcat` script through `$TAILCAT_BIN`
   (`test/bridge.test.ts`); for a live tryout the binary is looked for at `$TAILCAT_BIN`,
   `~/.cache/pi-tailscale-roam/tailcat`, then `PATH`.
+- **The OpenTunnel door drives the `opentunnel` CLI in its own world** (`opentunnel.ts`). Every command runs
+  with `XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_RUNTIME_DIR` under
+  `~/.cache/pi-tailscale-roam/opentunnel/` (0700 dirs, 0600 files) and a `PATH` naming one empty directory of
+  ours — the CLI then finds no `systemctl`/`launchctl`, so `up` runs a plain detached `serve` and never
+  registers a login service. Routes go in the plugin's own `config/opentunnel/pi.toml` (sorted, 0600) and the
+  daemon is reloaded over `run/opentunnel/pi.sock` (`{"command":"reload"}\n` — `status`/`stop` likewise). The
+  door's state is one document (`TunnelStore`: `get`/`set`/`hosts`); `hosts` derives the admitted host names
+  from it and the plugin contributes them to `Http` while open (do not contribute them while closed). The
+  dead-man's switch is a timer + minute guard + `onLive` reconcile (adopt an open door, end an expired or
+  service-less one) + the shutdown hook's `stopTunnelSync`. The binary is downloaded only with the release's
+  `SHA256SUMS` checked first, pinned to a version. Tests use a stand-in CLI through `$OPENTUNNEL_BIN` and a
+  temp cache through `$TAILSCALE_ROAM_CACHE` (`test/opentunnel.test.ts`).
 
 ## Applying changes
 
