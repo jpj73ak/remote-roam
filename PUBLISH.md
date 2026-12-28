@@ -9,10 +9,10 @@ The repository is push-ready; these are the steps only you can do (they need you
   five-tab Remote Access page (Tailscale · OpenTunnel · NetBird · People · Links & QR), the tab state dots, the
   NetBird door's reload adoption, and **Headscale** (Phase 1 detection + Phase 2 devices and join keys over 0.30's
   `/api/v2`). 66 tests pass; `plugin check` clean.
-- **npm**: the old package `tailscale-roam` was removed from the owner's npm account (unpublished 2026-12-28; the
-  registry edge may answer from cache briefly). `remote-roam` does not exist yet — **not published**.
-  - `remote-roam` starts fresh at **0.1.0** (`package.json` and `plugin.json` both say `0.1.0`). Its first
-    publish must name the package as `latest`: `npm publish --access public --otp=<code>`.
+- **npm**: **`remote-roam@0.1.0` is published** (2026-12-28) and is the `latest` dist-tag — first published as
+  `remote-roam` at 0.1.0, with the npm `0.0.0-stage` entry npm makes while a first publish is being processed
+  (harmless; `latest` is 0.1.0). The old package `tailscale-roam` was removed from the owner's npm account the
+  same day. What remains below is the clean-room check and the README screenshots.
 
 ## 0. Secret scan (wired into the hooks)
 
@@ -41,21 +41,15 @@ topics stay set. A fresh clone uses `https://github.com/jpj73ak/remote-roam.git`
 `name` is `remote.roam`, title **Remote Roam**, version `0.1.0`, and its `description` is character-for-character
 identical to `package.json`'s. No `"private"` (npm would refuse such a package); no `package-lock.json` ships.
 
-## 3. npm — publish `remote-roam` 0.1.0
+## 3. npm — done (`remote-roam@0.1.0` published 2026-12-28)
 
-`tailscale-roam` was unpublished from npm on 2026-12-28; only the new package remains:
-
-```sh
-npm publish --access public --otp=<code>   # from the repo root, as jpj73ak, remote-roam@0.1.0
-```
-
-`npm whoami` must name `jpj73`. If `npm whoami` answers **`401 Unauthorized`** — or `npm publish` fails with
-**`404 Not Found - PUT https://registry.npmjs.org/remote-roam`** on a brand-new package name (npm's answer
-when the token cannot publish) — the token in `~/.npmrc` is expired or lacks publish rights. Run `npm login`
-again (with 2FA it asks for the OTP), or make a fresh token at npmjs.com → Access Tokens (an **Automation**
-token works without a per-publish OTP; a Publish token needs `--otp=<code>`) and put it in `~/.npmrc` as
-`//registry.npmjs.org/:_authToken=…` (`chmod 600`), then `npm publish --access public` again. A stale package
-page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
+`remote-roam@0.1.0` is on npm as `latest`; `tailscale-roam` was unpublished the same day. Future versions:
+bump `package.json` and `plugin.json` together, then `npm publish --access public --otp=<code>` from the repo
+root. If `npm whoami` answers **`401 Unauthorized`** — or `npm publish` fails with **`404 Not Found - PUT
+https://registry.npmjs.org/remote-roam`** (npm's answer when the token cannot publish) — the token in
+`~/.npmrc` is expired or lacks publish rights: `npm login` again, or make a fresh token at npmjs.com → Access
+Tokens (an **Automation** token works without a per-publish OTP) and put it in `~/.npmrc` as
+`//registry.npmjs.org/:_authToken=…` (`chmod 600`). A stale package page is fixed with
 `npm dist-tag add remote-roam@<version> latest --otp=<code>`.
 
 ## 4. The "buy me a beer" links — done
@@ -94,6 +88,6 @@ Drop them into `docs/` and reference them in README.md.
 - GitHub: repository pushed (still named `tailscale-roam`), topics set, hooks enforced on every commit and push;
   commit authorship uses GitHub's noreply address (`123202432+jpj73ak@users.noreply.github.com`) — the history
   was rewritten once for that and force-pushed, so no personal email appears in any commit.
-- npm: `tailscale-roam` through `0.2.2` (`latest`).
+- npm: `tailscale-roam` through `0.2.2` (unpublished 2026-12-28); `remote-roam@0.1.0` published 2026-12-28.
 - Clean-room proof: a scratch Pi installed `tailscale-roam` from the registry, `plugin check` clean, the tests
   passed under Node 26, the PWA routes served — the scratch Pi was removed afterwards.

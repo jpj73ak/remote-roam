@@ -8,7 +8,7 @@ step-by-step release commands; `CHANGELOG.md` has the user-facing record.
 | | |
 |---|---|
 | Name | **Remote Roam** — the ways into a Pi Roam server: Tailscale (Serve / Funnel), Headscale (self-hosted control server, devices and join keys), the tailcat bridge, the OpenTunnel door, the self-hosted NetBird mesh and its door |
-| npm | `remote-roam` — **not published yet** (the old `tailscale-roam` was removed from npm on 2026-12-28) |
+| npm | `remote-roam@0.1.0` — **published 2026-12-28** (`latest`; the old `tailscale-roam` was removed from npm the same day) |
 | Pi Roam plugin | `remote.roam` (was `tailscale.roam`); panel thing: **Remote Access** |
 | GitHub | `jpj73ak/remote-roam` — renamed from `tailscale-roam` (old URLs redirect); `main` pushed |
 | Version | **0.1.0** — reset from 0.3.0 for the new name; the first release as Remote Roam |
@@ -73,9 +73,8 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 
 1. Look the panel over — Remote Access (five tabs; dots on the three way-in tabs), the People tab (Add a
    person, invited list), the Links & QR tab.
-2. npm: `npm publish --access public --otp=<code>` for `remote-roam` 0.1.0 (the old `tailscale-roam` is already
-   removed from npm).
-3. Alongside the release: README screenshots and a clean-room npm install check.
+2. Alongside the release: README screenshots and a clean-room npm install check
+   (`pi-roam plugin install npm:remote-roam`, in `PUBLISH.md` §5).
 
 ## Open ideas (nothing built)
 
