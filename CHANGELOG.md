@@ -20,7 +20,28 @@
   is replaced by a note pointing to the OpenTunnel or NetBird door, `funnelStart` refuses with a plain sentence
   before running any `tailscale funnel` command, and the tab notes that Serve's HTTPS needs Headscale 0.30+ with
   `dns.certificates` and a public base domain. Everything else — MagicDNS name, peers, Serve, links, tailcat —
-  works as on Tailscale. 2 new tests (a stand-in `tailscale` CLI) — 59 in all.
+  works as on Tailscale. 2 new tests (a stand-in `tailscale` CLI).
+- **Headscale, Phase 2 - devices and join keys through the API (0.30 or newer).** When this Pi's control server
+  is Headscale, the **Tailscale** tab gains a **Headscale** section over Headscale 0.30's Tailscale-compatible
+  API at `/api/v2`. **Set up** pastes an admin API key (`hskey-api-…`) once — the server URL is never typed, it
+  comes from the Pi's client (`ControlURL`) — made on the server with `headscale api keys create --user <you>`
+  (a user-owned key is needed to mint untagged auth keys); the key is kept in one 0600 cache file
+  (`headscale.json`), never shown again, and never in the ledger, the panel or the logs. The section shows a
+  state chip (ready, with the device count / can't reach / not set up), **Test** and **Forget…**, the server
+  URL, whether device approval is on, and whether HTTPS for Serve is enabled, plus the device list (name,
+  address, user, online, last seen) with **Approve** / **Unapprove** (when approval is on) and a two-step
+  **Remove…**. **Join a device** mints a one-off, preapproved auth key described "Pi - <who>" (capped at 50
+  chars), lasting 1–90 days (7 by default; the joining device needs a Tailscale client 1.86+): the plain key
+  (`hskey-auth-…`) and its `tailscale up --login-server <url> --authkey <key>` command are shown once and kept
+  nowhere. Its ledger row reads purpose `headscale-key`, channel `headscale`, origin the Headscale URL's
+  origin, key id `headscaleKey` — never the plain key — and is revocable from the ledger, which deletes the key
+  on Headscale (a device that already joined stays until removed). New contract methods `headscaleCheck`,
+  `headscaleDevices`, `headscaleJoinKey`, `headscaleRemoveDevice`, `headscaleAuthorizeDevice`,
+  `headscaleConfigure`, `headscaleClear` (the two reads on the read tick, the rest on control), the
+  `headscale` agent tool (`configure` / `clear` / `join-key` / `remove-device` / `authorize`; no options checks
+  with the device list), and the ledger's links table at v3 (an additive optional `headscaleKey` column). 7 new
+  tests against a stand-in Headscale `/api/v2` server — 66 in all; not yet tested against a live Headscale
+  0.30 server (0.30.0-beta.1 as of 2026-12-28).
 - **The Remote Access page has five tabs.** It keeps its name, **Remote Access**, and has five tabs —
   **Tailscale**, **OpenTunnel**, **NetBird**, **People** and **Links & QR**. The first three are the ways in.
   The **People** tab holds who's who (aliases and **Remove person…**), **Add a person** — a name, a role and

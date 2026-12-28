@@ -42,6 +42,9 @@ import {
 	AccessView,
 	type BridgeStateData,
 	type ControlServerData,
+	type HeadscaleDeviceData,
+	type HeadscaleKeyAnswerData,
+	type HeadscaleStatusData,
 	type InviteRole,
 	type LedgerEntryData,
 	type LinkData,
@@ -403,6 +406,7 @@ const PURPOSE_WORDS = {
 	bridge: "ledgerBridge",
 	door: "ledgerDoor",
 	"netbird-key": "netbirdLedgerKey",
+	"headscale-key": "headscaleLedgerKey",
 } as const;
 const CHANNEL_WORDS = {
 	tailnet: "ledgerChannelTailnet",
@@ -410,6 +414,7 @@ const CHANNEL_WORDS = {
 	bridge: "ledgerChannelBridge",
 	opentunnel: "ledgerChannelOpenTunnel",
 	netbird: "netbirdLedgerChannel",
+	headscale: "headscaleLedgerChannel",
 } as const;
 const STATE_WORDS = {
 	live: "ledgerStateLive",
@@ -453,14 +458,16 @@ function LedgerRow({
 				? t("ledgerDoorName")
 				: t("ledgerUnnamed");
 	// What a live row can be revoked here: an OpenTunnel link route (not the door's own address), a tailnet/funnel
-	// sign-in link (recovery or owner login), the tailcat bridge, or a NetBird setup key (its key dies with it).
+	// sign-in link (recovery or owner login), the tailcat bridge, a NetBird setup key or a Headscale join key
+	// (their keys die with it).
 	const revocable =
 		entry.channel === "opentunnel"
 			? entry.purpose !== "door"
 			: entry.purpose === "recovery" ||
 				entry.purpose === "owner-login" ||
 				entry.purpose === "bridge" ||
-				entry.purpose === "netbird-key";
+				entry.purpose === "netbird-key" ||
+				entry.purpose === "headscale-key";
 	const note =
 		entry.state !== "live"
 			? ""
@@ -470,7 +477,9 @@ function LedgerRow({
 					? t("ledgerInviteNote")
 					: entry.channel === "netbird"
 						? t("netbirdLedgerNote")
-						: "";
+						: entry.channel === "headscale"
+							? t("headscaleLedgerNote")
+							: "";
 	const save = async () => {
 		if (onRelabel === undefined) return;
 		setSaving(true);
@@ -543,7 +552,13 @@ function LedgerRow({
 					semantic="negative"
 					pending={revoking}
 					disabled={revoking}
-					title={entry.channel === "netbird" ? t("netbirdLedgerNote") : undefined}
+					title={
+						entry.channel === "netbird"
+							? t("netbirdLedgerNote")
+							: entry.channel === "headscale"
+								? t("headscaleLedgerNote")
+								: undefined
+					}
 					onClick={() => void onRevoke(entry.link)}
 				>
 					{t("ledgerRevoke")}
@@ -814,6 +829,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const readNetbirdPeers = netbirdPeersRead.overlap;
 	const netbirdRemoveAction = useAction(held);
 	const netbirdRemoveRun = netbirdRemoveAction.overlap;
+	const hsRead = useAction(held);
+	const readHeadscaleCheck = hsRead.overlap;
+	const hsDevicesRead = useAction(held);
+	const readHeadscaleDevices = hsDevicesRead.overlap;
+	const hsSaveAction = useAction(held);
+	const hsSaveRun = hsSaveAction.run;
+	const hsClearAction = useAction(held);
+	const hsClearRun = hsClearAction.run;
+	const hsJoinAction = useAction(held);
+	const hsJoinRun = hsJoinAction.run;
+	const hsActAction = useAction(held);
+	const hsActRun = hsActAction.overlap;
 	const revokeAction = useAction(held);
 	const revokeRun = revokeAction.overlap;
 	const [tab, setTab] = useState("tailscale");
@@ -835,6 +862,22 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [nbPeers, setNbPeers] = useState<readonly NetbirdPeerData[] | undefined>(undefined);
 	const [nbArmed, setNbArmed] = useState<string | undefined>(undefined);
 	const [nbRemoving, setNbRemoving] = useState<string | undefined>(undefined);
+	// Headscale (0.30 or newer): the part lives in no stored row — `headscaleCheck` answers it fresh — so the panel
+	// keeps the last answer itself, as with NetBird. The API key stays in its input alone, cleared the moment the
+	// save leaves; nothing else ever holds it.
+	const [hs, setHs] = useState<HeadscaleStatusData | undefined>(undefined);
+	const [hsDevices, setHsDevices] = useState<readonly HeadscaleDeviceData[] | undefined>(undefined);
+	const [hsSettingUp, setHsSettingUp] = useState(false);
+	const [hsToken, setHsToken] = useState("");
+	const [hsForgetting, setHsForgetting] = useState(false);
+	const [hsError, setHsError] = useState<string | null>(null);
+	const [hsArmed, setHsArmed] = useState<string | undefined>(undefined);
+	const [hsBusy, setHsBusy] = useState<string | undefined>(undefined);
+	const [hsJoinFor, setHsJoinFor] = useState("");
+	const [hsJoinDays, setHsJoinDays] = useState(7);
+	const [hsKey, setHsKey] = useState<{ readonly who: string; readonly data: HeadscaleKeyAnswerData } | undefined>(
+		undefined,
+	);
 	const reloadBridge = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readBridge((ctx) => control.bridge({}, ctx));
@@ -982,6 +1025,87 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			setNbError(answer.error);
 		}
 	};
+	// Headscale: the part comes from its own check (`headscaleCheck` answers it fresh; the thing's stored state
+	// keeps none of it), so the panel asks once it knows this Pi is on Headscale, again on Test and on Refresh,
+	// and Save/Forget set it from their answers.
+	const checkHeadscaleNow = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readHeadscaleCheck((ctx) => control.headscaleCheck({}, ctx));
+		if (answer.kind === "done") setHs(answer.value);
+	}, [control, readHeadscaleCheck]);
+	useEffect(() => {
+		if (control !== undefined && isHeadscale) void checkHeadscaleNow();
+	}, [control, isHeadscale, checkHeadscaleNow]);
+	const saveHeadscaleNow = async () => {
+		if (control === undefined) return;
+		setHsError(null);
+		const answer = await hsSaveRun((ctx) => control.headscaleConfigure({ token: hsToken }, ctx));
+		// The key leaves its input whatever happened — shown never again, kept nowhere beyond the save.
+		setHsToken("");
+		if (answer.kind === "done") {
+			setHs(answer.value);
+			setHsSettingUp(false);
+		} else if (answer.kind === "failed") {
+			setHsError(answer.error);
+		}
+	};
+	const forgetHeadscaleNow = async () => {
+		if (control === undefined) return;
+		setHsError(null);
+		const answer = await hsClearRun((ctx) => control.headscaleClear({}, ctx));
+		if (answer.kind === "done") {
+			setHs(answer.value);
+			setHsDevices(undefined);
+			setHsForgetting(false);
+			setHsKey(undefined);
+		} else if (answer.kind === "failed") {
+			setHsError(answer.error);
+		}
+	};
+	const hsState = hs?.state;
+	const reloadHeadscaleDevices = useCallback(async () => {
+		if (control === undefined || hsState !== "ready") return;
+		const answer = await readHeadscaleDevices((ctx) => control.headscaleDevices({}, ctx));
+		if (answer.kind === "done") setHsDevices(answer.value);
+	}, [control, readHeadscaleDevices, hsState]);
+	useEffect(() => {
+		if (hsState === "ready") void reloadHeadscaleDevices();
+	}, [hsState, reloadHeadscaleDevices]);
+	const authorizeHeadscaleDeviceNow = async (device: HeadscaleDeviceData, authorized: boolean) => {
+		if (control === undefined) return;
+		setHsBusy(device.id);
+		setHsError(null);
+		const answer = await hsActRun((ctx) => control.headscaleAuthorizeDevice({ device: device.id, authorized }, ctx));
+		setHsBusy(undefined);
+		if (answer.kind === "done") {
+			void checkHeadscaleNow();
+			void reloadHeadscaleDevices();
+		} else if (answer.kind === "failed") setHsError(answer.error);
+	};
+	const removeHeadscaleDeviceNow = async (device: HeadscaleDeviceData) => {
+		if (control === undefined) return;
+		setHsBusy(device.id);
+		setHsError(null);
+		const answer = await hsActRun((ctx) => control.headscaleRemoveDevice({ device: device.id }, ctx));
+		setHsBusy(undefined);
+		setHsArmed(undefined);
+		if (answer.kind === "done") {
+			void checkHeadscaleNow();
+			void reloadHeadscaleDevices();
+		} else if (answer.kind === "failed") setHsError(answer.error);
+	};
+	const makeHeadscaleKeyNow = async () => {
+		if (control === undefined) return;
+		setHsError(null);
+		const named = hsJoinFor.trim();
+		const answer = await hsJoinRun((ctx) => control.headscaleJoinKey({ intendedFor: named, days: hsJoinDays }, ctx));
+		if (answer.kind === "done") {
+			setHsKey({ who: named, data: answer.value });
+			setHsJoinFor("");
+		} else if (answer.kind === "failed") {
+			setHsError(answer.error);
+		}
+	};
 	// NetBird counts as set up once a check has saved a configuration: its section shows in its tab.
 	const netbirdOn = nb !== undefined && nb.state !== "unset";
 	// The NetBird state chip's words, from the last check's part.
@@ -990,6 +1114,12 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (part.state === "unchecked") return t("netbirdChipUnchecked");
 		if (part.state === "unreachable") return t("netbirdChipUnreachable");
 		return t("netbirdChipUnset");
+	};
+	// The Headscale state chip's words, from the last check's part.
+	const hsChipOf = (part: HeadscaleStatusData): string => {
+		if (part.state === "ready") return t("headscaleChipReady").replace("{n}", String(part.devices));
+		if (part.state === "unreachable") return t("headscaleChipUnreachable");
+		return t("headscaleChipUnset");
 	};
 	// Revoke: one action for the door's own per-link addresses. `revokeLink` ends the link and answers its row as it
 	// now stands; the door's state is re-read after, so the dead route leaves its list.
@@ -1116,6 +1246,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											void reloadBridge();
 											void reloadTunnel();
 											void checkNetbirdNow();
+											void checkHeadscaleNow();
 										}}
 									>
 										{t("refresh")}
@@ -1318,7 +1449,306 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											{bridge?.error ?? bridgeError}
 										</Text>
 									)}
-									{isHeadscale && <Text style={MUTED}>{t("headscaleServeNote")}</Text>}
+									{isHeadscale && hs?.httpsEnabled !== true && (
+										<Text style={MUTED}>{t("headscaleServeNote")}</Text>
+									)}
+								</Section>
+							)}
+							{isHeadscale && (
+								<Section part="headscale" title={t("headscaleTitle")} hint={t("headscaleLine")}>
+									<Row gap={8} style={SURFACE} data-way="headscale">
+										<StateChip
+											on={hs?.state === "ready"}
+											caution={hs?.state === "unreachable"}
+											label={hs === undefined ? t("headscaleChipPending") : hsChipOf(hs)}
+										/>
+										<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+											<strong>{t("headscaleWay")}</strong>
+											<span style={MUTED}> — {t("headscaleWayHint")}</span>
+										</span>
+										{hs === undefined || hs.state === "unset" ? (
+											<Button
+												hierarchy="secondary"
+												disabled={hs === undefined || hsRead.pending}
+												onClick={() => {
+													setHsSettingUp(true);
+													setHsForgetting(false);
+												}}
+											>
+												{t("headscaleSetUp")}
+											</Button>
+										) : (
+											<>
+												<Button
+													hierarchy="secondary"
+													pending={hsRead.pending}
+													disabled={hsRead.pending}
+													onClick={() => void checkHeadscaleNow()}
+												>
+													{t("headscaleTest")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													semantic="negative"
+													pending={hsClearAction.pending}
+													disabled={hsClearAction.pending}
+													onClick={() =>
+														hsForgetting ? void forgetHeadscaleNow() : setHsForgetting(true)
+													}
+												>
+													{hsForgetting ? t("headscaleForgetSure") : t("headscaleForget")}
+												</Button>
+											</>
+										)}
+									</Row>
+									{hsSettingUp && (
+										<Stack gap="small" style={SURFACE} data-tailscale-headscale-setup>
+											<span style={MUTED}>
+												{t("headscaleSetupServer").replace("{url}", controlSrv?.url ?? "")}
+											</span>
+											<input
+												type="password"
+												value={hsToken}
+												onChange={(event) => setHsToken(event.target.value)}
+												placeholder="hskey-api-..."
+												aria-label={t("headscaleToken")}
+												style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
+											/>
+											<span style={MUTED}>{t("headscaleTokenHint")}</span>
+											<Row gap={8}>
+												<Button
+													hierarchy="secondary"
+													pending={hsSaveAction.pending}
+													disabled={hsSaveAction.pending || hsToken.length < 10}
+													onClick={() => void saveHeadscaleNow()}
+												>
+													{t("headscaleSave")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													disabled={hsSaveAction.pending}
+													onClick={() => {
+														setHsSettingUp(false);
+														setHsToken("");
+														setHsError(null);
+													}}
+												>
+													{t("headscaleCancel")}
+												</Button>
+											</Row>
+										</Stack>
+									)}
+									{hsForgetting && <Text style={MUTED}>{t("headscaleForgetLine")}</Text>}
+									{hsError !== null && (hs === undefined || hs.state === "unset") && (
+										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{hsError}</Text>
+									)}
+									{hs?.state === "unreachable" && hs.error !== "" && (
+										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+											{hs.error}
+										</Text>
+									)}
+									{hs?.state === "ready" && (
+										<>
+											<Row gap={8} between>
+												<Row gap={8}>
+													<StateChip on label={hsChipOf(hs)} />
+													<code style={MONO}>{hs.url}</code>
+												</Row>
+												<Button
+													hierarchy="secondary"
+													pending={hsRead.pending}
+													disabled={hsRead.pending}
+													onClick={() => void checkHeadscaleNow()}
+												>
+													{t("headscaleTest")}
+												</Button>
+											</Row>
+											{hs.approvalOn && <Text style={MUTED}>{t("headscaleApprovalOn")}</Text>}
+											{hs.httpsEnabled ? (
+												<Text style={MUTED}>{t("headscaleHttpsOn")}</Text>
+											) : (
+												<Text style={MUTED}>{t("headscaleHttpsOff")}</Text>
+											)}
+											<Row gap={8} between>
+												<span style={{ fontSize: "12.5px", fontWeight: 600 }}>
+													{t("headscaleDevicesTitle")}
+												</span>
+												<span style={MUTED}>{hs.devices}</span>
+											</Row>
+											{hsDevices === undefined ? (
+												<Text style={MUTED}>{t("headscaleDevicesPending")}</Text>
+											) : hsDevices.length === 0 ? (
+												<Text style={MUTED}>{t("headscaleDevicesEmpty")}</Text>
+											) : (
+												<Stack gap="small">
+													{hsDevices.map((device) => (
+														<Row
+															key={device.id}
+															gap={8}
+															style={SURFACE}
+															data-headscale-device={device.id}
+														>
+															<StateChip
+																on={device.online && device.authorized}
+																caution={!device.authorized}
+																label={
+																	!device.authorized
+																		? t("headscaleWaiting")
+																		: device.online
+																			? t("headscaleOnline")
+																			: t("offline")
+																}
+															/>
+															<strong style={{ fontSize: "13.5px" }}>{device.name}</strong>
+															<code style={MONO}>{device.address}</code>
+															{device.user !== "" && <span style={MUTED}>{device.user}</span>}
+															{device.lastSeen !== "" && (
+																<span style={MUTED}>
+																	{t("headscaleLastSeen").replace(
+																		"{when}",
+																		new Date(device.lastSeen).toLocaleString([], {
+																			month: "short",
+																			day: "numeric",
+																			hour: "2-digit",
+																			minute: "2-digit",
+																		}),
+																	)}
+																</span>
+															)}
+															{hs.approvalOn &&
+																(!device.authorized ? (
+																	<Button
+																		hierarchy="secondary"
+																		pending={hsBusy === device.id}
+																		disabled={hsBusy === device.id}
+																		onClick={() => void authorizeHeadscaleDeviceNow(device, true)}
+																	>
+																		{t("headscaleApprove")}
+																	</Button>
+																) : (
+																	<Button
+																		hierarchy="secondary"
+																		pending={hsBusy === device.id}
+																		disabled={hsBusy === device.id}
+																		onClick={() => void authorizeHeadscaleDeviceNow(device, false)}
+																	>
+																		{t("headscaleUnapprove")}
+																	</Button>
+																))}
+															<Button
+																hierarchy="secondary"
+																semantic="negative"
+																pending={hsBusy === device.id}
+																disabled={hsBusy === device.id}
+																onClick={() =>
+																	hsArmed === device.id
+																		? void removeHeadscaleDeviceNow(device)
+																		: setHsArmed(device.id)
+																}
+															>
+																{hsArmed === device.id
+																	? t("headscaleRemoveSure").replace("{name}", device.name)
+																	: t("headscaleRemove")}
+															</Button>
+														</Row>
+													))}
+												</Stack>
+											)}
+											{hsArmed !== undefined && hsDevices !== undefined && (
+												<Text style={MUTED}>
+													{t("headscaleRemoveLine").replace(
+														"{name}",
+														hsDevices.find((row) => row.id === hsArmed)?.name ?? "",
+													)}
+												</Text>
+											)}
+											<Stack gap="small" style={SURFACE} data-tailscale-headscale-join>
+												<span style={{ fontSize: "12.5px", fontWeight: 600 }}>
+													{t("headscaleJoinTitle")}
+												</span>
+												<span style={MUTED}>{t("headscaleJoinLine")}</span>
+												<Row gap={8}>
+													<input
+														value={hsJoinFor}
+														onChange={(event) => setHsJoinFor(event.target.value)}
+														placeholder={t("headscaleJoinForPlaceholder")}
+														aria-label={t("headscaleJoinFor")}
+														style={{ ...FIELD, flex: "1 1 160px" }}
+													/>
+													<select
+														value={String(hsJoinDays)}
+														onChange={(event) => setHsJoinDays(Number(event.target.value))}
+														aria-label={t("headscaleJoinDays")}
+														style={{ ...SURFACE, minWidth: 0 }}
+													>
+														<option value="1">{t("headscaleDay1")}</option>
+														<option value="7">{t("headscaleDay7")}</option>
+														<option value="30">{t("headscaleDay30")}</option>
+														<option value="90">{t("headscaleDay90")}</option>
+													</select>
+													<Button
+														hierarchy="secondary"
+														pending={hsJoinAction.pending}
+														disabled={hsJoinAction.pending || hsJoinFor.trim() === ""}
+														onClick={() => void makeHeadscaleKeyNow()}
+													>
+														{t("headscaleMake")}
+													</Button>
+													<span style={MUTED}>{t("headscaleJoinHint")}</span>
+												</Row>
+												{hsKey !== undefined && (
+													<Stack gap="small" data-tailscale-headscale-key>
+														<Text>{t("headscaleMadeFor").replace("{who}", hsKey.who)}</Text>
+														<Row gap={8} between>
+															<code
+																style={{
+																	...MONO,
+																	...SURFACE,
+																	padding: "6px 10px",
+																	flex: "1 1 240px",
+																	minWidth: 0,
+																	overflowWrap: "anywhere",
+																}}
+															>
+																{hsKey.data.key}
+															</code>
+															<CopyButton value={hsKey.data.key} aria-label={t("headscaleKeyCopy")} />
+														</Row>
+														<Row gap={8} between>
+															<code
+																style={{
+																	...MONO,
+																	...SURFACE,
+																	padding: "6px 10px",
+																	flex: "1 1 240px",
+																	minWidth: 0,
+																	overflowWrap: "anywhere",
+																}}
+															>
+																{hsKey.data.command}
+															</code>
+															<CopyButton
+																value={hsKey.data.command}
+																aria-label={t("headscaleCopyCommand")}
+															/>
+														</Row>
+														<Text>
+															<strong>{t("headscaleKeyOnce")}</strong>
+														</Text>
+														<span style={MUTED}>
+															{t("headscaleKeyExpires").replace("{when}", whenOf(hsKey.data.expiresAt))}
+														</span>
+														<span style={MUTED}>{t("headscaleKeyHint")}</span>
+													</Stack>
+												)}
+											</Stack>
+											{hsError !== null && (
+												<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+													{hsError}
+												</Text>
+											)}
+										</>
+									)}
 								</Section>
 							)}
 							<Separator />

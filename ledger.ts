@@ -37,6 +37,8 @@ export const NewLink = obj({
 	expiresAt: union([nul(), EpochMs]),
 	/** A NetBird setup key row's key id (a plain id — never the key's plain text); absent on every other row. */
 	netbirdKey: opt(str({ max: 200 })),
+	/** A Headscale join key row's key id (a plain id — never the key's plain text); absent on every other row. */
+	headscaleKey: opt(str({ max: 200 })),
 });
 export type NewLinkData = Static<typeof NewLink>;
 
@@ -61,7 +63,12 @@ const LinksV1 = roamPlugin.table("links", {
  * Version 2 adds `netbirdKey` — a NetBird setup key row's key id. An `opt` column, so the change is additive: rows
  * written before it (every row of 0.2.4 and earlier) keep reading with it simply absent, and no data step is needed.
  */
-const Links = evolveTable(LinksV1, (t) => t.add("netbirdKey", opt(str())));
+const LinksV2 = evolveTable(LinksV1, (t) => t.add("netbirdKey", opt(str())));
+/**
+ * Version 3 adds `headscaleKey` — a Headscale join key row's key id. Again an `opt` column, additive the same way:
+ * rows written before it (every row of 0.1.0's earlier commits) keep reading with it simply absent.
+ */
+const Links = evolveTable(LinksV2, (t) => t.add("headscaleKey", opt(str())));
 
 /**
  * The ledger's writes and reads: `log` records a freshly minted link (answering its new id), and a newer link of a
@@ -89,7 +96,7 @@ export const LedgerStore = roamPlugin.local("ledger", {
 export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(LedgerStore, (_params, self) => {
 		const links = self.table(Links);
-		/** A stored row as the ledger reads it: its absent optionals as `null`, a NetBird key id as itself absent. */
+		/** A stored row as the ledger reads it: its absent optionals as `null`, a NetBird or Headscale key id as itself absent. */
 		const toRow = (row: {
 			link: LinkId;
 			purpose: LinkPurpose;
@@ -101,6 +108,7 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			expiresAt?: EpochMs;
 			replacedAt?: EpochMs;
 			netbirdKey?: string;
+			headscaleKey?: string;
 		}): LedgerRowData => ({
 			link: row.link,
 			purpose: row.purpose,
@@ -112,6 +120,7 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			expiresAt: row.expiresAt ?? null,
 			replacedAt: row.replacedAt ?? null,
 			...(row.netbirdKey === undefined ? {} : { netbirdKey: row.netbirdKey }),
+			...(row.headscaleKey === undefined ? {} : { headscaleKey: row.headscaleKey }),
 		});
 		return {
 			log: ({ link }, ctx) =>
@@ -143,6 +152,7 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 						...(link.person === null ? {} : { person: link.person }),
 						...(link.expiresAt === null ? {} : { expiresAt: link.expiresAt }),
 						...(link.netbirdKey === undefined ? {} : { netbirdKey: link.netbirdKey }),
+						...(link.headscaleKey === undefined ? {} : { headscaleKey: link.headscaleKey }),
 					});
 					return id;
 				}, ctx),

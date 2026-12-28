@@ -26,6 +26,8 @@ import {
 	BridgeState,
 	ControlServer,
 	Duration,
+	HeadscaleDevice,
+	HeadscaleStatusFields,
 	InviteRole,
 	LedgerEntry,
 	LinkAnswer,
@@ -105,6 +107,20 @@ const STATUS_OUT = obj({
 	lastError: union([nul(), str()]),
 });
 
+/** The Headscale tool's answer: the state part, the devices themselves under `list`, and a minted join key when one was made. */
+const HEADSCALE_OUT = obj({
+	...HeadscaleStatusFields,
+	/** The devices themselves, when Headscale is configured and reachable. */
+	list: arr(HeadscaleDevice, { max: 1000 }),
+	/** A minted join key's plain text and its command — this answer alone, never kept anywhere. */
+	key: opt(str()),
+	command: opt(str()),
+	/** The minted key's description (`Pi — <who>`), its ledger row, and when it dies. */
+	label: opt(str()),
+	link: opt(LinkId),
+	expiresAt: opt(int()),
+});
+
 /** The NetBird tool's answer: the state part, the peers themselves under `list`, and a minted key when one was made. */
 const NETBIRD_OUT = obj({
 	...NetbirdStatusFields,
@@ -124,8 +140,9 @@ export default defineFacet((_host, self) => {
 			"This Pi's ways in: its MagicDNS address, Serve (tailnet), Funnel (public, self-expiring), the tailcat " +
 			"bridge (one person, ephemeral address), the OpenTunnel door (public HTTPS via opentunnel.xyz, no Tailscale " +
 			"needed, with per-link addresses), its NetBird network (self-hosted WireGuard, with one-off setup keys), " +
-			"the tailnet's peers with their path kinds, login or invite links with scannable QR codes, who's who, and " +
-			"the link ledger (who each link was made for, and the door it was made to travel).",
+			"the tailnet's peers with their path kinds, a self-hosted Headscale network (devices, join keys, approval), " +
+			"login or invite links with scannable QR codes, who's who, and the link ledger (who each link was made for, " +
+			"and the door it was made to travel).",
 		tools: () => [
 			status(),
 			serve(),
@@ -147,6 +164,7 @@ export default defineFacet((_host, self) => {
 			revokeLink(),
 			removeLink(),
 			netbird(),
+			headscale(),
 		],
 	});
 });
@@ -678,6 +696,82 @@ function netbird() {
 					}
 					if (removePeer !== undefined) {
 						await ref.netbirdRemovePeer!({ peer: removePeer }, ctx);
+						return await read();
+					}
+					return await read();
+				}, context),
+			),
+	});
+}
+
+/** remote__roam__access__headscale: the self-hosted Headscale control server (0.30 or newer). */
+function headscale() {
+	return defineTool({
+		name: "headscale",
+		description:
+			"This Pi's Headscale network (a self-hosted control server, Headscale 0.30 or newer) when the Pi's " +
+			"`tailscale` client is joined to one. Without options: checks the Headscale API now and answers the state " +
+			"(`state`: `unset`, `unreachable` or `ready`; `url` the server; `error` a plain sentence when the last check " +
+			"failed; `devices` the count; `approvalOn`: device approval is on; `httpsEnabled`: Headscale has " +
+			"certificates for Serve) with the devices themselves under `list` when configured. `configure: {token}` " +
+			"saves the admin API key (the URL comes from the Pi's tailscale client; the key is never answered, logged " +
+			"or kept beyond its own private file) and checks it at once — make the key on the server with " +
+			"`headscale api keys create --user <you>`. `clear: true` forgets it. `join-key: true` mints a one-off, " +
+			"preapproved auth key described `Pi — <who>` for `for` lasting `days` (1 to 90, 7 by default): the answer " +
+			"carries the PLAIN key once, under `key`, with its `command` (`tailscale up --login-server <url> --authkey " +
+			"<key>`), `label`, ledger row `link` and `expiresAt` — it is kept nowhere after. `remove-device` takes a " +
+			"device's id or a name that matches exactly one device; `authorize: {device, authorized}` approves or " +
+			"unapproves one. Answers `{ state, url, error, devices, approvalOn, httpsEnabled, list }`.",
+		parameters: obj({
+			configure: opt(obj({ token: str({ min: 10, max: 500 }) })),
+			clear: opt(bool()),
+			"join-key": opt(bool()),
+			for: opt(str()),
+			days: opt(num()),
+			"remove-device": opt(str({ min: 1, max: 300 })),
+			authorize: opt(obj({ device: str({ min: 1, max: 300 }), authorized: bool() })),
+		}),
+		structuredOutputSchema: HEADSCALE_OUT,
+		execute: async (
+			{ configure, clear, "join-key": joinKey, for: forWho, days, "remove-device": removeDevice, authorize },
+			_api,
+			context,
+		) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					const read = async () => {
+						const part = await ref.headscaleCheck!({}, ctx);
+						const list = part.state === "ready" ? await ref.headscaleDevices!({}, ctx) : [];
+						return { ...part, list };
+					};
+					if (clear === true) return { ...(await ref.headscaleClear!({}, ctx)), list: [] };
+					if (configure !== undefined) {
+						await ref.headscaleConfigure!(configure, ctx);
+						return await read();
+					}
+					if (joinKey === true) {
+						const named = (forWho ?? "").trim();
+						if (named === "") throw new Error("Say who the join key is for: use `for` (e.g. Guest).");
+						// 1 to 90 days, 7 by default — Headscale's own range.
+						const lived = Math.min(90, Math.max(1, Math.round(days ?? 7)));
+						const minted = await ref.headscaleJoinKey!({ intendedFor: named, days: lived }, ctx);
+						return {
+							...(await read()),
+							key: minted.key,
+							command: minted.command,
+							label: minted.label,
+							link: minted.link,
+							expiresAt: minted.expiresAt,
+						};
+					}
+					if (removeDevice !== undefined) {
+						await ref.headscaleRemoveDevice!({ device: removeDevice }, ctx);
+						return await read();
+					}
+					if (authorize !== undefined) {
+						await ref.headscaleAuthorizeDevice!(authorize, ctx);
 						return await read();
 					}
 					return await read();

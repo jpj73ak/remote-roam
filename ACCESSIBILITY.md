@@ -3,7 +3,8 @@
 Remote Roam adds ways in to a [Pi Roam](https://github.com/earendil-works) server: Serve over the
 tailnet's MagicDNS hostname, a dead-man's-switch Funnel for guests, a tailcat bridge, an OpenTunnel
 door (public HTTPS with per-link addresses), a self-hosted NetBird network (status, peers, its door,
-one-off setup keys), the people here with the owner's names for them, a link ledger, recovery
+one-off setup keys), a Headscale network (devices, approval and join keys, when the control server is
+Headscale), the people here with the owner's names for them, a link ledger, recovery
 sign-in links, peer status, and scannable QR codes. This statement describes the accessibility of
 the parts this plugin itself renders — its Settings page (**Remote Access**, arranged in five tabs:
 **Tailscale**, **OpenTunnel**, **NetBird**, **People** and **Links & QR**) and the pages' PWA additions.
@@ -25,7 +26,12 @@ conventions of the platform's built-in panels.
   their label text alone. Inside the active tab, every control is reachable and activatable by keyboard, in a
   logical order: in the **Tailscale** tab, the address
   with its copy button, **Checked … ago** with **Refresh**, and **Ways in** — Serve, the Funnel's
-  1 h / 8 h buttons and the tailcat bridge's start/stop buttons; in the **OpenTunnel** tab, the
+  1 h / 8 h buttons and the tailcat bridge's start/stop buttons; and, when the control server is Headscale,
+  the **Headscale** section — **Set up** (a password input labelled “Headscale API key”, **Save key** and
+  **Cancel**), **Test** and **Forget…**, the device rows' **Approve** / **Unapprove** (shown when device
+  approval is on) and two-step **Remove…**, and **Join a device** (the name input, the days select and **Make
+  join key**) — with the one-time join key and its command each carrying their **Copy** buttons; in the
+  **OpenTunnel** tab, the
   door's start buttons (30 min / 2 h / 8 h, with the who-for field), **Download opentunnel**, **New
   address**, **Stop OpenTunnel**, the door's **+30m / +2h / +8h** extend buttons, and the door box's
   per-link **Copy** and **Revoke** buttons; in the **NetBird** tab, NetBird's **Set up** (with its
@@ -44,7 +50,8 @@ conventions of the platform's built-in panels.
   first”, and only Setup key stays enabled; with the door open all four are offered) with their
   person, name and role fields, NetBird's **Mint setup key** with its who-for field and the key's
   **Copy** button, the ledger's **Edit who it is for**, **Revoke** (on a NetBird setup-key row it
-  also carries a tooltip saying it kills the key), the **Show history / Hide history** toggle (with
+  also carries a tooltip saying it kills the key; on a Headscale join-key row **Revoke** deletes the key on
+  Headscale), the **Show history / Hide history** toggle (with
   `aria-expanded`), **Remove** on history rows and **Clear history** — every radio group and text
   field has an accessible name.
 - **Screen-reader friendliness.** Controls are real interactive elements with accessible names;
@@ -53,7 +60,10 @@ conventions of the platform's built-in panels.
   token field is a password field: what is pasted there is masked while typing and never shown
   again after saving; a freshly minted NetBird setup key is plain text with a copy button and a bold
   “shown once — copy it now; it is never kept” line, and no QR code accompanies it (nothing scans
-  it). The active tab's panel holds that tab's content (the other tabs' panels are not shown). A
+  it). The Headscale API key field is likewise a password field: what is pasted there is masked while typing
+  and never shown again after saving; a minted join key and its `tailscale up` command are plain text shown
+  once, each with a **Copy** button, and kept nowhere. The active tab's panel holds that tab's content
+  (the other tabs' panels are not shown). A
   made NetBird link's caption reads, for example, “Sign-in link for … · opens on NetBird”; the
   NetBird door address is plain text with a copy button, a door that could not open is a plain text
   “The door could not open: …” line, and a Share invite link rewritten onto the NetBird door carries

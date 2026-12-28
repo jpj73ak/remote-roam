@@ -24,7 +24,8 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 ## The panel today
 
 - **Remote Access** — one Admin-only thing, one page with five tabs: **Tailscale** (address, Serve / Funnel /
-  tailcat bridge, tailnet peers), **OpenTunnel** (door, links, access log), **NetBird** (setup, peers, the
+  tailcat bridge, tailnet peers, and — on Headscale — the Headscale section with its devices and join keys),
+  **OpenTunnel** (door, links, access log), **NetBird** (setup, peers, the
   NetBird door), **People** (who's who — alias, remove; **Add a person** — name + role + door → invite link +
   QR shown right there; and **Invited — not yet joined** — live invite rows of the ledger, **Revoke** on
   OpenTunnel invites, the Share pointer on tailnet/NetBird ones, which only Pi Roam's Share dialog can revoke)
@@ -38,10 +39,15 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 ## The doors
 
 - **Tailscale**: Serve (`tailscale serve`), the dead-man's-switch Funnel (self-closing, marker + timer +
-  shutdown hook), the tailcat bridge (ephemeral child process). **Headscale** (Phase 1): the tab reads the
+  shutdown hook), the tailcat bridge (ephemeral child process). **Headscale** (Phase 1 + 2): the tab reads the
   client's `ControlURL` and shows the control server (Tailscale or Headscale + URL); on Headscale the funnel
   row is replaced by a note and `funnelStart` refuses (Tailscale-hosted only), and the tab notes Serve's HTTPS
-  needs Headscale 0.30+ with `dns.certificates` and a public base domain. Everything else works as on Tailscale.
+  needs Headscale 0.30+ with `dns.certificates` and a public base domain — everything else works as on
+  Tailscale. Phase 2 adds management over Headscale 0.30's `/api/v2`: an admin API key pasted once into the
+  Tailscale tab's Headscale section (held in one 0600 cache file, `headscale.json`, never shown again; the
+  server URL comes from the client), the device list with Approve/Unapprove and two-step Remove, and one-off
+  preapproved join keys (shown once with their `tailscale up` command, 1–90 days, ledger-recorded by key id
+  only, revocable — which deletes the key on Headscale).
 - **OpenTunnel**: the `opentunnel` CLI in its own sandboxed XDG dirs, per-link routes, dead-man's switch.
 - **NetBird** (self-hosted only): the plugin talks to the management server's REST API through a **service
   user** token (Admin role; the service user is an API identity — the Pi itself is a separate peer joined with
@@ -53,9 +59,11 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 
 ## Verified
 
-- **Tests: 59/59** (`test/*.test.ts`, Node 26 via Pi Roam's bundled node). `pi-roam plugin check .`: no
-  findings. Biome: clean apart from the pre-existing findings in `web.tsx` (QR `noDangerouslySetInnerHtml` ×4,
-  `noArrayIndexKey` ×2). TruffleHog hooks: clean.
+- **Tests: 66/66** (`test/*.test.ts`, Node 26 via Pi Roam's bundled node) — including the 7 new Phase 2 tests
+  against a stand-in Headscale `/api/v2` server; Headscale is **not yet tested against a live 0.30 server**
+  (0.30.0-beta.1 as of 2026-12-28). `pi-roam plugin check .`: no findings. Biome: clean apart from the
+  pre-existing findings in `web.tsx` (QR `noDangerouslySetInnerHtml` ×4, `noArrayIndexKey` ×2). TruffleHog
+  hooks: clean.
 - Installed on the owner's Pi: the Remote Access thing seeds; the NetBird config
   was re-entered; the netbird client on that Pi was rejoined with a fresh setup key after the earlier peer was
   gone (`netbird status` had said `NeedsLogin`); the NetBird door came up on the new peer address and a sign-in
@@ -80,8 +88,7 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
     installs the CA once per device; no public DNS, no renewal, keeps `https://<100.x>:<port>` links.
 - **NetBird tab dot** currently means "NetBird ready"; it could instead mean "the door is open" — a one-line
   change if wanted.
-- **Headscale Phase 2** (to discuss): Headscale 0.30 serves a Tailscale-compatible API (`/api/v2`): an API key
-  kept in a 0600 cache file, one-off preauth keys shown once (like NetBird's setup keys) for
-  `tailscale up --login-server … --authkey …`, and a device list / device approval. Phase 1 is built; Phase 1
-  detection is tested with a stand-in `tailscale` CLI, not yet against a live Headscale server.
+- **Headscale live test**: Phase 2 is built against 0.30's `/api/v2` and tested only against a stand-in API
+  server — stand up a live Headscale 0.30 (currently the 0.30.0-beta.1 line) to verify detection, device
+  approval/removal and join keys end to end.
 - Readme screenshots and the Ko-fi handle (see `PUBLISH.md` §4, §6).

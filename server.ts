@@ -35,6 +35,9 @@ import {
 	AccessKind,
 	type BridgeStateData,
 	type ControlServerData,
+	type HeadscaleDeviceData,
+	type HeadscaleKeyAnswerData,
+	type HeadscaleStatusData,
 	type InviteRole,
 	type LedgerEntryData,
 	type LedgerRowData,
@@ -54,6 +57,13 @@ import {
 	type TunnelVisitData,
 	type WhoRowData,
 } from "./contract.ts";
+import {
+	clearHeadscaleConfig,
+	type HeadscaleDevice,
+	headscaleApi,
+	readHeadscaleConfig,
+	writeHeadscaleConfig,
+} from "./headscale.ts";
 import { LedgerStore, type NewLinkData, serveLedger } from "./ledger.ts";
 import {
 	clearNetbirdConfig,
@@ -1264,6 +1274,19 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 		await io.write({ ...state, revoked: list }, ctx);
 		return withState(row, now, now);
 	}
+	if (row.channel === "headscale" && row.headscaleKey !== undefined) {
+		const config = readHeadscaleConfig();
+		if (config === undefined) {
+			throw new Error("Headscale is not set up: its join key cannot be revoked without the API key.");
+		}
+		// Deleting an auth key stops NEW devices joining with it; a device that already joined stays until removed.
+		await headscaleApi(config).deleteKey(row.headscaleKey);
+		const state = await io.read(ctx);
+		const list = [...state.revoked];
+		addRevoked(list, [{ link, route: "" }], now);
+		await io.write({ ...state, revoked: list }, ctx);
+		return withState(row, now, now);
+	}
 	// A NetBird row without a key id is a sign-in link or an invite at the NetBird door: the sign-in rows fall
 	// through to the recovery path below (the person's unused device link is forgotten), the invite to its refusal.
 	if (row.purpose === "bridge") {
@@ -1426,6 +1449,172 @@ self.addEventListener("activate", function (event) {
 	event.waitUntil(self.clients.claim());
 });
 `;
+
+// --- Headscale --------------------------------------------------------------
+
+/** The Headscale part with nothing configured: `unset`, no URL, no counts. */
+const EMPTY_HEADSCALE: HeadscaleStatusData = {
+	state: "unset",
+	url: "",
+	error: "",
+	devices: 0,
+	approvalOn: false,
+	httpsEnabled: false,
+};
+
+/** The Headscale client for the saved configuration; a plain-English refusal when none is set. */
+function headscaleClient(): {
+	readonly config: { readonly url: string; readonly token: string };
+	readonly api: ReturnType<typeof headscaleApi>;
+} {
+	const config = readHeadscaleConfig();
+	if (config === undefined) {
+		throw new Error("Headscale is not set up: add its API key first.");
+	}
+	return { config, api: headscaleApi(config) };
+}
+
+/** A failure's plain sentence, short enough for a stored error. */
+function plainFailure(error: unknown): string {
+	return String((error as Error)?.message ?? error).slice(0, 300);
+}
+
+/**
+ * Calls the Headscale API now and answers the fresh state part — never a thrown fetch error: an unreachable server
+ * or a refused key comes back as `unreachable` with headscale.ts's own plain sentence naming it.
+ */
+async function headscaleCheckNow(): Promise<HeadscaleStatusData> {
+	const config = readHeadscaleConfig();
+	if (config === undefined) return { ...EMPTY_HEADSCALE };
+	const url = originOnly(config.url);
+	try {
+		const api = headscaleApi(config);
+		const [devices, settings] = await Promise.all([api.devices(), api.settings()]);
+		return {
+			state: "ready",
+			url,
+			error: "",
+			devices: devices.length,
+			approvalOn: settings.devicesApprovalOn,
+			httpsEnabled: settings.httpsEnabled,
+		};
+	} catch (error) {
+		return {
+			state: "unreachable",
+			url,
+			error: plainFailure(error),
+			devices: 0,
+			approvalOn: false,
+			httpsEnabled: false,
+		};
+	}
+}
+
+/** The Headscale network's devices (a fresh call; a plain error when not set up or unreachable). */
+async function headscaleDevicesNow(): Promise<HeadscaleDeviceData[]> {
+	const { api } = headscaleClient();
+	return (await api.devices()).map((device) => ({ ...device }));
+}
+
+/**
+ * One Headscale device by its id, or by a name that matches exactly one device: a name matching none or several is
+ * a plain error naming it.
+ */
+async function headscaleDeviceTarget(api: ReturnType<typeof headscaleApi>, asked: string): Promise<HeadscaleDevice> {
+	const devices = await api.devices();
+	const wanted = asked.trim();
+	const byId = devices.find((device) => device.id === wanted);
+	if (byId !== undefined) return byId;
+	const low = wanted.toLowerCase();
+	const matches = devices.filter(
+		(device) => device.name.toLowerCase() === low || device.name.toLowerCase().split(".")[0] === low,
+	);
+	if (matches.length === 0) {
+		throw new Error(`No Headscale device matches "${wanted}": name its id instead (headscaleDevices lists them).`);
+	}
+	if (matches.length > 1) {
+		throw new Error(
+			`"${wanted}" matches ${matches.length} Headscale devices: name one by its id instead (headscaleDevices lists them).`,
+		);
+	}
+	return matches[0];
+}
+
+/** Removes one Headscale device. A device already gone is the answer the caller wanted. */
+async function headscaleRemoveDeviceNow(device: string): Promise<null> {
+	const { api } = headscaleClient();
+	const target = await headscaleDeviceTarget(api, device);
+	await api.removeDevice(target.id);
+	return null;
+}
+
+/** Approves or unapproves one Headscale device. */
+async function headscaleAuthorizeDeviceNow(device: string, authorized: boolean): Promise<null> {
+	const { api } = headscaleClient();
+	const target = await headscaleDeviceTarget(api, device);
+	await api.authorizeDevice(target.id, authorized);
+	return null;
+}
+
+/** Saves the Headscale API key for this Pi's Headscale server (its URL from the tailscale client's own prefs). */
+async function headscaleConfigureNow(input: { readonly token: string }): Promise<HeadscaleStatusData> {
+	const control = await readTailscaleControl();
+	if (control.server !== "headscale") {
+		throw new Error("This Pi's tailscale client is not joined to Headscale: there is nothing to set up.");
+	}
+	writeHeadscaleConfig({ url: control.url, token: input.token.trim() });
+	return await headscaleCheckNow();
+}
+
+/** Forgets the Headscale configuration (the API key with it). */
+function headscaleClearNow(): HeadscaleStatusData {
+	clearHeadscaleConfig();
+	return { ...EMPTY_HEADSCALE };
+}
+
+/**
+ * Mints a one-off Headscale join key (auth key, preapproved) described `Pi — <intendedFor>` (`days` to live, 7 by
+ * default — Headscale's own range is 1 to 90). The ledger keeps the key's id — never its plain text or the API key.
+ */
+async function headscaleJoinKeyNow(
+	input: { readonly intendedFor: string; readonly days?: number },
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<HeadscaleKeyAnswerData> {
+	const { config, api } = headscaleClient();
+	const named = input.intendedFor.trim();
+	if (named === "") throw new Error("Say who the join key is for (e.g. Guest).");
+	// Headscale's key description is at most 50 characters.
+	const label = `Pi — ${named}`.slice(0, 50);
+	const minted = await api.createKey({
+		description: label,
+		expiresInDays: input.days ?? 7,
+		preauthorized: true,
+	});
+	const origin = originOnly(config.url);
+	const ledger = await ctx.get(LedgerStore, {});
+	const link = await ledger.log(
+		{
+			link: {
+				purpose: "headscale-key",
+				person: null,
+				intendedFor: label,
+				channel: "headscale",
+				origin,
+				expiresAt: epochOf(minted.expiresAt),
+				headscaleKey: minted.id,
+			},
+		},
+		ctx,
+	);
+	return {
+		link,
+		label,
+		key: minted.plainKey,
+		command: `tailscale up --login-server ${origin} --authkey ${minted.plainKey}`,
+		url: origin,
+		expiresAt: epochOf(minted.expiresAt),
+	};
+}
 
 // --- The facet -------------------------------------------------------------
 
@@ -1849,6 +2038,15 @@ export default defineFacet((host) => {
 					netbirdClearNow();
 					return await reconcileNetbirdDoor(ctx);
 				},
+				headscaleCheck: async (_input, _ctx) => await headscaleCheckNow(),
+				headscaleDevices: async (_input, _ctx) => await headscaleDevicesNow(),
+				headscaleJoinKey: async ({ intendedFor, days }, ctx) =>
+					await headscaleJoinKeyNow({ intendedFor, ...(days === undefined ? {} : { days }) }, ctx),
+				headscaleRemoveDevice: async ({ device }, _ctx) => await headscaleRemoveDeviceNow(device),
+				headscaleAuthorizeDevice: async ({ device, authorized }, _ctx) =>
+					await headscaleAuthorizeDeviceNow(device, authorized),
+				headscaleConfigure: async ({ token }, _ctx) => await headscaleConfigureNow({ token }),
+				headscaleClear: async (_input, _ctx) => headscaleClearNow(),
 			};
 		},
 		/** The seeded thing is fixed in Pi; its row goes with it all the same. */

@@ -30,7 +30,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   - **Tailscale tab** — your `.ts.net` address (copy button), MagicDNS name, tailnet, control server
     (**Tailscale**, or **Headscale** with its URL — see [Headscale](#headscale)) and public address,
     *Checked … ago* with **Refresh** and the last problem, if any; Serve, the public funnel and the tailcat
-    bridge; and the tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
+    bridge; the tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**; and, when
+    the control server is Headscale, the **Headscale** section (its devices, device approval and join keys).
   - **OpenTunnel tab** — the door line (open **30 min · 2 h · 8 h**, **+30m · +2h · +8h**, **New address**, **Stop**,
     **Download**) and the **OpenTunnel door** box (its address and QR, links on their own addresses, access log).
   - **NetBird tab** — the NetBird line (**Set up**, **Test**, **Forget**), this Pi's own place on your network, the
@@ -193,7 +194,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person),
   `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
   sign-in link, `via` tailnet, opentunnel or netbird), `invite-new` (the builder's invite, `via` chosen —
-  tailnet, OpenTunnel or NetBird), `revoke-link`
+  tailnet, OpenTunnel or NetBird), `headscale` (check with its device list / `configure` / `clear` / `join-key`
+  with `for` and `days` / `remove-device` / `authorize`), `revoke-link`
   (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the panel's
   buttons from a session's agents, each resolving the one access thing itself.
 
@@ -212,7 +214,35 @@ which control server the Pi's client is joined to (`tailscale debug prefs`'s `Co
   configured (cloudflare, hetzner, ovh and others are built in). The tab notes this when on Headscale; on older
   Headscale `tailscale serve` has no certificate to serve.
 
-Nothing Headscale-specific is installed or managed by the plugin: it only reads the client's own prefs.
+Nothing Headscale-specific is installed by the plugin, and it never installs, starts or manages your Headscale
+server — the stack is yours to run. What it does, beyond reading the client's own prefs, is talk to Headscale's
+API when you ask it to (next subsection).
+
+### Managing a Headscale network from the panel (Phase 2)
+
+**Headscale 0.30 or newer** serves a Tailscale-compatible API at `/api/v2`, and when this Pi's control server is
+Headscale the **Tailscale** tab gains a **Headscale** section for managing that network through the API:
+
+- **Set up** — paste an admin API key (`hskey-api-…`) once. The server URL is never typed: it comes from the Pi's
+  `tailscale` client (`ControlURL`). The key is kept in one local 0600 cache file (`headscale.json`), never shown
+  again, and never in the ledger, the panel or the logs. Make the key on the server with
+  `headscale api keys create --user <you>` — a **user-owned** key is needed to mint untagged auth keys (the join
+  keys below).
+- **The section** — a state chip (ready, with the device count / can't reach / not set up), **Test** and
+  **Forget…**, the server URL, whether device approval is on, and whether HTTPS for Serve is enabled; then the
+  device list (name, address, user, online, last seen) with **Approve** / **Unapprove** (when approval is on) and
+  a two-step **Remove…** per device.
+- **Join a device** — mints a one-off, preapproved auth key described "Pi — \<who\>" (capped at 50 chars), lasting
+  **1–90 days** (7 by default). The plain key (`hskey-auth-…`) and the command
+  `tailscale up --login-server <url> --authkey <key>` are shown exactly once and kept nowhere. The joining device
+  needs a Tailscale client **1.86+**.
+- **The ledger** — a join key is recorded like any other link: purpose **headscale-key**, channel **Headscale**,
+  origin the Headscale URL's origin, and the key's id (`headscaleKey`) — never the plain key. **Revoke** on its
+  ledger row deletes the key on Headscale; a device that already joined stays until it is removed in the device
+  list.
+
+Agent tool: `headscale` (check with its device list / `configure` / `clear` / `join-key` with `for` and `days` /
+`remove-device` / `authorize`).
 
 ## Secret scanning before GitHub
 
@@ -324,11 +354,12 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 ## Status
 
 0.1.0 (the first release as Remote Roam), experimental: tested on one Linux machine against Tailscale 1.106,
-tailcat 0.8.0 and opentunnel 0.7.0,
-with one tailnet. Headscale detection and the Funnel refusal are covered by tests with a stand-in `tailscale`
-CLI; they have not yet been run against a live Headscale server (0.30+ needed for Serve's HTTPS). The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the
-bridge's and the OpenTunnel door's) are the parts a second machine would test best. Issues and PRs welcome — see
-[CHANGELOG.md](CHANGELOG.md) for what changed.
+tailcat 0.8.0 and opentunnel 0.7.0, with one tailnet — 66 tests in all. Headscale detection and the Funnel
+refusal are covered by tests with a stand-in `tailscale` CLI, and Headscale Phase 2 by tests against a stand-in
+Headscale `/api/v2` server; neither has yet been run against a live Headscale server (0.30+ needed for Serve's
+HTTPS; 0.30.0-beta.1 is the current 0.30 line as of 2026-12-28). The dead-man's switch's paths (timer, marker
+file, document, shutdown hooks — the funnel's, the bridge's and the OpenTunnel door's) are the parts a second
+machine would test best. Issues and PRs welcome — see [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Developing
 

@@ -123,6 +123,44 @@ export const ControlServer = obj({
 });
 export type ControlServerData = Static<typeof ControlServer>;
 
+/** One device (node) of a Headscale network, as the panel reads it. */
+export const HeadscaleDevice = obj({
+	id: str({ max: 100 }),
+	/** Its MagicDNS name (the FQDN, no trailing dot). */
+	name: str({ max: 300 }),
+	/** Its tailnet IP. */
+	address: str({ max: 100 }),
+	user: str({ max: 200 }),
+	online: bool(),
+	/** When the device was last seen (ISO); `""` when Headscale has nothing to say. */
+	lastSeen: str({ max: 80 }),
+	/** Whether the device is approved (always true unless Headscale's device approval is on). */
+	authorized: bool(),
+	os: str({ max: 100 }),
+});
+export type HeadscaleDeviceData = Static<typeof HeadscaleDevice>;
+
+/**
+ * The Headscale part of the state (0.30 or newer; self-hosted control server): what the last check of its API
+ * said — never a call of its own; `headscaleCheck` refreshes it. The API key is never in any answer.
+ */
+export const HeadscaleStatusFields = {
+	/** `unset` (no API key saved), `unreachable`, or `ready`. */
+	state: oneOf("unset", "unreachable", "ready"),
+	/** The Headscale server's URL — its origin only, never the API key; `""` while unset. */
+	url: str(),
+	/** A plain sentence about the last check's failure; `""` when all is well. */
+	error: str(),
+	/** How many devices the network has; `0` unless ready. */
+	devices: int({ min: 0 }),
+	/** Whether device approval is on (`devicesApprovalOn`): new devices wait until approved. */
+	approvalOn: bool(),
+	/** Whether Headscale has certificates for nodes configured (`httpsEnabled`): Serve's HTTPS. */
+	httpsEnabled: bool(),
+};
+export const HeadscaleStatus = obj(HeadscaleStatusFields);
+export type HeadscaleStatusData = Static<typeof HeadscaleStatus>;
+
 /** The whole state: what the panel and the tools read. The NetBird part is the last known check, never a fresh call. */
 export const Status = obj({ ...StatusFields, peers: Peers, netbird: opt(NetbirdStatus), control: opt(ControlServer) });
 export type StatusData = Static<typeof Status>;
@@ -158,18 +196,34 @@ export const NetbirdKeyAnswer = obj({
 });
 export type NetbirdKeyAnswerData = Static<typeof NetbirdKeyAnswer>;
 
+/** A freshly minted Headscale join key (an auth key): the ledger row it made, the key's plain text and command
+ *  (answered here this once, kept nowhere), and when it dies. */
+export const HeadscaleKeyAnswer = obj({
+	link: LinkId,
+	/** The key's description, as Headscale's key list keeps it (`Pi — <who>`, at most 50 characters). */
+	label: str({ max: 100 }),
+	/** The plain key (`hskey-auth-…`) — this answer alone; never in the ledger, a log or any later answer. */
+	key: str(),
+	/** The command to run on the joining device (`tailscale up --login-server <url> --authkey <key>`). */
+	command: str({ max: 800 }),
+	/** The Headscale server's URL (its origin only, never the API key). */
+	url: str({ max: 400 }),
+	expiresAt: EpochMs,
+});
+export type HeadscaleKeyAnswerData = Static<typeof HeadscaleKeyAnswer>;
+
 /**
  * What a link was minted for: an owner's own login, an invite, a recovery sign-in, a tailcat bridge, the OpenTunnel
  * door's own address, or a NetBird setup key.
  */
-export const LinkPurpose = oneOf("owner-login", "invite", "recovery", "bridge", "door", "netbird-key");
+export const LinkPurpose = oneOf("owner-login", "invite", "recovery", "bridge", "door", "netbird-key", "headscale-key");
 export type LinkPurpose = Static<typeof LinkPurpose>;
 
 /**
  * The door a link was minted to travel: the tailnet (Serve), the public funnel, the tailcat bridge, OpenTunnel, or
  * NetBird (a setup key row: NetBird's own network is the door).
  */
-export const LinkChannel = oneOf("tailnet", "funnel", "bridge", "opentunnel", "netbird");
+export const LinkChannel = oneOf("tailnet", "funnel", "bridge", "opentunnel", "netbird", "headscale");
 export type LinkChannel = Static<typeof LinkChannel>;
 
 /**
@@ -201,6 +255,11 @@ const LedgerFields = {
 	 * on every other row (and on this kind's older rows, written before the field existed).
 	 */
 	netbirdKey: opt(str({ max: 200 })),
+	/**
+	 * A Headscale join key row's key id (a plain id, never the key's plain text). Absent on every other row (and on
+	 * this kind's older rows, written before the field existed).
+	 */
+	headscaleKey: opt(str({ max: 200 })),
 };
 
 /** One ledger row as the store keeps it. */
@@ -513,6 +572,36 @@ export const AccessKind = roamPlugin.thing("access", {
 		),
 		/** Forgets the NetBird configuration (the token with it); answers the fresh NetBird part (`unset`). */
 		netbirdClear: method(obj({}), NetbirdStatus),
+		/**
+		 * Calls the Headscale API now (0.30 or newer) and answers the fresh Headscale part: `ready` (device count;
+		 * whether device approval and HTTPS for Serve are on) or `unreachable` with a plain sentence naming the server —
+		 * never a thrown fetch error; `unset` without a saved API key. The API key is never answered.
+		 */
+		headscaleCheck: method(obj({}), HeadscaleStatus),
+		/** The Headscale network's devices (address, user, online, last seen, approved), when configured. */
+		headscaleDevices: method(obj({}), arr(HeadscaleDevice, { max: 1000 })),
+		/**
+		 * Mints a one-off Headscale join key (auth key, preapproved) described `Pi — <intendedFor>`, lasting `days`
+		 * (1 to 90, 7 by default) for a device to join the Headscale network with. Recorded in the ledger: purpose
+		 * `headscale-key`, channel `headscale`, origin the server URL's origin, `headscaleKey` the key's id — the PLAIN
+		 * key and its command are answered here this once and kept nowhere.
+		 */
+		headscaleJoinKey: method(
+			obj({ intendedFor: str({ min: 1, max: 300 }), days: opt(int({ min: 1, max: 90 })) }),
+			HeadscaleKeyAnswer,
+		),
+		/** Removes one Headscale device: its id, or a name that matches exactly one device. */
+		headscaleRemoveDevice: method(obj({ device: str({ min: 1, max: 300 }) }), nul()),
+		/** Approves (`authorized: true`) or unapproves one Headscale device (by id, or a name matching exactly one). */
+		headscaleAuthorizeDevice: method(obj({ device: str({ min: 1, max: 300 }), authorized: bool() }), nul()),
+		/**
+		 * Saves the Headscale admin API key for this Pi's Headscale server (the URL comes from the `tailscale` client's
+		 * own prefs, which must say Headscale). The key lives only in its own private file — never answered, logged or
+		 * kept in a ledger row — and is checked at once: answers the fresh Headscale part.
+		 */
+		headscaleConfigure: method(obj({ token: str({ min: 10, max: 500 }) }), HeadscaleStatus),
+		/** Forgets the Headscale API key; answers the fresh Headscale part (`unset`). */
+		headscaleClear: method(obj({}), HeadscaleStatus),
 	},
 	ticks: {
 		// No rung: Admin's alone (people and agents alike). A Viewer or guest is given no tick of this kind, so the
@@ -533,6 +622,8 @@ export const AccessKind = roamPlugin.thing("access", {
 				"controlServer",
 				"netbirdCheck",
 				"netbirdPeers",
+				"headscaleCheck",
+				"headscaleDevices",
 			],
 		},
 		// No rung: Admin's (the machine's owner and their agents).
@@ -570,6 +661,11 @@ export const AccessKind = roamPlugin.thing("access", {
 				"netbirdRemovePeer",
 				"netbirdConfigure",
 				"netbirdClear",
+				"headscaleJoinKey",
+				"headscaleRemoveDevice",
+				"headscaleAuthorizeDevice",
+				"headscaleConfigure",
+				"headscaleClear",
 			],
 		},
 	},
