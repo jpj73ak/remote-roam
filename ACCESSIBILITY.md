@@ -5,9 +5,8 @@ tailnet's MagicDNS hostname, a dead-man's-switch Funnel for guests, a tailcat br
 door (public HTTPS with per-link addresses), a self-hosted NetBird network (status, peers, its door,
 one-off setup keys), the people here with the owner's names for them, a link ledger, recovery
 sign-in links, peer status, and scannable QR codes. This statement describes the accessibility of
-the parts this plugin itself renders — its Settings pages (**Remote Access**, arranged in three tabs:
-**Tailscale**, **OpenTunnel** and **NetBird**; **People**, its own page; and **Links & QR**, its own page — the
-last two separate pages, each reachable on its own, not tabs of Remote Access) and the pages' PWA additions.
+the parts this plugin itself renders — its Settings page (**Remote Access**, arranged in five tabs:
+**Tailscale**, **OpenTunnel**, **NetBird**, **People** and **Links & QR**) and the pages' PWA additions.
 
 ## Our commitment
 
@@ -17,15 +16,14 @@ conventions of the platform's built-in panels.
 
 ## What we aim for
 
-- **Keyboard operability.** The **Remote Access** page's three tabs — **Tailscale**, **OpenTunnel** and
-  **NetBird** — form a tablist (a tab list): the arrow keys move between the tabs, and **Tab** moves from the
-  tab list into the active tab's panel (only the active tab is in the tab order; a tab's accessible name is
-  its label text, plus its state when one is shown — "up" or "problem"; the state is a small coloured dot
+- **Keyboard operability.** The **Remote Access** page's five tabs — **Tailscale**, **OpenTunnel**, **NetBird**,
+  **People** and **Links & QR** — form a tablist (a tab list): the arrow keys move between the tabs, and **Tab**
+  moves from the tab list into the active tab's panel (only the active tab is in the tab order). A way-in tab's
+  accessible name is its label text plus its state — "up" or "problem"; the state is a small coloured dot
   beside the label, green when the way in is up, amber for a problem, and it is not the only signal: the tab's
-  name says it in words too). **People** and **Links & QR** are separate pages, each reachable on its own (they are not
-  tabs of Remote Access), and each reached and operated by keyboard the same way. Inside the active tab, and
-  on those pages, every control is reachable and activatable by keyboard, in a logical order: in the
-  **Tailscale** tab, the address
+  name says it in words too. The **People** and **Links & QR** tabs have no dot, so their accessible name is
+  their label text alone. Inside the active tab, every control is reachable and activatable by keyboard, in a
+  logical order: in the **Tailscale** tab, the address
   with its copy button, **Checked … ago** with **Refresh**, and **Ways in** — Serve, the Funnel's
   1 h / 8 h buttons and the tailcat bridge's start/stop buttons; in the **OpenTunnel** tab, the
   door's start buttons (30 min / 2 h / 8 h, with the who-for field), **Download opentunnel**, **New
@@ -34,10 +32,10 @@ conventions of the platform's built-in panels.
   management URL field and service-user token field, **Save** and **Cancel**), **Test** and
   **Forget…** (which asks once more — **Really forget?** — before the plugin forgets the URL and
   token), the NetBird door address with its **Copy** button, and the NetBird section's per-peer
-  **Remove…** with its **Really remove {name}?** confirm; on the **People** page, the who's who fields and
+  **Remove…** with its **Really remove {name}?** confirm; in the **People** tab, the who's who fields and
   buttons, **Add a person** (its name, role and door-choice fields, and the invite link and QR it shows) and
   the **Invited — not yet joined** list (its **Revoke** button on OpenTunnel invites, the Share note on the
-  others); on the **Links & QR** page, the link
+  others); in the **Links & QR** tab, the link
   maker's radio groups for **Where it opens** (Tailnet /
   OpenTunnel / NetBird, each labelled with its address or, when its door is off — for NetBird, when
   the NetBird door is not open — the plain reason) and **What it is** (Sign-in link / Invite someone
@@ -55,8 +53,7 @@ conventions of the platform's built-in panels.
   token field is a password field: what is pasted there is masked while typing and never shown
   again after saving; a freshly minted NetBird setup key is plain text with a copy button and a bold
   “shown once — copy it now; it is never kept” line, and no QR code accompanies it (nothing scans
-  it). The active tab's panel holds that tab's content (the other tabs' panels are not shown); the **People**
-  and **Links & QR** pages each hold their own content when opened. A
+  it). The active tab's panel holds that tab's content (the other tabs' panels are not shown). A
   made NetBird link's caption reads, for example, “Sign-in link for … · opens on NetBird”; the
   NetBird door address is plain text with a copy button, a door that could not open is a plain text
   “The door could not open: …” line, and a Share invite link rewritten onto the NetBird door carries
@@ -80,7 +77,7 @@ conventions of the platform's built-in panels.
 - **Platform inheritance.** The plugin renders inside Pi Roam's app shell; the surrounding shell's
   accessibility (focus management between pages, dialog semantics, zoom behaviour of the app as a
   whole) is Pi Roam's, not this plugin's.
-- **Manual review only.** There is no automated accessibility test suite for the pages yet; the
+- **Manual review only.** There is no automated accessibility test suite for the panel yet; the
   checks above are done by hand per change. (The plugin's own tests cover behavior, not
   presentation.)
 
@@ -94,7 +91,7 @@ conventions of the platform's built-in panels.
 
 ## Reporting barriers
 
-If something in this plugin's pages or PWA additions is hard or impossible to use with your
+If something in this plugin's panel or PWA additions is hard or impossible to use with your
 assistive technology, please open a bug report
 (<https://github.com/jpj73ak/remote-roam/issues/new?template=bug_report.md>) and say what you
 were trying to do, the assistive technology and browser you use, and what happened instead.

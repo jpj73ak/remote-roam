@@ -24,26 +24,24 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 
 ## What it adds
 
-- **The Remote Access page** (Settings → Remote Access): the ways in, Admin-only, with three tabs —
-  **Tailscale** · **OpenTunnel** · **NetBird**. Two further pages sit beside it, each its own page and thing:
-  **People** and **Links & QR**.
-  - **Tailscale tab** (on the Remote Access page) — your `.ts.net` address (copy button), MagicDNS name, tailnet
-    and public address, *Checked … ago* with **Refresh** and the last problem, if any; Serve, the public funnel
-    and the tailcat bridge; and the tailnet's **peers** with their path kind — **direct WireGuard** or a
-    **DERP relay**.
-  - **OpenTunnel tab** (on the Remote Access page) — the door line (open **30 min · 2 h · 8 h**, **+30m · +2h ·
-    +8h**, **New address**, **Stop**, **Download**) and the **OpenTunnel door** box (its address and QR, links on
-    their own addresses, access log).
-  - **NetBird tab** (on the Remote Access page) — the NetBird line (**Set up**, **Test**, **Forget**), this Pi's
-    own place on your network, the NetBird door's address, and the network's peers with per-peer **Remove**.
-  - **People page** (its own page) — who's who and **Remove person…**; **Add a person** (a name, a role and which
-    door the invite link opens on → an invite link for a new person, with the link and QR shown right there;
-    once they open it and sign in they appear in the people list); and an **Invited — not yet joined** list from
-    the live invite rows of the ledger (an OpenTunnel invite carries **Revoke**; a tailnet or NetBird invite,
-    Pi Roam's own, is revoked in Share).
-  - **Links & QR page** (its own page) — the link maker (sign-in link, invite a new person, invite an existing
-    URL from Share, and a NetBird setup key — each with its door choice, its link and QR) and the **Link
-    Ledger** (relabel, revoke, history and remove).
+- **The Remote Access page** (Settings → Remote Access): one Admin-only page with five tabs — **Tailscale** ·
+  **OpenTunnel** · **NetBird** · **People** · **Links & QR**. The first three tabs are the ways in, and carry a
+  state dot; the People and Links & QR tabs have no dot.
+  - **Tailscale tab** — your `.ts.net` address (copy button), MagicDNS name, tailnet and public address,
+    *Checked … ago* with **Refresh** and the last problem, if any; Serve, the public funnel and the tailcat
+    bridge; and the tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
+  - **OpenTunnel tab** — the door line (open **30 min · 2 h · 8 h**, **+30m · +2h · +8h**, **New address**, **Stop**,
+    **Download**) and the **OpenTunnel door** box (its address and QR, links on their own addresses, access log).
+  - **NetBird tab** — the NetBird line (**Set up**, **Test**, **Forget**), this Pi's own place on your network, the
+    NetBird door's address, and the network's peers with per-peer **Remove**.
+  - **People tab** — who's who and **Remove person…**; **Add a person** (a name, a role and which door the invite
+    link opens on → an invite link for a new person, with the link and QR shown right there; once they open it
+    and sign in they appear in the people list); and an **Invited — not yet joined** list from the live invite
+    rows of the ledger (an OpenTunnel invite carries **Revoke**; a tailnet or NetBird invite, Pi Roam's own, is
+    revoked in Share).
+  - **Links & QR tab** — the link maker (sign-in link, invite a new person, invite an existing URL from Share,
+    and a NetBird setup key — each with its door choice, its link and QR) and the **Link Ledger** (relabel,
+    revoke, history and remove).
 - **The doors — five ways in.**
   - **Tailnet** — `tailscale serve` (Serve on/off): your own devices only, at `https://<your-host>.ts.net`.
   - **Public funnel** — the whole internet, for a while: **1 h** · **8 h** and the closing time shown. The funnel
@@ -104,12 +102,12 @@ the browser goes. Nothing here installs, configures or replaces a model provider
       the key (a joined device stays until its peer is removed). Either hosting works the same: the Pi can host
       the NetBird stack itself, on this machine, or be just a client of someone else's NetBird network — the
       plugin doesn't care which.
-    - **Setup keys.** The **Links & QR** page can mint a one-off **Setup key** for a device to join the mesh with:
+    - **Setup keys.** The **Links & QR** tab can mint a one-off **Setup key** for a device to join the mesh with:
       its plain text is shown exactly once, copy-only, never stored; its ledger row is revocable like any link
       (revoking stops new joins — a device that already joined stays until its peer is removed). Agent tool:
       `netbird` (read / `configure` / `setup-key` / `remove-peer` / `clear`).
   - **Signing in through the door.** The door shows Pi Roam's signed-out page until a browser is signed in at its
-    address. Sign-in links and invites are made on the **Links & QR** page (below), where **Where it opens** is
+    address. Sign-in links and invites are made in the **Links & QR** tab (below), where **Where it opens** is
     chosen first:
     pick **OpenTunnel** to get a one-time, 10-minute **Sign-in link** (or **Invite someone new**) at the door's
     **own address** — open it on the device and that browser is signed in there (ledger: `owner-login` or
@@ -118,7 +116,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
   reach the Pi" are one screen apart.
-- **People page — one row per person (owner only; its own page and thing).** **Who's who** — your own words for
+- **People tab — one row per person (owner only).** **Who's who** — your own words for
   who the people here really are (**Member is Real Name**): one alias per person, listed by their own name with a field
   to say who they are, and Save.
   The alias is your claim alone: the person's own name stays theirs (Pi Roam lets only the person rename
@@ -128,12 +126,12 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   are never removable, the button hides for them, and rows they set for others keep. The irreversible kind of
   goodbye — the softer one (end just their sign-ins, keep the account) stays in Pi Roam's own hands. **Add a
   person** — a name, a role and which door the invite link opens on — makes an invite link for a new person,
-  with the link and QR shown right there on the People page; once they open it and sign in they appear in the
+  with the link and QR shown right there in the People tab; once they open it and sign in they appear in the
   people list. Until then they are listed under **Invited — not yet joined** (from the live invite rows of the
   ledger) — an OpenTunnel invite with **Revoke**, a tailnet or NetBird invite (Pi Roam's own) with a pointer to
-  revoke it in Share. Sign-in links for a person are made on the **Links & QR** page (below), with
-  their door chosen there.
-- **Links & QR page — one builder: where it opens, then what it is (its own page and thing).**
+  revoke it in Share. Sign-in links for a person are made in the **Links & QR** tab (below), with their door
+  chosen there.
+- **Links & QR tab — one builder: where it opens, then what it is.**
   - **Where it opens** — pick the door as a radio choice that spells its address out: **Tailnet**
     (`https://<hostname>`, Serve), **OpenTunnel** (`https://<route>.<id>…`, the open door) or **NetBird**
     (`https://<100.x address>:<port>`, the open NetBird door). A door that is off is disabled with its reason
@@ -152,7 +150,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     fresh random route of its own, on the tailnet it is rewritten to the tailnet address).
   - The result is captioned with both choices — e.g. *Sign-in link for Member (Real Name) · opens on OpenTunnel* — and
     shown as a URL with a copy button and a **QR code** (terminal block characters for the transcript, SVG for the
-    page).
+    panel).
   - The old `invite-link` tool rewrites a localhost link as before; `login-link` makes the same owner sign-in link
     at the tailnet address.
 - **Per-link OpenTunnel addresses — one address per link.** An OpenTunnel link or invite gets a **fresh random
@@ -162,7 +160,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   later, for the ledger never keeps it) and **Revoke**, which kills that one address at once without touching the
   door or the other links. Sign-in links at the door's own address, and tailnet links, have no route of their own:
   they are in the ledger only.
-- **The link ledger** (on the Links & QR page). Every link and QR made through the pages or the tools is
+- **The link ledger** (in the Links & QR tab). Every link and QR made through the panel or the tools is
   recorded: what it was for (owner
   login, invite, recovery, bridge, the OpenTunnel door, a NetBird setup key), **who you made it for** — a name
   you type (`Real Name (Member)`) or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**,
@@ -195,8 +193,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
   sign-in link, `via` tailnet, opentunnel or netbird), `invite-new` (the builder's invite, `via` chosen —
   tailnet, OpenTunnel or NetBird), `revoke-link`
-  (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the pages'
-  buttons from a session's agents, each resolving the relevant thing itself.
+  (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the panel's
+  buttons from a session's agents, each resolving the one access thing itself.
 
 ## Secret scanning before GitHub
 
@@ -225,11 +223,10 @@ finding and rewrite before pushing.
 - The **link ledger** keeps a link's origin only — never its token, path or hash — and is readable by Admin alone
   (its own tick): the owner sees who a link was made for and which door it was made to travel, nobody below.
   **Who's who** (the owner's alias per person) is the same tick's, and never changes a person's own name.
-- **The Remote Access, People and Links & QR things are Admin's alone — both ticks each.** Their state names
-  this Pi's addresses and every device on the tailnet, so a Viewer, Participant or Editor gets no tick of the
-  kind and does not see **Remote Access**, **People** or **Links & QR** listed at all (a guest who joined through
-  the door as Viewer at the Pi, say). Only Admin reads and controls them; an invite made with the Admin role is
-  Admin, of course.
+- **The Remote Access thing is Admin's alone — both ticks.** Its state names this Pi's addresses and every device
+  on the tailnet, so a Viewer, Participant or Editor gets no tick of the kind and does not see **Remote Access**
+  listed at all (a guest who joined through the door as Viewer at the Pi, say). Only Admin reads and controls it;
+  an invite made with the Admin role is Admin, of course.
 - The **tailcat bridge** exposes nothing publicly: like the rest of Tailscale's data plane it dials out to a DERP
   relay to meet its one guest, then hole-punches a direct path — there is no listening port to scan. Each run
   uses a fresh **ephemeral** key (`--key=new`, never a saved one), so the address is single-use and dies with the

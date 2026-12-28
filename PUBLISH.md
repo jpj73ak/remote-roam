@@ -5,8 +5,8 @@ The repository is push-ready; these are the steps only you can do (they need you
 ## Where things stand (2026-12-28)
 
 - **Local `main`** holds the 0.1.0 code — the rename to **Remote Roam** (npm `remote-roam`, Pi Roam plugin
-  `remote.roam`, repo `jpj73ak/remote-roam`), the three-page panel (Remote Access · People · Links & QR) and the
-  tab state dots. All committed locally; **not pushed, not published**.
+  `remote.roam`, repo `jpj73ak/remote-roam`), the five-tab Remote Access page (Tailscale · OpenTunnel · NetBird ·
+  People · Links & QR) and the tab state dots. All committed locally; **not pushed, not published**.
 - **GitHub**: the repository is still `jpj73ak/tailscale-roam` (public). Rename it to `remote-roam` (Settings →
   Repository name); GitHub redirects the old URL. Then point this clone at the new URL:
 
@@ -93,15 +93,15 @@ On any machine with npm and a spare Pi (or a second Pi of your own):
 pi-roam plugin install npm:remote-roam   # or Add plugin on the Plugins page
 ```
 
-Check: the plugin builds with npm-installed `node_modules` (no vendored tree), the three pages seed on the
-Settings face (**Remote Access**, **People**, **Links & QR**), Serve comes up, the funnel opens and closes itself
-after a short duration, and `pi-roam plugin check` stays clean.
+Check: the plugin builds with npm-installed `node_modules` (no vendored tree), the Remote Access page seeds on
+the Settings face, with its five tabs (Tailscale, OpenTunnel, NetBird, People, Links & QR), Serve comes up, the
+funnel opens and closes itself after a short duration, and `pi-roam plugin check` stays clean.
 
 ## 6. Screenshots for the README — still pending
 
-Two images sell it: the Settings panel — the **Remote Access** tabs with their state dots, the **People** page
-and the **Links & QR** page — and the Share dialog's "Tailscale guests" block. Drop them into `docs/` and
-reference them in README.md.
+Two images sell it: the Settings panel — the **Remote Access** page's five tabs (Tailscale, OpenTunnel, NetBird,
+People, Links & QR), the first three with their state dots — and the Share dialog's "Tailscale guests" block.
+Drop them into `docs/` and reference them in README.md.
 
 ## Done earlier (as tailscale-roam)
 

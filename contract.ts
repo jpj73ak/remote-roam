@@ -5,7 +5,6 @@
 // Data only: every facet imports it.
 
 import {
-	admin,
 	arr,
 	type Brand,
 	bool,
@@ -557,32 +556,6 @@ export const AccessKind = roamPlugin.thing("access", {
 		},
 	},
 });
-
-/**
- * The Links & QR page (the link maker + link ledger) and the People page (who's who + adding a person): pure
- * pages of their own, each a seeded thing of its own kind in Pi — so each is its own place in Settings — while
- * their data and methods stay on the access thing (these kinds carry no state and no methods of their own, and
- * no rung: Admin's alone, like the access thing's ticks).
- */
-export const LinksKind = roamPlugin.thing("links", {
-	version: 1,
-	seed: { name: "Links & QR", input: {} },
-	input: obj({}),
-	ticks: { view: { label: messages.message("tickRead"), atLeast: admin, for: "people", gives: [] } },
-});
-
-/** The kind's one view (`remote.roam.links`). */
-export const LinksView = roamPlugin.view("links");
-
-export const PeopleKind = roamPlugin.thing("people", {
-	version: 1,
-	seed: { name: "People", input: {} },
-	input: obj({}),
-	ticks: { view: { label: messages.message("tickRead"), atLeast: admin, for: "people", gives: [] } },
-});
-
-/** The kind's one view (`remote.roam.people`). */
-export const PeopleView = roamPlugin.view("people");
 
 /** The one access thing's id, as `OneThing { kind }` takes it. */
 export const ACCESS_KIND = AccessKind.name;

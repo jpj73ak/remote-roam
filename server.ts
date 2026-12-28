@@ -41,12 +41,10 @@ import {
 	type LinkData,
 	type LinkId,
 	type LinkState,
-	LinksKind,
 	type LinkVia,
 	type NetbirdKeyAnswerData,
 	type NetbirdPeerData,
 	type NetbirdStatusData,
-	PeopleKind,
 	type RecoveryData,
 	SignInRecovery,
 	type StatusData,
@@ -1841,9 +1839,6 @@ export default defineFacet((host) => {
 			await (await ctx.get(AccessStore, {})).clear({ access: thing }, ctx);
 		},
 	});
-	// The Links & QR and People pages: things of their own (each its own place in Settings); their data lives on the access thing.
-	thingServer(host, LinksKind, { implement: () => ({}) });
-	thingServer(host, PeopleKind, { implement: () => ({}) });
 	// The PWA: the manifest, the icons, the worker, and the head script that links them into every page.
 	host.serve(roamPlugin.local("pwa", { version: 1, params: {}, members: {} }), (_params, self) => {
 		self.contribute(Http, {

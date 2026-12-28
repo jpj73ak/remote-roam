@@ -6,14 +6,12 @@ export const messages = roamPlugin.messages({
 	en: {
 		kindTitle: "Remote Access",
 		view: "Overview",
-		linksKindTitle: "Links & QR",
-		viewLinks: "Links & QR",
-		peopleKindTitle: "People",
-		viewPeople: "People",
 		tabsLabel: "Remote Access sections",
 		tabTailscale: "Tailscale",
 		tabOpenTunnel: "OpenTunnel",
 		tabNetBird: "NetBird",
+		tabPeople: "People",
+		tabLinks: "Links & QR",
 		tabUp: "up",
 		tabProblem: "problem",
 		tickRead: "Read",
@@ -72,7 +70,7 @@ export const messages = roamPlugin.messages({
 		ledgerDoorNote: "stop or rotate it on the Remote Access page, in its OpenTunnel tab",
 		ledgerInviteNote: "revoke it in Share",
 		tunnelMakeInLinks:
-			"Sign someone in or invite a newcomer: open the Links & QR page and choose OpenTunnel there as where it opens.",
+			"Sign someone in or invite a newcomer: open the Links & QR tab and choose OpenTunnel there as where it opens.",
 		// The link ledger: who each link or QR is for, the door it travels, and where it stands.
 		inviteFor: "Who is this for?",
 		inviteForPlaceholder: "e.g. Real Name (Member)",
@@ -223,7 +221,7 @@ export const messages = roamPlugin.messages({
 		netbirdForgetLine: "The plugin forgets the URL and token. The NetBird stack itself keeps running.",
 		netbirdTitle: "NetBird",
 		netbirdLine:
-			"Your self-hosted NetBird network: this Pi's place on it, the door it opens here, its peers, and a Remove beside each. Setup keys to join a device are made on the Links & QR page.",
+			"Your self-hosted NetBird network: this Pi's place on it, the door it opens here, its peers, and a Remove beside each. Setup keys to join a device are made in the Links & QR tab.",
 		netbirdSelfOn: "This Pi is on the network as {name} at {address}",
 		netbirdSelfOff: "This Pi is not on the NetBird network",
 		netbirdSelfOffHint:
@@ -231,7 +229,7 @@ export const messages = roamPlugin.messages({
 		netbirdPeersTitle: "Peers",
 		netbirdPeersPending: "Reading the peers…",
 		netbirdPeersNotReady: "the peers show once a check reaches the server — press Test",
-		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (see Links & QR).",
+		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (Links & QR tab).",
 		netbirdDoorAddress: "NetBird door address",
 		netbirdDoorLine:
 			"Pi Roam is reachable over your NetBird network at this address. Your browser shows a certificate warning once — it is this plugin's own certificate.",

@@ -1,7 +1,7 @@
-// The access thing on the page: the Remote Access panel (this Pi's tailnet address and its ways in — Serve, the public
-// funnel, the bridge, OpenTunnel, NetBird — and the tailnet's peers), and beside it two pages of its own: Links & QR
-// (the link builder and the link ledger) and People (who's who, adding a person, invites not yet joined). Each is its
-// own seeded thing on Settings, while their data and actions stay on the access thing. Configuration: one in Pi each.
+// The access thing on the page: one panel for everything — this Pi's tailnet address and its ways in (Serve, the public
+// funnel, the bridge, OpenTunnel, NetBird — and the tailnet's peers), the people here (who's who, adding a person), links
+// and their QR codes, and the link ledger. Five tabs: Tailscale, OpenTunnel, NetBird, People, Links & QR (the last two
+// kept mounted, so a made link or a half-filled form survives switching tabs). Configuration: one in Pi, on Settings.
 
 import {
 	Button,
@@ -25,9 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
-	GroupIcon,
 	LanIcon,
-	LinkIcon,
 	type ThingViewProps,
 	thingPage,
 	useAction,
@@ -47,14 +45,10 @@ import {
 	type LedgerEntryData,
 	type LinkData,
 	type LinkId,
-	LinksKind,
-	LinksView,
 	type LinkVia,
 	type NetbirdKeyAnswerData,
 	type NetbirdPeerData,
 	type NetbirdStatusData,
-	PeopleKind,
-	PeopleView,
 	type StatusData,
 	type TunnelStateData,
 	type WhoRowData,
@@ -74,12 +68,6 @@ export const ACCESS_READ = [
 	"updatedAt",
 	"lastError",
 ] as const;
-
-/** What the Links & QR page reads of its own thing: nothing — its data lives on the access thing. */
-export const LINKS_READ = [] as const;
-
-/** What the People page reads of its own thing: nothing — its data lives on the access thing. */
-export const PEOPLE_READ = [] as const;
 
 // --- The panel's own bits of design ----------------------------------------
 
@@ -200,34 +188,6 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		views: [
 			{ id: AccessView, title: messages.message("view"), area: "main", component: AccessScreen, read: ACCESS_READ },
-		],
-	});
-	thingPage(self, LinksKind, {
-		title: messages.message("linksKindTitle"),
-		icon: LinkIcon,
-		configuration: true,
-		views: [
-			{
-				id: LinksView,
-				title: messages.message("viewLinks"),
-				area: "main",
-				component: LinksScreen,
-				read: LINKS_READ,
-			},
-		],
-	});
-	thingPage(self, PeopleKind, {
-		title: messages.message("peopleKindTitle"),
-		icon: GroupIcon,
-		configuration: true,
-		views: [
-			{
-				id: PeopleView,
-				title: messages.message("viewPeople"),
-				area: "main",
-				component: PeopleScreen,
-				read: PEOPLE_READ,
-			},
 		],
 	});
 	// The guest funnel, right in the Share dialog where a guest's link is made.
@@ -815,7 +775,7 @@ function PeopleSection({
 	);
 }
 
-/** The access panel (Remote Access): three tabs — Tailscale (the address, Ways in, the tailnet peers), OpenTunnel (its door line and door), and NetBird (its line and section). Links & QR and People are pages of their own. */
+/** The access panel (Remote Access): five tabs — Tailscale (the address, Ways in, the tailnet peers), OpenTunnel (its door line and door), NetBird (its line and section), People (who's who, adding a person, invites not yet joined), and Links & QR (the link builder and the link ledger). The last two panels stay mounted across tabs. */
 function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>) {
 	const { t } = useMessages(messages);
 	const status = held.data as StatusData;
@@ -1031,6 +991,10 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		[control, revokeRun, reloadTunnel],
 	);
 	const known = status.hostname !== "";
+	const closesAt =
+		status.funnelExpiresAt === null
+			? ""
+			: new Date(status.funnelExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	// Each tab's state, as its dot: Tailscale when the tailnet (Serve or the funnel) or the bridge is up;
 	// OpenTunnel when the door is open (amber while it reports a problem); NetBird once set up and reaching its
 	// server (amber while a check cannot reach it).
@@ -1066,6 +1030,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							{t("tabNetBird")}
 							<TabDot state={tabStates.netbird} />
 						</Tabs.Tab>
+						<Tabs.Tab value="people">{t("tabPeople")}</Tabs.Tab>
+						<Tabs.Tab value="links">{t("tabLinks")}</Tabs.Tab>
 						<Tabs.Indicator />
 					</Tabs.List>
 					<Tabs.Panel value="tailscale">
@@ -1751,24 +1717,23 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							{known && <ErrorLine text={action.error} />}
 						</Stack>
 					</Tabs.Panel>
+					<Tabs.Panel value="people" keepMounted>
+						<PeoplePanel held={held} />
+					</Tabs.Panel>
+					<Tabs.Panel value="links" keepMounted>
+						<LinksPanel held={held} />
+					</Tabs.Panel>
 				</Tabs.Root>
 			</Stack>
 		</Card>
 	);
 }
 
-/** The Links & QR page: the link builder (where it opens, then what it is) and the link ledger. Its data and actions live on the access thing, found here as the guest funnel part finds it. */
-function LinksScreen(_props: ThingViewProps<typeof LinksKind, typeof LINKS_READ>) {
+/** The Links & QR tab: the link builder (where it opens, then what it is) and the link ledger. Its data and actions live on the access thing, whose hold this panel shares with the panel above (kept mounted, so a made link survives switching tabs). */
+function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>["held"] }) {
 	const { t } = useMessages(messages);
-	const list = useThings(PI_WORKSPACE, { kind: AccessKind.name });
-	const row =
-		list.kind === "ready"
-			? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden)
-			: undefined;
-	const hold = useThing(AccessKind, PI_WORKSPACE, row?.thing, ACCESS_READ);
-	const held = hold.kind === "ready" ? hold.held : undefined;
-	const control = held?.can.control;
-	const status: StatusData | undefined = held === undefined ? undefined : (held.data as StatusData);
+	const status = held.data as StatusData;
+	const control = held.can.control;
 	const link = useAction(held);
 	const ledgerRead = useAction(held);
 	// `overlap`: a reload while one is out (a mint's reload racing the first load) still runs; the newest wins.
@@ -1896,18 +1861,7 @@ function LinksScreen(_props: ThingViewProps<typeof LinksKind, typeof LINKS_READ>
 		},
 		[control, relabelRun],
 	);
-	if (held === undefined || status === undefined || control === undefined) {
-		return (
-			<Card padded data-tailscale-links>
-				<Stack gap="normal">
-					<Heading level={2} size={4}>
-						{t("linksKindTitle")}
-					</Heading>
-					<Text style={MUTED}>{t("asking")}</Text>
-				</Stack>
-			</Card>
-		);
-	}
+	if (control === undefined) return <Text style={MUTED}>{t("asking")}</Text>;
 	const people = who ?? [];
 	// Links & QR: one builder — where a link opens (its door), then what it is. The chosen door and kind are shown as
 	// radio groups with their addresses, and the caption above the result names both.
@@ -2007,324 +1961,311 @@ function LinksScreen(_props: ThingViewProps<typeof LinksKind, typeof LINKS_READ>
 		}
 	};
 	return (
-		<Card padded data-tailscale-links>
-			<Stack gap="normal">
-				<Heading level={2} size={4}>
-					{t("linksKindTitle")}
-				</Heading>
-				<Separator />
-				<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
-					{/* Where the link opens: its door, with the address spelled out. */}
-					<span style={MUTED}>{t("viaTitle")}</span>
-					<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+		<Stack gap="normal" data-tailscale-links>
+			<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
+				{/* Where the link opens: its door, with the address spelled out. */}
+				<span style={MUTED}>{t("viaTitle")}</span>
+				<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+					<label
+						style={{
+							display: "flex",
+							gap: 6,
+							alignItems: "center",
+							fontSize: "13px",
+							opacity: tailnetOn ? 1 : 0.6,
+						}}
+					>
+						<input
+							type="radio"
+							name="remote-roam-via"
+							checked={!viaIsNetbird && via === "tailnet"}
+							disabled={!tailnetOn}
+							onChange={() => {
+								setViaChoice("tailnet");
+								setMade(undefined);
+								setNbKey(undefined);
+								setKind((value) => (value === "setup-key" ? "signin" : value));
+							}}
+						/>
+						<strong>{t("viaTailnet")}</strong>
+						<span style={MUTED}>{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}</span>
+					</label>
+					<label
+						style={{
+							display: "flex",
+							gap: 6,
+							alignItems: "center",
+							fontSize: "13px",
+							opacity: tunnelOn ? 1 : 0.6,
+						}}
+					>
+						<input
+							type="radio"
+							name="remote-roam-via"
+							checked={!viaIsNetbird && via === "opentunnel"}
+							disabled={!tunnelOn}
+							onChange={() => {
+								setViaChoice("opentunnel");
+								setMade(undefined);
+								setNbKey(undefined);
+								setKind((value) => (value === "setup-key" ? "signin" : value));
+							}}
+						/>
+						<strong>{t("viaOpenTunnel")}</strong>
+						<span style={MUTED}>{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}</span>
+					</label>
+					<label
+						style={{
+							display: "flex",
+							gap: 6,
+							alignItems: "center",
+							fontSize: "13px",
+							opacity: netbirdOn ? 1 : 0.6,
+						}}
+					>
+						<input
+							type="radio"
+							name="remote-roam-via"
+							checked={viaIsNetbird}
+							disabled={!netbirdOn}
+							onChange={() => {
+								setViaChoice("netbird");
+								setMade(undefined);
+								setNbKey(undefined);
+								setMakeError(null);
+								// With the door shut only a setup key can be made; with it open the kind stands.
+								if (!netbirdDoorOpen) setKind("setup-key");
+							}}
+						/>
+						<strong>{t("netbirdVia")}</strong>
+						<span style={MUTED}>
+							{!netbirdOn ? t("netbirdViaOff") : netbirdDoorOpen ? netbirdDoorOrigin : t("netbirdDoorClosed")}
+						</span>
+					</label>
+				</Row>
+				{/* What it is. On NetBird with its door shut, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
+				<span style={MUTED}>{t("whatTitle")}</span>
+				<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
+					{(
+						[
+							["signin", "kindSignIn", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
+							["invite-new", "kindInviteNew", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
+							["invite-url", "kindInviteUrl", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
+							["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
+						] as const
+					).map(([value, key, why]) => (
 						<label
+							key={value}
 							style={{
 								display: "flex",
 								gap: 6,
 								alignItems: "center",
 								fontSize: "13px",
-								opacity: tailnetOn ? 1 : 0.6,
+								opacity: why === "" ? 1 : 0.6,
 							}}
 						>
 							<input
 								type="radio"
-								name="remote-roam-via"
-								checked={!viaIsNetbird && via === "tailnet"}
-								disabled={!tailnetOn}
+								name="remote-roam-kind"
+								checked={kind === value}
+								disabled={why !== ""}
 								onChange={() => {
-									setViaChoice("tailnet");
-									setMade(undefined);
-									setNbKey(undefined);
-									setKind((value) => (value === "setup-key" ? "signin" : value));
-								}}
-							/>
-							<strong>{t("viaTailnet")}</strong>
-							<span style={MUTED}>{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}</span>
-						</label>
-						<label
-							style={{
-								display: "flex",
-								gap: 6,
-								alignItems: "center",
-								fontSize: "13px",
-								opacity: tunnelOn ? 1 : 0.6,
-							}}
-						>
-							<input
-								type="radio"
-								name="remote-roam-via"
-								checked={!viaIsNetbird && via === "opentunnel"}
-								disabled={!tunnelOn}
-								onChange={() => {
-									setViaChoice("opentunnel");
-									setMade(undefined);
-									setNbKey(undefined);
-									setKind((value) => (value === "setup-key" ? "signin" : value));
-								}}
-							/>
-							<strong>{t("viaOpenTunnel")}</strong>
-							<span style={MUTED}>{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}</span>
-						</label>
-						<label
-							style={{
-								display: "flex",
-								gap: 6,
-								alignItems: "center",
-								fontSize: "13px",
-								opacity: netbirdOn ? 1 : 0.6,
-							}}
-						>
-							<input
-								type="radio"
-								name="remote-roam-via"
-								checked={viaIsNetbird}
-								disabled={!netbirdOn}
-								onChange={() => {
-									setViaChoice("netbird");
+									setKind(value);
 									setMade(undefined);
 									setNbKey(undefined);
 									setMakeError(null);
-									// With the door shut only a setup key can be made; with it open the kind stands.
-									if (!netbirdDoorOpen) setKind("setup-key");
 								}}
 							/>
-							<strong>{t("netbirdVia")}</strong>
-							<span style={MUTED}>
-								{!netbirdOn ? t("netbirdViaOff") : netbirdDoorOpen ? netbirdDoorOrigin : t("netbirdDoorClosed")}
-							</span>
+							<strong>{t(key)}</strong>
+							{why !== "" && <span style={MUTED}>{why}</span>}
 						</label>
+					))}
+				</Row>
+				{kind === "signin" && (
+					<Row gap={8}>
+						<select
+							value={signWho}
+							onChange={(event) => setSignWho(event.target.value)}
+							aria-label={t("signInWho")}
+							style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
+						>
+							<option value="">{t("signInOwner")}</option>
+							{people
+								.filter((row) => !row.owner)
+								.map((row) => (
+									<option key={row.person} value={row.person}>
+										{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+									</option>
+								))}
+						</select>
+						<Button
+							hierarchy="secondary"
+							pending={link.pending}
+							disabled={!viaOn}
+							onClick={() => void makeSignIn()}
+						>
+							{t("signInMake")}
+						</Button>
+						<span style={MUTED}>{t("signInHint")}</span>
 					</Row>
-					{/* What it is. On NetBird with its door shut, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
-					<span style={MUTED}>{t("whatTitle")}</span>
-					<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
-						{(
-							[
-								["signin", "kindSignIn", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
-								["invite-new", "kindInviteNew", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
-								["invite-url", "kindInviteUrl", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
-								["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
-							] as const
-						).map(([value, key, why]) => (
-							<label
-								key={value}
+				)}
+				{kind === "invite-new" && (
+					<Row gap={8}>
+						<input
+							value={inviteNewFor}
+							onChange={(event) => setInviteNewFor(event.target.value)}
+							placeholder={t("inviteNewFor")}
+							aria-label={t("inviteNewFor")}
+							style={{ ...FIELD, flex: "1 1 160px" }}
+						/>
+						<select
+							value={inviteNewRole}
+							onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
+							aria-label={t("tunnelInviteRole")}
+							style={{ ...SURFACE, minWidth: 0 }}
+						>
+							<option value="participant">{t("roleParticipant")}</option>
+							<option value="viewer">{t("roleViewer")}</option>
+							<option value="editor">{t("roleEditor")}</option>
+							<option value="admin">{t("roleAdmin")}</option>
+						</select>
+						<Button
+							hierarchy="secondary"
+							pending={link.pending}
+							disabled={inviteNewFor.trim() === "" || !viaOn}
+							onClick={() => void makeInviteNew()}
+						>
+							{t("inviteNewMake")}
+						</Button>
+						<span style={MUTED}>{t("inviteNewHint")}</span>
+					</Row>
+				)}
+				{kind === "invite-url" && (
+					<>
+						<Row gap={8}>
+							<input
+								value={inviteFor}
+								onChange={(event) => setInviteFor(event.target.value)}
+								placeholder={t("inviteForPlaceholder")}
+								aria-label={t("inviteFor")}
+								style={{ ...FIELD, flex: "1 1 150px" }}
+							/>
+							<select
+								value={invitePerson}
+								onChange={(event) => {
+									const id = event.target.value;
+									setInvitePerson(id);
+									// Picking a person fills their name in, when nothing was typed yet.
+									if (id !== "" && inviteFor.trim() === "") {
+										const picked = people.find((row) => String(row.person) === id);
+										if (picked !== undefined) setInviteFor(picked.name);
+									}
+								}}
+								aria-label={t("inviteForPerson")}
+								style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
+							>
+								<option value="">{t("inviteForNew")}</option>
+								{people.map((row) => (
+									<option key={row.person} value={row.person}>
+										{row.name}
+									</option>
+								))}
+							</select>
+						</Row>
+						<Row gap={8}>
+							<input
+								value={inviteUrl}
+								onChange={(event) => setInviteUrl(event.target.value)}
+								placeholder={t("invitePlaceholder")}
+								aria-label={t("invitePlaceholder")}
+								style={{ ...FIELD, flex: "1 1 220px" }}
+							/>
+							<Button
+								hierarchy="secondary"
+								pending={link.pending}
+								disabled={inviteUrl.trim() === "" || !viaOn}
+								onClick={() => void makeInviteUrl()}
+							>
+								{t("inviteUrlMake")}
+							</Button>
+							<span style={MUTED}>{t("inviteUrlHint")}</span>
+						</Row>
+					</>
+				)}
+				{kind === "setup-key" && (
+					<Row gap={8}>
+						<input
+							value={nbKeyFor}
+							onChange={(event) => setNbKeyFor(event.target.value)}
+							placeholder={t("netbirdForPlaceholder")}
+							aria-label={t("netbirdFor")}
+							style={{ ...FIELD, flex: "1 1 160px" }}
+						/>
+						<Button
+							hierarchy="secondary"
+							pending={link.pending}
+							disabled={nbKeyFor.trim() === "" || !viaOn}
+							onClick={() => void makeNetbirdKey()}
+						>
+							{t("netbirdMake")}
+						</Button>
+						<span style={MUTED}>{t("netbirdMakeHint")}</span>
+					</Row>
+				)}
+				{made !== undefined && (
+					<Stack gap="small" data-tailscale-made>
+						<Text>{made.caption}</Text>
+						<LinkShow answer={made.data} />
+					</Stack>
+				)}
+				{nbKey !== undefined && (
+					<Stack gap="small" data-tailscale-netbird-key>
+						<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
+						<Row gap={8} between>
+							<code
 								style={{
-									display: "flex",
-									gap: 6,
-									alignItems: "center",
-									fontSize: "13px",
-									opacity: why === "" ? 1 : 0.6,
+									...MONO,
+									...SURFACE,
+									padding: "6px 10px",
+									flex: "1 1 240px",
+									minWidth: 0,
+									overflowWrap: "anywhere",
 								}}
 							>
-								<input
-									type="radio"
-									name="remote-roam-kind"
-									checked={kind === value}
-									disabled={why !== ""}
-									onChange={() => {
-										setKind(value);
-										setMade(undefined);
-										setNbKey(undefined);
-										setMakeError(null);
-									}}
-								/>
-								<strong>{t(key)}</strong>
-								{why !== "" && <span style={MUTED}>{why}</span>}
-							</label>
-						))}
-					</Row>
-					{kind === "signin" && (
-						<Row gap={8}>
-							<select
-								value={signWho}
-								onChange={(event) => setSignWho(event.target.value)}
-								aria-label={t("signInWho")}
-								style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
-							>
-								<option value="">{t("signInOwner")}</option>
-								{people
-									.filter((row) => !row.owner)
-									.map((row) => (
-										<option key={row.person} value={row.person}>
-											{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
-										</option>
-									))}
-							</select>
-							<Button
-								hierarchy="secondary"
-								pending={link.pending}
-								disabled={!viaOn}
-								onClick={() => void makeSignIn()}
-							>
-								{t("signInMake")}
-							</Button>
-							<span style={MUTED}>{t("signInHint")}</span>
+								{nbKey.data.key}
+							</code>
+							<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
 						</Row>
-					)}
-					{kind === "invite-new" && (
-						<Row gap={8}>
-							<input
-								value={inviteNewFor}
-								onChange={(event) => setInviteNewFor(event.target.value)}
-								placeholder={t("inviteNewFor")}
-								aria-label={t("inviteNewFor")}
-								style={{ ...FIELD, flex: "1 1 160px" }}
-							/>
-							<select
-								value={inviteNewRole}
-								onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
-								aria-label={t("tunnelInviteRole")}
-								style={{ ...SURFACE, minWidth: 0 }}
-							>
-								<option value="participant">{t("roleParticipant")}</option>
-								<option value="viewer">{t("roleViewer")}</option>
-								<option value="editor">{t("roleEditor")}</option>
-								<option value="admin">{t("roleAdmin")}</option>
-							</select>
-							<Button
-								hierarchy="secondary"
-								pending={link.pending}
-								disabled={inviteNewFor.trim() === "" || !viaOn}
-								onClick={() => void makeInviteNew()}
-							>
-								{t("inviteNewMake")}
-							</Button>
-							<span style={MUTED}>{t("inviteNewHint")}</span>
-						</Row>
-					)}
-					{kind === "invite-url" && (
-						<>
-							<Row gap={8}>
-								<input
-									value={inviteFor}
-									onChange={(event) => setInviteFor(event.target.value)}
-									placeholder={t("inviteForPlaceholder")}
-									aria-label={t("inviteFor")}
-									style={{ ...FIELD, flex: "1 1 150px" }}
-								/>
-								<select
-									value={invitePerson}
-									onChange={(event) => {
-										const id = event.target.value;
-										setInvitePerson(id);
-										// Picking a person fills their name in, when nothing was typed yet.
-										if (id !== "" && inviteFor.trim() === "") {
-											const picked = people.find((row) => String(row.person) === id);
-											if (picked !== undefined) setInviteFor(picked.name);
-										}
-									}}
-									aria-label={t("inviteForPerson")}
-									style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
-								>
-									<option value="">{t("inviteForNew")}</option>
-									{people.map((row) => (
-										<option key={row.person} value={row.person}>
-											{row.name}
-										</option>
-									))}
-								</select>
-							</Row>
-							<Row gap={8}>
-								<input
-									value={inviteUrl}
-									onChange={(event) => setInviteUrl(event.target.value)}
-									placeholder={t("invitePlaceholder")}
-									aria-label={t("invitePlaceholder")}
-									style={{ ...FIELD, flex: "1 1 220px" }}
-								/>
-								<Button
-									hierarchy="secondary"
-									pending={link.pending}
-									disabled={inviteUrl.trim() === "" || !viaOn}
-									onClick={() => void makeInviteUrl()}
-								>
-									{t("inviteUrlMake")}
-								</Button>
-								<span style={MUTED}>{t("inviteUrlHint")}</span>
-							</Row>
-						</>
-					)}
-					{kind === "setup-key" && (
-						<Row gap={8}>
-							<input
-								value={nbKeyFor}
-								onChange={(event) => setNbKeyFor(event.target.value)}
-								placeholder={t("netbirdForPlaceholder")}
-								aria-label={t("netbirdFor")}
-								style={{ ...FIELD, flex: "1 1 160px" }}
-							/>
-							<Button
-								hierarchy="secondary"
-								pending={link.pending}
-								disabled={nbKeyFor.trim() === "" || !viaOn}
-								onClick={() => void makeNetbirdKey()}
-							>
-								{t("netbirdMake")}
-							</Button>
-							<span style={MUTED}>{t("netbirdMakeHint")}</span>
-						</Row>
-					)}
-					{made !== undefined && (
-						<Stack gap="small" data-tailscale-made>
-							<Text>{made.caption}</Text>
-							<LinkShow answer={made.data} />
-						</Stack>
-					)}
-					{nbKey !== undefined && (
-						<Stack gap="small" data-tailscale-netbird-key>
-							<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
-							<Row gap={8} between>
-								<code
-									style={{
-										...MONO,
-										...SURFACE,
-										padding: "6px 10px",
-										flex: "1 1 240px",
-										minWidth: 0,
-										overflowWrap: "anywhere",
-									}}
-								>
-									{nbKey.data.key}
-								</code>
-								<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
-							</Row>
-							<Text>
-								<strong>{t("netbirdKeyOnce")}</strong>
-							</Text>
-							<span style={MUTED}>{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}</span>
-							<span style={MUTED}>{t("netbirdKeyHint")}</span>
-						</Stack>
-					)}
-					<ErrorLine text={makeError ?? undefined} />
-				</Section>
-				<Separator />
-				<LedgerSection
-					ledger={ledger}
-					onRelabel={saveLabel}
-					onRevoke={revokeAnyLink}
-					revoking={revoking}
-					onRemove={removeAnyLink}
-					removing={removing}
-					onClearHistory={clearHistory}
-					clearing={clearing}
-				/>
-				<ErrorLine text={link.error ?? revokeAction.error ?? removeAction.error} />
-			</Stack>
-		</Card>
+						<Text>
+							<strong>{t("netbirdKeyOnce")}</strong>
+						</Text>
+						<span style={MUTED}>{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}</span>
+						<span style={MUTED}>{t("netbirdKeyHint")}</span>
+					</Stack>
+				)}
+				<ErrorLine text={makeError ?? undefined} />
+			</Section>
+			<Separator />
+			<LedgerSection
+				ledger={ledger}
+				onRelabel={saveLabel}
+				onRevoke={revokeAnyLink}
+				revoking={revoking}
+				onRemove={removeAnyLink}
+				removing={removing}
+				onClearHistory={clearHistory}
+				clearing={clearing}
+			/>
+			<ErrorLine text={link.error ?? revokeAction.error ?? removeAction.error} />
+		</Stack>
 	);
 }
 
-/** The People page: who's who, adding a person with an invite link, and the invites not yet joined. Its data and actions live on the access thing, found here as the guest funnel part finds it. */
-function PeopleScreen(_props: ThingViewProps<typeof PeopleKind, typeof PEOPLE_READ>) {
+/** The People tab: who's who, adding a person with an invite link, and the invites not yet joined. Its data and actions live on the access thing, whose hold this panel shares with the panel above (kept mounted, so a half-filled form survives switching tabs). */
+function PeoplePanel({ held }: { readonly held: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>["held"] }) {
 	const { t } = useMessages(messages);
-	const list = useThings(PI_WORKSPACE, { kind: AccessKind.name });
-	const row =
-		list.kind === "ready"
-			? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden)
-			: undefined;
-	const hold = useThing(AccessKind, PI_WORKSPACE, row?.thing, ACCESS_READ);
-	const held = hold.kind === "ready" ? hold.held : undefined;
-	const control = held?.can.control;
-	const status: StatusData | undefined = held === undefined ? undefined : (held.data as StatusData);
+	const status = held.data as StatusData;
+	const control = held.can.control;
 	const link = useAction(held);
 	const ledgerRead = useAction(held);
 	// `overlap`: a reload while one is out (a mint's reload racing the first load) still runs; the newest wins.
@@ -2407,18 +2348,7 @@ function PeopleScreen(_props: ThingViewProps<typeof PeopleKind, typeof PEOPLE_RE
 		},
 		[control, revokeRun, reloadTunnel],
 	);
-	if (held === undefined || status === undefined || control === undefined) {
-		return (
-			<Card padded data-tailscale-people>
-				<Stack gap="normal">
-					<Heading level={2} size={4}>
-						{t("peopleKindTitle")}
-					</Heading>
-					<Text style={MUTED}>{t("asking")}</Text>
-				</Stack>
-			</Card>
-		);
-	}
+	if (control === undefined) return <Text style={MUTED}>{t("asking")}</Text>;
 	// The doors an invite link can open on, as the Links builder reckons them: the tailnet while Serve (or the funnel)
 	// is on, the open OpenTunnel door, and the NetBird door while it stands open — only what is actually available is
 	// offered, and the choice falls back to a door that stands (OpenTunnel first, then the tailnet, then NetBird).
@@ -2469,117 +2399,112 @@ function PeopleScreen(_props: ThingViewProps<typeof PeopleKind, typeof PEOPLE_RE
 			entry.state === "live" && entry.purpose === "invite" && entry.person === null && entry.intendedFor !== "",
 	);
 	return (
-		<Card padded data-tailscale-people>
-			<Stack gap="normal">
-				<Heading level={2} size={4}>
-					{t("peopleKindTitle")}
-				</Heading>
-				<PeopleSection
-					who={who}
-					onAlias={saveAlias}
-					onChanged={() => {
-						void reloadWho();
-						// Removing a person revokes their links: the ledger is re-read beside the people.
-						void reloadLedger();
-					}}
-				/>
-				<Separator />
-				<Section part="add-person" title={t("addPersonTitle")} hint={t("addPersonLine")}>
-					{inviteDoors.length > 1 && (
-						<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
-							{inviteDoors.map((door) => (
-								<label key={door} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}>
-									<input
-										type="radio"
-										name="remote-roam-add-via"
-										checked={via === door}
-										onChange={() => {
-											setViaChoice(door);
-											setMade(undefined);
-										}}
-									/>
-									<strong>{viaWord(door)}</strong>
-									<span style={MUTED}>{doorAddress(door)}</span>
-								</label>
-							))}
-						</Row>
-					)}
-					{inviteDoors.length === 1 && (
-						<Row gap={8} style={SURFACE}>
-							<span style={MUTED}>{t("viaTitle")}</span>
-							<strong style={{ fontSize: "13px" }}>{viaWord(via)}</strong>
-							<code style={MONO}>{doorAddress(via)}</code>
-						</Row>
-					)}
-					{inviteDoors.length === 0 && <Text style={MUTED}>{t("addPersonNoDoor")}</Text>}
-					<Row gap={8}>
-						<input
-							value={newName}
-							onChange={(event) => setNewName(event.target.value)}
-							placeholder={t("inviteNewFor")}
-							aria-label={t("inviteNewFor")}
-							style={{ ...FIELD, flex: "1 1 160px" }}
-						/>
-						<select
-							value={newRole}
-							onChange={(event) => setNewRole(event.target.value as InviteRole)}
-							aria-label={t("tunnelInviteRole")}
-							style={{ ...SURFACE, minWidth: 0 }}
-						>
-							<option value="participant">{t("roleParticipant")}</option>
-							<option value="viewer">{t("roleViewer")}</option>
-							<option value="editor">{t("roleEditor")}</option>
-							<option value="admin">{t("roleAdmin")}</option>
-						</select>
-						<Button
-							hierarchy="secondary"
-							pending={link.pending}
-							disabled={newName.trim() === "" || !viaOn}
-							onClick={() => void makeInvite()}
-						>
-							{t("addPersonMake")}
-						</Button>
-						<span style={MUTED}>{t("addPersonHint")}</span>
+		<Stack gap="normal" data-tailscale-people>
+			<PeopleSection
+				who={who}
+				onAlias={saveAlias}
+				onChanged={() => {
+					void reloadWho();
+					// Removing a person revokes their links: the ledger is re-read beside the people.
+					void reloadLedger();
+				}}
+			/>
+			<Separator />
+			<Section part="add-person" title={t("addPersonTitle")} hint={t("addPersonLine")}>
+				{inviteDoors.length > 1 && (
+					<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+						{inviteDoors.map((door) => (
+							<label key={door} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}>
+								<input
+									type="radio"
+									name="remote-roam-add-via"
+									checked={via === door}
+									onChange={() => {
+										setViaChoice(door);
+										setMade(undefined);
+									}}
+								/>
+								<strong>{viaWord(door)}</strong>
+								<span style={MUTED}>{doorAddress(door)}</span>
+							</label>
+						))}
 					</Row>
-					{made !== undefined && (
-						<Stack gap="small" data-tailscale-made>
-							<Text>{made.caption}</Text>
-							<LinkShow answer={made.data} />
-						</Stack>
-					)}
-				</Section>
-				<Separator />
-				<Section part="pending-invites" title={t("pendingTitle")} hint={t("pendingLine")}>
-					{pending.length === 0 ? (
-						<Text style={MUTED}>{t("none")}</Text>
-					) : (
-						<Stack gap="small">
-							{pending.map((entry) => (
-								<Row key={entry.link} gap={8} style={SURFACE} data-pending-invite={entry.link}>
-									<strong style={{ fontSize: "13.5px" }}>{entry.intendedFor}</strong>
-									<span style={MUTED}>{t("ledgerMade").replace("{when}", whenOf(entry.madeAt))}</span>
-									{entry.channel === "opentunnel" ? (
-										<Button
-											hierarchy="secondary"
-											semantic="negative"
-											pending={revoking === entry.link}
-											disabled={revoking === entry.link}
-											onClick={() => void revokePending(entry.link)}
-										>
-											{t("pendingRevoke")}
-										</Button>
-									) : (
-										// A tailnet or NetBird invite is Pi Roam's own invite: only its Share dialog ends it here.
-										<span style={MUTED}>{t("ledgerInviteNote")}</span>
-									)}
-								</Row>
-							))}
-						</Stack>
-					)}
-				</Section>
-				<ErrorLine text={link.error ?? revokeAction.error} />
-			</Stack>
-		</Card>
+				)}
+				{inviteDoors.length === 1 && (
+					<Row gap={8} style={SURFACE}>
+						<span style={MUTED}>{t("viaTitle")}</span>
+						<strong style={{ fontSize: "13px" }}>{viaWord(via)}</strong>
+						<code style={MONO}>{doorAddress(via)}</code>
+					</Row>
+				)}
+				{inviteDoors.length === 0 && <Text style={MUTED}>{t("addPersonNoDoor")}</Text>}
+				<Row gap={8}>
+					<input
+						value={newName}
+						onChange={(event) => setNewName(event.target.value)}
+						placeholder={t("inviteNewFor")}
+						aria-label={t("inviteNewFor")}
+						style={{ ...FIELD, flex: "1 1 160px" }}
+					/>
+					<select
+						value={newRole}
+						onChange={(event) => setNewRole(event.target.value as InviteRole)}
+						aria-label={t("tunnelInviteRole")}
+						style={{ ...SURFACE, minWidth: 0 }}
+					>
+						<option value="participant">{t("roleParticipant")}</option>
+						<option value="viewer">{t("roleViewer")}</option>
+						<option value="editor">{t("roleEditor")}</option>
+						<option value="admin">{t("roleAdmin")}</option>
+					</select>
+					<Button
+						hierarchy="secondary"
+						pending={link.pending}
+						disabled={newName.trim() === "" || !viaOn}
+						onClick={() => void makeInvite()}
+					>
+						{t("addPersonMake")}
+					</Button>
+					<span style={MUTED}>{t("addPersonHint")}</span>
+				</Row>
+				{made !== undefined && (
+					<Stack gap="small" data-tailscale-made>
+						<Text>{made.caption}</Text>
+						<LinkShow answer={made.data} />
+					</Stack>
+				)}
+			</Section>
+			<Separator />
+			<Section part="pending-invites" title={t("pendingTitle")} hint={t("pendingLine")}>
+				{pending.length === 0 ? (
+					<Text style={MUTED}>{t("none")}</Text>
+				) : (
+					<Stack gap="small">
+						{pending.map((entry) => (
+							<Row key={entry.link} gap={8} style={SURFACE} data-pending-invite={entry.link}>
+								<strong style={{ fontSize: "13.5px" }}>{entry.intendedFor}</strong>
+								<span style={MUTED}>{t("ledgerMade").replace("{when}", whenOf(entry.madeAt))}</span>
+								{entry.channel === "opentunnel" ? (
+									<Button
+										hierarchy="secondary"
+										semantic="negative"
+										pending={revoking === entry.link}
+										disabled={revoking === entry.link}
+										onClick={() => void revokePending(entry.link)}
+									>
+										{t("pendingRevoke")}
+									</Button>
+								) : (
+									// A tailnet or NetBird invite is Pi Roam's own invite: only its Share dialog ends it here.
+									<span style={MUTED}>{t("ledgerInviteNote")}</span>
+								)}
+							</Row>
+						))}
+					</Stack>
+				)}
+			</Section>
+			<ErrorLine text={link.error ?? revokeAction.error} />
+		</Stack>
 	);
 }
 

@@ -9,7 +9,7 @@ step-by-step release commands; `CHANGELOG.md` has the user-facing record.
 |---|---|
 | Name | **Remote Roam** — the ways into a Pi Roam server: Tailscale (Serve / Funnel), the tailcat bridge, the OpenTunnel door, the self-hosted NetBird mesh and its door |
 | npm | `remote-roam` — **not published yet** |
-| Pi Roam plugin | `remote.roam` (was `tailscale.roam`); panel things: **Remote Access**, **People**, **Links & QR** |
+| Pi Roam plugin | `remote.roam` (was `tailscale.roam`); panel thing: **Remote Access** |
 | GitHub | `jpj73ak/remote-roam` — repository still named `tailscale-roam`; rename pending (old URLs redirect) |
 | Version | **0.1.0** — reset from 0.3.0 for the new name; the first release as Remote Roam |
 | Git | `main` has everything committed **locally**; nothing pushed since the pre-rename tip (`origin/main` = the tailscale-roam 0.2.2 tip) |
@@ -23,19 +23,17 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 
 ## The panel today
 
-- **Remote Access** — one Admin-only thing, three tabs: **Tailscale** (address, Serve / Funnel / tailcat
-  bridge, tailnet peers), **OpenTunnel** (door, links, access log), **NetBird** (setup, peers, the NetBird
-  door). Each tab carries a state dot instead of the old header chips: Tailscale green while Serve, the funnel
-  or the bridge is up; OpenTunnel green while the door is open (amber on a problem); NetBird green when ready
-  (amber when unreachable). The dot is mirrored in the tab's accessible name ("Tailscale — up").
-- **People** — who's who (alias, remove), **Add a person** (name + role + door → invite link + QR shown right
-  there), and **Invited — not yet joined** (live invite rows of the ledger; **Revoke** on OpenTunnel invites,
-  the Share pointer on tailnet/NetBird ones, which only Pi Roam's Share dialog can revoke).
-- **Links & QR** — the link maker (sign-in link, invite a new person, invite link from Share, NetBird setup
-  key — each with its door choice, link and QR) and the **Link Ledger** (relabel, revoke, history, remove).
-
-The two new pages are things of their own kinds (`remote.roam.people`, `remote.roam.links`), seeded in Pi,
-state-less and Admin-only; all data and actions still live on the access thing.
+- **Remote Access** — one Admin-only thing, one page with five tabs: **Tailscale** (address, Serve / Funnel /
+  tailcat bridge, tailnet peers), **OpenTunnel** (door, links, access log), **NetBird** (setup, peers, the
+  NetBird door), **People** (who's who — alias, remove; **Add a person** — name + role + door → invite link +
+  QR shown right there; and **Invited — not yet joined** — live invite rows of the ledger, **Revoke** on
+  OpenTunnel invites, the Share pointer on tailnet/NetBird ones, which only Pi Roam's Share dialog can revoke)
+  and **Links & QR** (the link maker — sign-in link, invite a new person, invite link from Share, NetBird setup
+  key, each with its door choice, link and QR — and the **Link Ledger**: relabel, revoke, history, remove).
+  Each of the three way-in tabs carries a state dot instead of the old header chips: Tailscale green while
+  Serve, the funnel or the bridge is up; OpenTunnel green while the door is open (amber on a problem); NetBird
+  green when ready (amber when unreachable). The dot is mirrored in the tab's accessible name
+  ("Tailscale — up"). The People and Links & QR tabs have no dot.
 
 ## The doors
 
@@ -55,14 +53,15 @@ state-less and Admin-only; all data and actions still live on the access thing.
 - **Tests: 56/56** (`test/*.test.ts`, Node 26 via Pi Roam's bundled node). `pi-roam plugin check .`: no
   findings. Biome: clean apart from the pre-existing findings in `web.tsx` (QR `noDangerouslySetInnerHtml` ×4,
   `noArrayIndexKey` ×2). TruffleHog hooks: clean.
-- Installed on the owner's Pi: the three things seed (Remote Access, People, Links & QR); the NetBird config
+- Installed on the owner's Pi: the Remote Access thing seeds; the NetBird config
   was re-entered; the netbird client on that Pi was rejoined with a fresh setup key after the earlier peer was
   gone (`netbird status` had said `NeedsLogin`); the NetBird door came up on the new peer address and a sign-in
   link opened through it (past the one-time certificate warning, as designed).
 
 ## What is left (owner-gated)
 
-1. Look the panel over — Remote Access (three tabs + dots), People (Add a person, invited list), Links & QR.
+1. Look the panel over — Remote Access (five tabs; dots on the three way-in tabs), the People tab (Add a
+   person, invited list), the Links & QR tab.
 2. Rename the GitHub repository to `remote-roam`, point the local remote at it, push `main`.
 3. npm: `npm unpublish tailscale-roam --force` inside the 72-hour window (until 2026-12-29 22:37 UTC) or
    `npm deprecate` it; then `npm publish --access public --otp=<code>` for `remote-roam` 0.1.0.

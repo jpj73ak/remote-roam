@@ -13,18 +13,18 @@
   use `~/.cache/pi-remote-roam`. The cache is set by `REMOTE_ROAM_CACHE`, with `TAILSCALE_ROAM_CACHE` still
   honoured. The access thing's old seed name "Tailscale access" becomes "Remote Access" on load (that part
   already shipped in the old 0.2.5 line, below).
-- **The panel is now three pages.** The **Remote Access** page keeps its name and has three tabs —
-  **Tailscale**, **OpenTunnel** and **NetBird** — the ways in. **People** is now its own page (its own thing):
-  who's who (aliases and **Remove person…**), **Add a person** — a name, a role and which door the invite link
-  opens on, making an invite link for a new person with the link and QR shown right there (once they open it
-  and sign in, they appear in the people list) — and an **Invited — not yet joined** list taken from the live
-  invite rows of the ledger (an OpenTunnel invite carries **Revoke**; a tailnet or NetBird invite, Pi Roam's
-  own, points to Share instead). **Links & QR** is now its own page (its own thing): the link
-  maker — sign-in link, invite a new person, invite an existing URL from Share, and a NetBird setup key, each
-  with its door choice and its link and QR — and the **Link Ledger** (relabel, revoke, history and remove). The
-  **Remote Access** tabs carry a state dot in place of the row of chips beside the heading: **Tailscale** green
-  while Serve, the funnel or the bridge is up; **OpenTunnel** green while the door is open (amber on a problem);
-  **NetBird** green when ready (amber when unreachable).
+- **The Remote Access page has five tabs.** It keeps its name, **Remote Access**, and has five tabs —
+  **Tailscale**, **OpenTunnel**, **NetBird**, **People** and **Links & QR**. The first three are the ways in.
+  The **People** tab holds who's who (aliases and **Remove person…**), **Add a person** — a name, a role and
+  which door the invite link opens on, making an invite link for a new person with the link and QR shown right
+  there (once they open it and sign in, they appear in the people list) — and an **Invited — not yet joined**
+  list taken from the live invite rows of the ledger (an OpenTunnel invite carries **Revoke**; a tailnet or
+  NetBird invite, Pi Roam's own, points to Share instead). The **Links & QR** tab holds the link maker —
+  sign-in link, invite a new person, invite an existing URL from Share, and a NetBird setup key, each with its
+  door choice and its link and QR — and the **Link Ledger** (relabel, revoke, history and remove). The three
+  way-in tabs carry a state dot in place of the row of chips beside the heading: **Tailscale** green while
+  Serve, the funnel or the bridge is up; **OpenTunnel** green while the door is open (amber on a problem);
+  **NetBird** green when ready (amber when unreachable). The People and Links & QR tabs have no dot.
 
 ## Before: as Tailscale Roam (0.1.0 – 0.2.5)
 
@@ -73,7 +73,7 @@ line; the features they describe ship again in the 0.1.0 release above, under th
 
 #### Changed
 
-- **The panel is now "Remote Access", in tabs (as it stood then; see the three-page layout in 0.1.0 above).**
+- **The panel is now "Remote Access", in tabs (as it stood then; see the five-tab layout in 0.1.0 above).**
   "Tailscale access" becomes **Remote Access** — the thing's default name and the page title, still one
   Admin-only thing on the Settings face at that time — and the page is organised into tabs, in order:
   **Tailscale** (the Pi's `.ts.net` address, *Checked…* / **Refresh** / last problem, Serve, the public funnel,
@@ -81,8 +81,8 @@ line; the features they describe ship again in the 0.1.0 release above, under th
   **New address**, **Stop**, **Download** — and the OpenTunnel door box: its address and QR, links on their own
   addresses, the access log), **NetBird** (the NetBird line — **Set up**, **Test**, **Forget** — this Pi's
   place, the NetBird door's address, the peers with **Remove**) and a last tab holding the people and links
-  sections (**People**: who's who, **Remove person…**; **Links & QR**; **Link ledger**) — the split into the
-  three pages described at the top of this file came later.
+  sections (**People**: who's who, **Remove person…**; **Links & QR**; **Link ledger**) — People and Links & QR
+  becoming tabs of their own, as described at the top of this file, came later.
 
 ### [0.2.3] — 2026-12-28
 
