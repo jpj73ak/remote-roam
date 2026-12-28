@@ -162,7 +162,13 @@ export function durationMs(duration: string): number | undefined {
 export function rewriteLink(url: string, origin: string): string {
 	try {
 		const parsed = new URL(url);
-		if (origin !== "" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1" || parsed.hostname === "[::1]")) {
+		if (
+			origin !== "" &&
+			(parsed.hostname === "localhost" ||
+				parsed.hostname === "127.0.0.1" ||
+				parsed.hostname === "::1" ||
+				parsed.hostname === "[::1]")
+		) {
 			return `${origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
 		}
 		return url;

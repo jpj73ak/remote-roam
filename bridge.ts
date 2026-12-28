@@ -107,7 +107,14 @@ export function readBridge(): BridgeReading {
 	if (run === undefined) {
 		return { on: false, address: "", expiresAt: null, command: "", log: [], error: lastError };
 	}
-	return { on: true, address: run.address, expiresAt: run.expiresAt, command: run.command, log: [...run.log], error: null };
+	return {
+		on: true,
+		address: run.address,
+		expiresAt: run.expiresAt,
+		command: run.command,
+		log: [...run.log],
+		error: null,
+	};
 }
 
 /**
@@ -118,7 +125,9 @@ export function readBridge(): BridgeReading {
 export async function startBridge(port: number, durationMs: number): Promise<BridgeReading> {
 	const bin = tailcatBin();
 	if (bin === undefined) {
-		throw new Error("tailcat is not installed: put the `tailcat` binary on PATH or in ~/.cache/pi-tailscale-roam/tailcat");
+		throw new Error(
+			"tailcat is not installed: put the `tailcat` binary on PATH or in ~/.cache/pi-tailscale-roam/tailcat",
+		);
 	}
 	stopBridge();
 	const child = spawn(bin, ["serve", "--json", "--key=new", "--log", String(port)], {
@@ -141,7 +150,11 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
 			child.on("error", (error) => fail(error));
 			child.on("exit", (code, signal) => {
 				if (started) return;
-				fail(new Error(`tailcat exited before it was listening (${signal ?? code})${errText === "" ? "" : `: ${errText.slice(0, 200)}`}`));
+				fail(
+					new Error(
+						`tailcat exited before it was listening (${signal ?? code})${errText === "" ? "" : `: ${errText.slice(0, 200)}`}`,
+					),
+				);
 			});
 			child.stdout?.on("data", (chunk: Buffer) => {
 				out += String(chunk);
@@ -179,9 +192,12 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
 	lastError = null;
 	// Its own time ends it (the dead-man's switch). An exit before that is the child failing: said, not swallowed.
 	disarm();
-	timer = setTimeout(() => {
-		if (current === run) stopBridge();
-	}, Math.max(1_000, durationMs));
+	timer = setTimeout(
+		() => {
+			if (current === run) stopBridge();
+		},
+		Math.max(1_000, durationMs),
+	);
 	child.on("exit", (code, signal) => {
 		if (current !== run) return;
 		current = undefined;

@@ -1211,113 +1211,38 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							</Text>
 						)}
 						{tunnel?.on === true ? (
-							<>
-								<Row gap={8} style={SURFACE} data-way="tunnel">
-									<StateChip on caution label={t("chipTunnelOn")} />
-									<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-										<strong>{t("wayTunnel")}</strong>
-										<span style={MUTED}>
-											{" — "}
-											{tunnel.expiresAt === null
-												? t("wayTunnelProvisioning")
-												: t("wayTunnelOpen").replace(
-														"{when}",
-														new Date(tunnel.expiresAt).toLocaleTimeString([], {
-															hour: "2-digit",
-															minute: "2-digit",
-														}),
-													)}
-										</span>
+							<Row gap={8} style={SURFACE} data-way="tunnel">
+								<StateChip on caution label={t("chipTunnelOn")} />
+								<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+									<strong>{t("wayTunnel")}</strong>
+									<span style={MUTED}>
+										{" — "}
+										{tunnel.expiresAt === null
+											? t("wayTunnelProvisioning")
+											: t("wayTunnelOpen").replace(
+													"{when}",
+													new Date(tunnel.expiresAt).toLocaleTimeString([], {
+														hour: "2-digit",
+														minute: "2-digit",
+													}),
+												)}
 									</span>
-									<Button
-										hierarchy="secondary"
-										pending={tunnelAction.pending}
-										onClick={() => void rotateTunnelNow()}
-									>
-										{t("tunnelRotate")}
-									</Button>
-									<Button
-										hierarchy="secondary"
-										pending={tunnelAction.pending}
-										onClick={() => void stopTunnelNow()}
-									>
-										{t("tunnelStop")}
-									</Button>
-								</Row>
-								<Stack gap="small" style={SURFACE} data-tailscale-tunnel>
-									<Row gap={8} between>
-										<span style={MUTED}>{t("tunnelAddress")}</span>
-										<CopyButton value={tunnel.url} aria-label="Copy OpenTunnel address" />
-									</Row>
-									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{tunnel.url}</code>
-									<span
-										data-tailscale-tunnel-qr
-										style={{
-											background: "#fff",
-											padding: 10,
-											borderRadius: 10,
-											alignSelf: "flex-start",
-											lineHeight: 0,
-										}}
-										dangerouslySetInnerHTML={{ __html: tunnel.svg }}
-									/>
-									<span style={MUTED}>{t("tunnelNote")}</span>
-									<span style={MUTED}>{t("tunnelMakeBelow")}</span>
-									<span style={MUTED}>{t("tunnelLinks")}</span>
-									{tunnel.links.length === 0 ? (
-										<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
-									) : (
-										tunnel.links.map((link) => (
-											<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
-												<strong style={{ fontSize: "13px" }}>
-													{link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor}
-												</strong>
-												<code style={{ ...MONO, overflowWrap: "anywhere", flex: "1 1 200px" }}>
-													{link.url}
-												</code>
-												<CopyButton value={link.url} aria-label="Copy link" />
-												<Button
-													hierarchy="secondary"
-													semantic="negative"
-													pending={revoking === link.link}
-													disabled={revoking === link.link}
-													onClick={() => void revokeAnyLink(link.link)}
-												>
-													{t("tunnelRevoke")}
-												</Button>
-											</Row>
-										))
-									)}
-									<Row gap={8}>
-										<span style={MUTED}>{t("tunnelVisits")}</span>
-										{tunnel.connections > 0 && (
-											<span style={MUTED}>
-												{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}
-											</span>
-										)}
-									</Row>
-									{tunnel.visits.length === 0 ? (
-										<span style={MUTED}>{t("tunnelVisitsEmpty")}</span>
-									) : (
-										tunnel.visits.map((visit, index) => (
-											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
-												{new Date(visit.at).toLocaleTimeString([], {
-													hour: "2-digit",
-													minute: "2-digit",
-													second: "2-digit",
-												})}{" "}
-												{visit.door
-													? t("tunnelVisitDoor")
-													: visit.label === ""
-														? t("ledgerUnnamed")
-														: visit.label}{" "}
-												· {visit.peer !== "" ? visit.peer : "—"} ·{" "}
-												{visit.event === "open" ? t("tunnelVisitOpen") : t("tunnelVisitClose")}
-											</code>
-										))
-									)}
-								</Stack>
-							</>
+								</span>
+								<Button
+									hierarchy="secondary"
+									pending={tunnelAction.pending}
+									onClick={() => void rotateTunnelNow()}
+								>
+									{t("tunnelRotate")}
+								</Button>
+								<Button
+									hierarchy="secondary"
+									pending={tunnelAction.pending}
+									onClick={() => void stopTunnelNow()}
+								>
+									{t("tunnelStop")}
+								</Button>
+							</Row>
 						) : (
 							<Row gap={8} style={SURFACE} data-way="tunnel">
 								<StateChip
@@ -1611,6 +1536,87 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							onClearHistory={clearHistory}
 							clearing={clearing}
 						/>
+
+						{tunnel?.on === true && (
+							<>
+								<Separator />
+								<Section part="tunnel-door" title={t("tunnelBoxTitle")} hint={t("tunnelBoxLine")}>
+									<Stack gap="small" style={SURFACE} data-tailscale-tunnel>
+										<Row gap={8} between>
+											<span style={MUTED}>{t("tunnelAddress")}</span>
+											<CopyButton value={tunnel.url} aria-label="Copy OpenTunnel address" />
+										</Row>
+										<code style={{ ...MONO, overflowWrap: "anywhere" }}>{tunnel.url}</code>
+										<span
+											data-tailscale-tunnel-qr
+											style={{
+												background: "#fff",
+												padding: 10,
+												borderRadius: 10,
+												alignSelf: "flex-start",
+												lineHeight: 0,
+											}}
+											dangerouslySetInnerHTML={{ __html: tunnel.svg }}
+										/>
+										<span style={MUTED}>{t("tunnelNote")}</span>
+										<span style={MUTED}>{t("tunnelMakeInLinks")}</span>
+										<span style={MUTED}>{t("tunnelLinks")}</span>
+										{tunnel.links.length === 0 ? (
+											<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
+										) : (
+											tunnel.links.map((link) => (
+												<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
+													<strong style={{ fontSize: "13px" }}>
+														{link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor}
+													</strong>
+													<code style={{ ...MONO, overflowWrap: "anywhere", flex: "1 1 200px" }}>
+														{link.url}
+													</code>
+													<CopyButton value={link.url} aria-label="Copy link" />
+													<Button
+														hierarchy="secondary"
+														semantic="negative"
+														pending={revoking === link.link}
+														disabled={revoking === link.link}
+														onClick={() => void revokeAnyLink(link.link)}
+													>
+														{t("tunnelRevoke")}
+													</Button>
+												</Row>
+											))
+										)}
+										<Row gap={8}>
+											<span style={MUTED}>{t("tunnelVisits")}</span>
+											{tunnel.connections > 0 && (
+												<span style={MUTED}>
+													{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}
+												</span>
+											)}
+										</Row>
+										{tunnel.visits.length === 0 ? (
+											<span style={MUTED}>{t("tunnelVisitsEmpty")}</span>
+										) : (
+											tunnel.visits.map((visit, index) => (
+												<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
+													{new Date(visit.at).toLocaleTimeString([], {
+														hour: "2-digit",
+														minute: "2-digit",
+														second: "2-digit",
+													})}{" "}
+													{visit.door
+														? t("tunnelVisitDoor")
+														: visit.label === ""
+															? t("ledgerUnnamed")
+															: visit.label}{" "}
+													· {visit.peer !== "" ? visit.peer : "—"} ·{" "}
+													{visit.event === "open" ? t("tunnelVisitOpen") : t("tunnelVisitClose")}
+												</code>
+											))
+										)}
+									</Stack>
+								</Section>
+							</>
+						)}
 					</>
 				)}
 

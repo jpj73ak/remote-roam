@@ -62,19 +62,28 @@ async function accessOf(server: Awaited<ReturnType<typeof testServer>>) {
 	// The list's watch answers with what it has; the seeded thing comes with its first frame.
 	let row: { thing: string; hidden: boolean } | undefined;
 	for (let i = 0; i < 100 && row === undefined; i++) {
-		row = (listed.value as { rows: { thing: string; hidden: boolean }[] }).rows.find((candidate) => !candidate.hidden);
+		row = (listed.value as { rows: { thing: string; hidden: boolean }[] }).rows.find(
+			(candidate) => !candidate.hidden,
+		);
 		if (row === undefined) await sleep(50);
 	}
 	await listed.stop();
 	assert.notEqual(row, undefined, "the seeded access thing is in Pi");
-	return await ownerClient.get(AccessKind.contract, { workspace: PI_WORKSPACE, thing: row!.thing as ThingId }, context);
+	return await ownerClient.get(
+		AccessKind.contract,
+		{ workspace: PI_WORKSPACE, thing: row!.thing as ThingId },
+		context,
+	);
 }
 
 it("the bridge starts on Pi Roam's port: address, command, QR, the ledger's bridge row — and stopping kills the child", async () => {
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {
 		const access = await accessOf(server);
-		const started = (await access.bridgeStart!({ duration: "30m", intendedFor: "Real Name (Member)" }, context)) as BridgeStateData;
+		const started = (await access.bridgeStart!(
+			{ duration: "30m", intendedFor: "Real Name (Member)" },
+			context,
+		)) as BridgeStateData;
 		assert.equal(started.on, true);
 		assert.ok(started.address.startsWith("tcFAKE"), "the address comes from tailcat's stdout JSON");
 		const pid = Number(started.address.slice("tcFAKE".length));
@@ -99,7 +108,10 @@ it("the bridge starts on Pi Roam's port: address, command, QR, the ledger's brid
 		assert.equal(entries[0].intendedFor, "Real Name (Member)");
 		assert.equal(entries[0].expiresAt, started.expiresAt);
 		assert.equal(entries[0].state, "live");
-		assert.ok(!JSON.stringify(entries[0]).includes(started.address), "the address is a secret and is not kept in the ledger");
+		assert.ok(
+			!JSON.stringify(entries[0]).includes(started.address),
+			"the address is a secret and is not kept in the ledger",
+		);
 
 		// A second start replaces the first: a fresh address (a fresh child), the old one dead.
 		const again = (await access.bridgeStart!({ duration: "30m" }, context)) as BridgeStateData;

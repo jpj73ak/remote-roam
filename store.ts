@@ -1,7 +1,20 @@
 // The access state's storage: one row per access thing, rewritten wholesale at each change (the tally's store
 // pattern). Server code of this plugin only: it checks no caller — the kind's ticks decide who reaches its members.
 
-import { eq, type FacetHost, int, json, method, nul, obj, opt, str, type PiRoamPrincipal, queries, query } from "@earendil-works/pi-roam/v1";
+import {
+	eq,
+	type FacetHost,
+	int,
+	json,
+	method,
+	nul,
+	obj,
+	opt,
+	type PiRoamPrincipal,
+	queries,
+	query,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { AccessId, Peers, Status, StatusFields } from "./contract.ts";
 import { roamPlugin } from "./plugin.ts";
 
@@ -49,7 +62,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				rows,
 				// The state as the row keeps it: every member but the key.
 				{
-					map: ({ hostname, tailnet, url, serveOn, funnelOn, funnelExpiresAt, peers, publicHost, updatedAt, lastError }) => ({
+					map: ({
+						hostname,
+						tailnet,
+						url,
+						serveOn,
+						funnelOn,
+						funnelExpiresAt,
+						peers,
+						publicHost,
+						updatedAt,
+						lastError,
+					}) => ({
 						hostname,
 						tailnet,
 						url,

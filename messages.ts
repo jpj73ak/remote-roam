@@ -61,8 +61,8 @@ export const messages = roamPlugin.messages({
 		ledgerRevoke: "Revoke",
 		ledgerDoorNote: "stop or rotate it in Ways in",
 		ledgerInviteNote: "revoke it in Share",
-		tunnelMakeBelow:
-			"Sign someone in or invite a newcomer: use Links & QR below — choose OpenTunnel there as where it opens.",
+		tunnelMakeInLinks:
+			"Sign someone in or invite a newcomer: use Links & QR — choose OpenTunnel there as where it opens.",
 		// The link ledger: who each link or QR is for, the door it travels, and where it stands.
 		inviteFor: "Who is this for?",
 		inviteForPlaceholder: "e.g. Real Name (Member)",
@@ -143,6 +143,9 @@ export const messages = roamPlugin.messages({
 		tunnel8h: "8 h",
 		tunnelStop: "Stop OpenTunnel",
 		tunnelRotate: "New address",
+		tunnelBoxTitle: "OpenTunnel door",
+		tunnelBoxLine:
+			"The open door: its public address and QR, the links on their own addresses (each revocable on its own), and the access log — who came in on the door or a link, and when they left.",
 		tunnelAddress: "Door address",
 		tunnelNote:
 			"Public: anyone with this URL reaches Pi Roam's sign-in. The host is in certificate transparency logs; the random route is not. The address stops working when the door closes.",
@@ -153,7 +156,7 @@ export const messages = roamPlugin.messages({
 		roleAdmin: "Admin",
 		tunnelLinks: "Links on their own addresses",
 		tunnelLinksEmpty:
-			"None yet — make a link or invite in Links & QR below, choosing OpenTunnel as where it opens: each gets its own address you can revoke on its own.",
+			"None yet — make a link or invite in Links & QR, choosing OpenTunnel as where it opens: each gets its own address you can revoke on its own.",
 		tunnelRevoke: "Revoke",
 		tunnelVisits: "Access log",
 		tunnelVisitsEmpty: "No visit yet.",

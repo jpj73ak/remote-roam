@@ -8,13 +8,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
-import {
-	ACCESS_KIND,
-	AccessKind,
-	type LedgerEntryData,
-	type LinkId,
-	SignInRecovery,
-} from "../contract.ts";
+import { ACCESS_KIND, AccessKind, type LedgerEntryData, type LinkId, SignInRecovery } from "../contract.ts";
 import accessServer from "../server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -45,7 +39,10 @@ it("an invite link is recorded with who it is for, the door it was minted to tra
 		assert.equal(entry.state, "live");
 		assert.equal(entry.expiresAt, null);
 		assert.equal(entry.replacedAt, null);
-		assert.ok(entry.madeAt <= Date.now() && entry.madeAt > Date.now() - 60_000, "the entry is dated when it was made");
+		assert.ok(
+			entry.madeAt <= Date.now() && entry.madeAt > Date.now() - 60_000,
+			"the entry is dated when it was made",
+		);
 	});
 });
 
@@ -124,7 +121,11 @@ it("a recovery link is bound to its person, names them, and a newer recovery lin
 		await recovery.makeLink({ person: guest.person, origin, intendedFor: "Real Name (Member)" }, context);
 
 		// The ledger, through the access thing the recovery remote shares the plugin with.
-		const things = await ownerClient.get(ThingsList, { workspace: PI_WORKSPACE, kind: ACCESS_KIND, from: "" }, context);
+		const things = await ownerClient.get(
+			ThingsList,
+			{ workspace: PI_WORKSPACE, kind: ACCESS_KIND, from: "" },
+			context,
+		);
 		const listed = await things.list.watch(context);
 		const row = listed.value.rows.find((candidate: { hidden: boolean }) => !candidate.hidden);
 		await listed.stop();
@@ -141,7 +142,10 @@ it("a recovery link is bound to its person, names them, and a newer recovery lin
 		assert.equal(newer.person, guest.person);
 		assert.equal(newer.intendedFor, "Real Name (Member)");
 		assert.equal(newer.state, "live");
-		assert.ok(newer.expiresAt !== null && newer.expiresAt > Date.now(), "a recovery link lasts minutes, in the future");
+		assert.ok(
+			newer.expiresAt !== null && newer.expiresAt > Date.now(),
+			"a recovery link lasts minutes, in the future",
+		);
 		assert.equal(older.purpose, "recovery");
 		assert.equal(older.intendedFor, "Member", "the person's own name stood in for an empty name");
 		assert.equal(older.state, "replaced", "a newer device link for the same person puts the older one out of use");

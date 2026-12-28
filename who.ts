@@ -13,8 +13,8 @@ import {
 	PersonId,
 	type PiRoamPrincipal,
 	query,
-	str,
 	type Static,
+	str,
 } from "@earendil-works/pi-roam/v1";
 import { roamPlugin } from "./plugin.ts";
 

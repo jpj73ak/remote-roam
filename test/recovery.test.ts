@@ -29,7 +29,10 @@ it("the owner mints a recovery sign-in link for an existing person, and a non-ow
 		// The owner lists the Pi's people and mints a link for the guest's EXISTING row.
 		// The picker lists the people with root roles (the owner); makeLink works for any existing person id.
 		const people = (await recovery.listPeople({}, context)) as { person: string; name: string }[];
-		assert.ok(people.some((row) => row.person === ownerPrincipal.person), "the owner is listed");
+		assert.ok(
+			people.some((row) => row.person === ownerPrincipal.person),
+			"the owner is listed",
+		);
 		// The test Pi has no configured public address, so the owner's own origin is the one the link opens at.
 		const origin = `http://127.0.0.1:${server.port}`;
 		const made = (await recovery.makeLink({ person: guestPerson.person, origin }, context)) as {

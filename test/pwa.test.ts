@@ -19,7 +19,7 @@ async function walkBytes(route: { handler: () => Promise<BytesAnswer> }, limit: 
 	assert.equal(answer.kind, "bytes");
 	assert.equal(typeof answer.size, "number", "a ranged read needs its size declared");
 	let at = 0;
-	let body: number[] = [];
+	const body: number[] = [];
 	for (;;) {
 		const chunk = await answer.read(at, 64 * 1024);
 		if (chunk.length === 0) break;

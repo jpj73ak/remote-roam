@@ -45,8 +45,10 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   - **OpenTunnel** — a public HTTPS address with **no Tailscale account and no guest software**:
     [`opentunnel`](https://github.com/anomalyco/opentunnel) (v0.7.0) runs a **blind TLS tunnel** to this Pi — the
     certificate's private key stays here, the relay only reads the hostname you asked for and forwards the still
-    encrypted bytes. `30 min` · `2 h` · `8 h`; a fresh **random 16-hex route** for the door
-    (`https://<route>.<id>.opentunnel.xyz`), its QR code, and a live **Access log**: each visitor (the address the
+    encrypted bytes. `30 min` · `2 h` · `8 h`. **Ways in** keeps one line for the door (its state and its buttons);
+    the door's detail — its fresh **random 16-hex route** (`https://<route>.<id>.opentunnel.xyz`), its QR code, the
+    links on their own addresses, and a live **Access log** — is a section of its own (**OpenTunnel door**) below the
+    **Link ledger**: each visitor (the address the
     relay saw), whether they came in on the **Door** or on a link, and when they left, with the connections open
     now. **New address** rotates the door (the old one dies at once); **Stop OpenTunnel** closes it now. It closes
     of itself at its time and dies with Pi Roam's shutdown. **Download opentunnel (3 MB)** fetches this plugin's

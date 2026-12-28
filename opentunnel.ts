@@ -27,8 +27,8 @@ import {
 	nul,
 	obj,
 	type PiRoamPrincipal,
-	str,
 	type Static,
+	str,
 	union,
 	type Watchable,
 } from "@earendil-works/pi-roam/v1";
@@ -409,7 +409,8 @@ export async function downloadOpenTunnel(): Promise<string> {
 	if (!response.ok) throw new Error(`the opentunnel binary could not be downloaded (HTTP ${response.status})`);
 	const bytes = Buffer.from(await response.arrayBuffer());
 	const got = createHash("sha256").update(bytes).digest("hex");
-	if (got !== want) throw new Error("the downloaded opentunnel archive does not match the release's SHA-256: nothing installed");
+	if (got !== want)
+		throw new Error("the downloaded opentunnel archive does not match the release's SHA-256: nothing installed");
 	ensureDirs();
 	const dir = mkdtempSync(join(otRoot(), "unpack-"));
 	try {
@@ -417,7 +418,8 @@ export async function downloadOpenTunnel(): Promise<string> {
 		writeFileSync(archive, bytes, { mode: 0o600 });
 		await new Promise<void>((resolve, reject) => {
 			execFile("tar", ["-xzf", archive, "-C", dir, "opentunnel"], { timeout: 30_000 }, (error, _stdout, stderr) => {
-				if (error !== null) reject(new Error(`unpacking the opentunnel archive failed: ${String(stderr).trim().slice(0, 200)}`));
+				if (error !== null)
+					reject(new Error(`unpacking the opentunnel archive failed: ${String(stderr).trim().slice(0, 200)}`));
 				else resolve();
 			});
 		});

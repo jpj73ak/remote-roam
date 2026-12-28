@@ -115,6 +115,11 @@
 
 ### Fixed
 
+- **The open door's detail moved below the ledger.** Ways in keeps one line per door (its state, and the door's
+  buttons: start / **New address** / **Stop OpenTunnel**); the door's own box — its address and QR, the links on
+  their own addresses, and the **Access log** — is now its own **OpenTunnel door** section after **Link ledger**
+  (before the peers), so the page reads: the ways in, the people, making links, what stands, then the door's live
+  detail.
 - **The ledger's door row is never "unnamed", and old rows can be cleared.** A door started without a name is now
   recorded (and shown, for older blank rows too) as **Anyone with the door link** — the door has no single person it
   is for, so it no longer sits under *Unnamed links* (rotating keeps the name, or the same default). The ledger is
