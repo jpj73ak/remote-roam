@@ -56,7 +56,7 @@ line; the features they describe ship again in the 0.1.0 release above, under th
   panel says "This Pi is on the network as <name> at <100.x address>" and the plugin opens the door by itself: a
   TLS listener on the Pi's NetBird address, on the same port number as Pi Roam's own loopback port, behind a
   **self-signed** certificate the plugin makes for that address with `openssl` (kept in the plugin's cache, the
-  key 0600). Browsers show its certificate warning once per device — **Advanced → Proceed** — and the traffic
+  key 0600; a plugin reload adopts the listener already open instead of fighting it). Browsers show its certificate warning once per device — **Advanced → Proceed** — and the traffic
   itself rides the NetBird WireGuard tunnel. There is no NetBird config beyond the Pi having joined and, in
   **Remote Access → NetBird**, the state being ready (**Test** re-checks and opens or closes the door with the
   Pi's address). The door's address, `https://<100.x address>:<port>`, appears in the NetBird area with a **Copy**

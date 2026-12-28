@@ -7,18 +7,21 @@
 // closed after every test so nothing lingers.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import * as https from "node:https";
+import { createServer as netCreateServer } from "node:net";
 import { hostname as osHostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
+import { createServer as tlsCreateServer } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList } from "@earendil-works/pi-roam/v1";
 import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { ACCESS_KIND, AccessKind, type LedgerEntryData, type LinkId, type NetbirdStatusData } from "../contract.ts";
 import { clearNetbirdConfig } from "../netbird.ts";
-import { closeNetbirdDoor } from "../netbird-door.ts";
+import { closeNetbirdDoor, netbirdDoorState, openNetbirdDoor } from "../netbird-door.ts";
 
 const TOKEN = "nbp_door_token_1234567890";
 
@@ -441,5 +444,91 @@ it("netbirdClear closes the door: the configuration gone, nothing answers at the
 		clearNetbirdConfig();
 		await server.close(context);
 		await stopStandin(standin);
+	}
+});
+
+// --- An orphaned door (a previous module instance's listener) -----------------------------------------------
+
+/** A currently-free port on `address` (bound then released; good enough for a test). */
+function freePort(address: string): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const probe = netCreateServer();
+		probe.once("error", reject);
+		probe.listen(0, address, () => {
+			const got = probe.address();
+			const port = typeof got === "object" && got !== null ? got.port : 0;
+			probe.close(() => resolve(port));
+		});
+	});
+}
+
+it("a door already listening with our own certificate is adopted, not fought (an orphaned previous instance)", async () => {
+	const address = "127.0.0.2";
+	const port = await freePort(address);
+	// A first open makes the door's certificate (and proves the address binds), then closes: the files stay.
+	const first = await openNetbirdDoor({ address, port });
+	assert.equal(first.open, true, "the door opens the first time");
+	await closeNetbirdDoor();
+	// The orphan: an independent TLS server holding our certificate on the same address and port — what a
+	// previous module instance's listener looks like to a reloaded plugin.
+	const orphan = tlsCreateServer(
+		{
+			key: readFileSync(join(CACHE, "netbird-door", "key.pem"), "utf8"),
+			cert: readFileSync(join(CACHE, "netbird-door", "cert.pem"), "utf8"),
+		},
+		(socket) => socket.destroy(),
+	);
+	await new Promise<void>((resolve) => orphan.listen(port, address, () => resolve()));
+	try {
+		const adopted = await openNetbirdDoor({ address, port });
+		assert.equal(adopted.open, true, "adopted as open instead of failing EADDRINUSE");
+		assert.equal(adopted.origin, `https://${address}:${port}`);
+		assert.equal(adopted.error, "");
+		// Re-opening while adopted is the same door (idempotent), and closing clears the state.
+		assert.equal((await openNetbirdDoor({ address, port })).open, true);
+		await closeNetbirdDoor();
+		assert.equal(netbirdDoorState().open, false, "close clears the bound state");
+	} finally {
+		await closeNetbirdDoor();
+		await new Promise<void>((resolve) => orphan.close(() => resolve()));
+	}
+});
+
+it("a foreign listener on the door's address is not adopted: the door fails EADDRINUSE, plainly", async () => {
+	const address = "127.0.0.2";
+	const port = await freePort(address);
+	const foreignDir = join(DIR, "foreign");
+	mkdirSync(foreignDir, { recursive: true });
+	const keyPath = join(foreignDir, "key.pem");
+	const certPath = join(foreignDir, "cert.pem");
+	execFileSync("openssl", [
+		"req",
+		"-x509",
+		"-newkey",
+		"rsa:2048",
+		"-nodes",
+		"-keyout",
+		keyPath,
+		"-out",
+		certPath,
+		"-days",
+		"3650",
+		"-subj",
+		"/CN=Not The Door",
+		"-addext",
+		`subjectAltName=IP:${address}`,
+	]);
+	const foreign = tlsCreateServer(
+		{ key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8") },
+		(socket) => socket.destroy(),
+	);
+	await new Promise<void>((resolve) => foreign.listen(port, address, () => resolve()));
+	try {
+		const got = await openNetbirdDoor({ address, port });
+		assert.equal(got.open, false, "a foreign listener is never adopted");
+		assert.match(got.error, /EADDRINUSE/, "the failure is the plain listen error");
+	} finally {
+		await closeNetbirdDoor();
+		await new Promise<void>((resolve) => foreign.close(() => resolve()));
 	}
 });

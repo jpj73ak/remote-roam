@@ -7,7 +7,17 @@
 // Server code only: it checks no caller (the access kind's control tick decides who reaches it).
 
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { X509Certificate } from "node:crypto";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import * as net from "node:net";
 import { join } from "node:path";
 import * as tls from "node:tls";
@@ -42,25 +52,45 @@ export type NetbirdDoorState = {
 	readonly error: string;
 };
 
-/** Whether the door is open, on what, and what its own address is; `undefined` while closed. */
-let bound: { readonly address: string; readonly port: number } | undefined;
-let origin = "";
-let failure = "";
-/** The door's TLS listener; `undefined` while closed. */
-let listener: tls.Server | undefined;
-/** Every socket of the door (its TLS sides and their loopback pipes), destroyed on close. */
-const sockets = new Set<net.Socket>();
+/** The door's working state, held on the global object under a well-known key. `pi-roam apply` reloads this
+ *  plugin by loading fresh module instances into the same server process, and a listener opened by the previous
+ *  instance stays bound to its socket across the reload: a fresh instance that tried to listen again would fail
+ *  `EADDRINUSE` against its own orphan and withdraw the door's admitted host while the orphan kept serving.
+ *  Sharing the state through the global object lets the reloaded instance adopt the listener it already has. */
+type DoorWorking = {
+	/** Where the door is open (this Pi's NetBird address and the port), `undefined` while closed. */
+	bound: { readonly address: string; readonly port: number } | undefined;
+	origin: string;
+	failure: string;
+	/** The door's TLS listener; `undefined` while closed — and while an orphaned previous instance holds the socket. */
+	listener: tls.Server | undefined;
+	/** Every socket of the door (its TLS sides and their loopback pipes), destroyed on close. */
+	sockets: Set<net.Socket>;
+	/** One door step at a time: an open while another runs would double-bind the address. */
+	flight: Promise<unknown>;
+};
+const DOOR_STATE_KEY = Symbol.for("remote.roam.netbird-door");
+const doorGlobals = globalThis as unknown as Record<symbol, DoorWorking | undefined>;
+const W: DoorWorking = (doorGlobals[DOOR_STATE_KEY] ??= {
+	bound: undefined,
+	origin: "",
+	failure: "",
+	listener: undefined,
+	sockets: new Set<net.Socket>(),
+	flight: Promise.resolve(),
+});
 
 /** The door's state now: open with its origin, or closed with the plain sentence of why it could not open. */
 export function netbirdDoorState(): NetbirdDoorState {
-	return bound === undefined ? { open: false, origin: "", error: failure } : { open: true, origin, error: "" };
+	return W.bound === undefined
+		? { open: false, origin: "", error: W.failure }
+		: { open: true, origin: W.origin, error: "" };
 }
 
 /** One door step at a time: an open while another runs would double-bind the address. */
-let flight: Promise<unknown> = Promise.resolve();
 function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
-	const next = flight.then(step, step);
-	flight = next.then(
+	const next = W.flight.then(step, step);
+	W.flight = next.then(
 		() => undefined,
 		() => undefined,
 	);
@@ -126,6 +156,73 @@ async function doorCert(address: string): Promise<{ readonly key: string; readon
 	return { key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8") };
 }
 
+/** Whoever is listening at `want` presents the certificate `certPem` — this door's own, for the address:
+ *  `"ours"` on a fingerprint match, `"foreign"` when a TLS peer answers with a different certificate, and
+ *  `"unreachable"` when no handshake completes at all (nothing there, or — as on this host's own NetBird
+ *  address — no route back to ourselves). */
+type DoorProbe = "ours" | "foreign" | "unreachable";
+async function doorProbe(
+	want: { readonly address: string; readonly port: number },
+	certPem: string,
+): Promise<DoorProbe> {
+	let ours = "";
+	try {
+		ours = new X509Certificate(certPem).fingerprint256;
+	} catch {
+		return "unreachable";
+	}
+	if (ours === "") return "unreachable";
+	return await new Promise<DoorProbe>((resolve) => {
+		const socket = tls.connect({
+			host: want.address,
+			port: want.port,
+			rejectUnauthorized: false,
+			timeout: 3_000,
+		});
+		const done = (answer: DoorProbe) => {
+			socket.destroy();
+			resolve(answer);
+		};
+		socket.once("secureConnect", () => {
+			done(socket.getPeerCertificate()?.fingerprint256 === ours ? "ours" : "foreign");
+		});
+		socket.once("error", () => done("unreachable"));
+		socket.once("timeout", () => done("unreachable"));
+	});
+}
+
+/** Whether this very process holds the listening socket on `want` (Linux `/proc/net/tcp` + `/proc/self/fd`):
+ *  true exactly for a listener a previous module instance of this plugin opened in this server process — the
+ *  orphan an `apply` reload leaves behind. Another process's listener, or none, answers false. */
+function ownProcessListens(want: { readonly address: string; readonly port: number }): boolean {
+	try {
+		const parts = want.address.split(".");
+		if (parts.length !== 4 || parts.some((part) => !/^\d+$/.test(part) || Number(part) > 255)) return false;
+		// `/proc/net/tcp` writes the address little-endian hex (100.78.78.132 -> 844E4E64) and the port hex.
+		const local = `${parts
+			.map((part) => Number(part).toString(16).toUpperCase().padStart(2, "0"))
+			.reverse()
+			.join("")}:${want.port.toString(16).toUpperCase().padStart(4, "0")}`;
+		let inode = "";
+		for (const line of readFileSync("/proc/net/tcp", "utf8").split("\n")) {
+			const fields = line.trim().split(/\s+/);
+			// sl, local_address, rem_address, st, ..., inode (10th column); state 0A is LISTEN.
+			if (fields[1] === local && fields[3] === "0A") inode = fields[9] ?? "";
+		}
+		if (inode === "") return false;
+		const wanted = `socket:[${inode}]`;
+		return readdirSync("/proc/self/fd").some((fd) => {
+			try {
+				return readlinkSync(`/proc/self/fd/${fd}`) === wanted;
+			} catch {
+				return false;
+			}
+		});
+	} catch {
+		return false;
+	}
+}
+
 /** Why something failed, in one plain line. */
 function plainWords(failure: unknown): string {
 	const error = failure instanceof Error ? failure : undefined;
@@ -144,13 +241,13 @@ async function couldNot(why: string): Promise<NetbirdDoorState> {
 /** Closes the door now: the listener, every socket of it; the state becomes closed (idempotent), remembering `why`
  *  ("" for a plain close) as the reason it could not be open. */
 async function doClose(why = ""): Promise<void> {
-	const had = listener;
-	listener = undefined;
-	bound = undefined;
-	origin = "";
-	failure = why;
-	for (const socket of sockets) socket.destroy();
-	sockets.clear();
+	const had = W.listener;
+	W.listener = undefined;
+	W.bound = undefined;
+	W.origin = "";
+	W.failure = why;
+	for (const socket of W.sockets) socket.destroy();
+	W.sockets.clear();
 	if (had !== undefined) {
 		await new Promise<void>((resolve) => {
 			had.close(() => resolve());
@@ -172,7 +269,7 @@ export function closeNetbirdDoor(): Promise<void> {
  */
 export function openNetbirdDoor(want: { readonly address: string; readonly port: number }): Promise<NetbirdDoorState> {
 	return oneAtATime(async () => {
-		if (bound !== undefined && bound.address === want.address && bound.port === want.port) {
+		if (W.bound !== undefined && W.bound.address === want.address && W.bound.port === want.port) {
 			return netbirdDoorState();
 		}
 		await doClose();
@@ -187,10 +284,10 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 		try {
 			made = tls.createServer({ key: pair.key, cert: pair.cert }, (outer) => {
 				const inner = net.connect(want.port, "127.0.0.1");
-				sockets.add(outer);
-				sockets.add(inner);
-				outer.on("close", () => sockets.delete(outer));
-				inner.on("close", () => sockets.delete(inner));
+				W.sockets.add(outer);
+				W.sockets.add(inner);
+				outer.on("close", () => W.sockets.delete(outer));
+				inner.on("close", () => W.sockets.delete(inner));
 				// Either side failing ends both: a browser closed mid-handshake, a connection refused behind us.
 				outer.on("error", () => {
 					outer.destroy();
@@ -224,6 +321,26 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 		}
 		if (listened !== true) {
 			const why = listened instanceof Error ? listened : new Error("the address would not listen");
+			made.close(() => {});
+			// The address is taken — by the orphan of a previous module instance of this very plugin, most likely
+			// (an `apply` reload that predates the shared state above, or one in another realm). The door is
+			// adopted — instead of failing against our own listener and withdrawing the host it admits — when the
+			// listener answering there is ours: either it presents this door's own certificate, or (this host
+			// cannot reach its own NetBird address to ask — the packets leave by the tunnel interface and are
+			// dropped, though a peer connects fine) the listening socket on the address belongs to this very
+			// process, which a foreign process's listener never does. A listener presenting a *foreign*
+			// certificate is never adopted. The socket stays with the orphan (a later close clears the bound
+			// state and the admission; the socket dies with the server process), so `listener` stays undefined.
+			const probe = await doorProbe(want, pair.cert);
+			const adoptable =
+				(why as NodeJS.ErrnoException).code === "EADDRINUSE" &&
+				(probe === "ours" || (probe === "unreachable" && ownProcessListens(want)));
+			if (adoptable) {
+				W.bound = { address: want.address, port: want.port };
+				W.origin = `https://${want.address}:${want.port}`;
+				W.failure = "";
+				return netbirdDoorState();
+			}
 			return await couldNot(`the NetBird door could not listen on ${want.address}:${want.port}: ${plainWords(why)}`);
 		}
 		// A listener that dies of itself (its socket taken away) closes the door, remembering why; nothing may crash
@@ -231,14 +348,14 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 		// close a door opened since.
 		made.on("error", (error) => {
 			void oneAtATime(async () => {
-				if (listener === made) await doClose(`the NetBird door closed: ${plainWords(error)}`);
+				if (W.listener === made) await doClose(`the NetBird door closed: ${plainWords(error)}`);
 			}).catch(() => {});
 		});
 		made.unref();
-		listener = made;
-		bound = { address: want.address, port: want.port };
-		origin = `https://${want.address}:${want.port}`;
-		failure = "";
+		W.listener = made;
+		W.bound = { address: want.address, port: want.port };
+		W.origin = `https://${want.address}:${want.port}`;
+		W.failure = "";
 		return netbirdDoorState();
 	});
 }
