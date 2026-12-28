@@ -49,11 +49,14 @@ identical to `package.json`'s. No `"private"` (npm would refuse such a package);
 npm publish --access public --otp=<code>   # from the repo root, as jpj73ak, remote-roam@0.1.0
 ```
 
-`npm whoami` must name `jpj73`. If `npm publish` fails with `404 Not Found - PUT
-https://registry.npmjs.org/remote-roam`, or `401 Unauthorized` appears, log in again (or replace the
-`_authToken` line in `~/.npmrc` with a fresh token from npmjs.com), then `npm publish` again (with
-`--otp=<code>` if 2FA asks). A stale package page (an npmjs.com render predating a readme) is fixed by
-re-adding the dist-tag: `npm dist-tag add remote-roam@<version> latest --otp=<code>`.
+`npm whoami` must name `jpj73`. If `npm whoami` answers **`401 Unauthorized`** — or `npm publish` fails with
+**`404 Not Found - PUT https://registry.npmjs.org/remote-roam`** on a brand-new package name (npm's answer
+when the token cannot publish) — the token in `~/.npmrc` is expired or lacks publish rights. Run `npm login`
+again (with 2FA it asks for the OTP), or make a fresh token at npmjs.com → Access Tokens (an **Automation**
+token works without a per-publish OTP; a Publish token needs `--otp=<code>`) and put it in `~/.npmrc` as
+`//registry.npmjs.org/:_authToken=…` (`chmod 600`), then `npm publish --access public` again. A stale package
+page (an npmjs.com render predating a readme) is fixed by re-adding the dist-tag:
+`npm dist-tag add remote-roam@<version> latest --otp=<code>`.
 
 ## 4. The "buy me a beer" links — done
 
