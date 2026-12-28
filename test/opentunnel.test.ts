@@ -20,6 +20,7 @@ import {
 	type LinkId,
 	SignInRecovery,
 	type TunnelStateData,
+	type WhoRowData,
 } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -486,6 +487,75 @@ it("a sign-in link at the door for the owner (or a person) redeems as them, and 
 
 		await access.tunnelStop!({}, context);
 		await assert.rejects(access.tunnelSignIn!({}, context), /off/);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("invites a new person (Guest): a Pi invite on its own door route, one use, the door's remaining time, named and signed in on redeem", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		await assert.rejects(access.tunnelInvite!({ intendedFor: "Guest" }, context), /off/);
+		const started = (await access.tunnelStart!({ duration: "30m" }, context)) as TunnelStateData;
+		const doorRoute = routeOf(started.url);
+		const made = (await access.tunnelInvite!({ intendedFor: "Guest", role: "participant" }, context)) as {
+			url: string;
+			hostname: string;
+			qr: string;
+			svg: string;
+		};
+		const u = new URL(made.url);
+		const route = routeOf(made.url);
+		assert.match(route, /^[0-9a-f]{16}$/);
+		assert.notEqual(route, doorRoute, "the invite gets a route of its own");
+		assert.equal(u.hostname, `${route}.${FAKE_HOST}`);
+		assert.equal(u.pathname, "/_pi-roam/invite/");
+		const token = u.hash.slice(1);
+		assert.ok(token.includes("."), "the invite's token is <invite>.<secret>");
+		assert.ok(made.svg.includes("<svg"));
+		// Served: the door's route and the invite's route, both at this Pi's port.
+		const toml = readFileSync(routesFile(), "utf8");
+		assert.ok(toml.includes(`${doorRoute} = "127.0.0.1:${server.port}"`));
+		assert.ok(toml.includes(`${route} = "127.0.0.1:${server.port}"`));
+
+		// The door's state lists the invite under its own address, named for Guest; the ledger keeps the opentunnel
+		// door with the tunnel's host only (never the route), lasting as long as the door.
+		const state = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(state.links.length, 1);
+		assert.equal(state.links[0].intendedFor, "Guest");
+		assert.equal(state.links[0].purpose, "invite");
+		assert.equal(state.links[0].url, made.url);
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const invite = rows.find((entry) => entry.purpose === "invite")!;
+		assert.equal(invite.channel, "opentunnel");
+		assert.equal(invite.intendedFor, "Guest");
+		assert.equal(invite.origin, `https://${FAKE_HOST}`);
+		assert.equal(invite.expiresAt, started.expiresAt, "the invite lasts as long as the door");
+		assert.equal(invite.state, "live");
+		assert.ok(!JSON.stringify(invite).includes(route), "the invite's route is never kept in the ledger");
+
+		// Redeem as the invite page does: a newcomer names themself Guest, joins with the role and is signed in.
+		const post = (name: string) =>
+			fetch(`http://127.0.0.1:${server.port}/_pi-roam/invite/`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ token, name }),
+			});
+		const redeemed = await post("Guest");
+		assert.equal(redeemed.status, 200);
+		const answer = (await redeemed.json()) as { token?: string; open?: string };
+		assert.equal(typeof answer.token, "string", "the newcomer is signed in");
+		const people = (await access.who!({}, context)) as readonly WhoRowData[];
+		assert.ok(
+			people.some((row) => row.name === "Guest"),
+			"Guest is now a person of this Pi",
+		);
+		// One use: the spent invite signs nobody in again.
+		const again = await post("Guest");
+		assert.equal(again.status, 403, "a one-use invite is spent by its first redemption");
+
+		await access.tunnelStop!({}, context);
 	} finally {
 		await server.close(context);
 	}

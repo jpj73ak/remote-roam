@@ -222,6 +222,10 @@ export const TunnelState = obj({
 });
 export type TunnelStateData = Static<typeof TunnelState>;
 
+/** The role an OpenTunnel invite gives at this Pi: viewer, participant, editor or admin (Admin reaches private places too). */
+export const InviteRole = oneOf("viewer", "participant", "editor", "admin");
+export type InviteRole = Static<typeof InviteRole>;
+
 /** A funnel duration: `30m`, `2h`, `8h`; at most 30 days. */
 export const Duration = str({ min: 2, max: 9, pattern: "^[1-9][0-9]*[smhd]$" });
 
@@ -322,6 +326,14 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * channel `opentunnel`, origin the tunnel's host (never its random route) — with its QR code.
 		 */
 		tunnelSignIn: method(obj({ person: opt(PersonId) }), LinkAnswer),
+		/**
+		 * A NEW person's invite: Pi Roam's own one-use invite link to this Pi (`intendedFor`: who it is for, e.g. "Guest" —
+		 * its note and the ledger's name; `role`: at this Pi, `participant` by default), put on a fresh random OpenTunnel
+		 * route for the door's remaining time (the invite expires when the door closes), with its QR code. Whoever opens
+		 * it gives their name, joins with the role and is signed in at that address. Recorded in the ledger as `invite`
+		 * on the `opentunnel` door (origin the tunnel's host only, never the route).
+		 */
+		tunnelInvite: method(obj({ intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }), LinkAnswer),
 		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
 		tunnelInstall: method(obj({}), TunnelState),
 	},
@@ -357,6 +369,7 @@ export const AccessKind = roamPlugin.thing("access", {
 				"tunnelLink",
 				"tunnelRevoke",
 				"tunnelSignIn",
+				"tunnelInvite",
 				"tunnelInstall",
 			],
 		},

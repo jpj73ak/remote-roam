@@ -122,6 +122,16 @@ export const messages = roamPlugin.messages({
 		tunnelSignInOwner: "You (the owner)",
 		tunnelSignInMake: "Sign-in link & QR",
 		tunnelSignInHint: "one use, 10 minutes",
+		tunnelInviteLine:
+			"Someone new (not in this Pi yet): make a one-use invite on its own door address — they open it, give their name, join with the role, and are signed in there. The invite lasts until the door closes.",
+		tunnelInviteFor: "Who is it for? e.g. Guest",
+		tunnelInviteRole: "Role",
+		roleViewer: "Viewer",
+		roleParticipant: "Participant",
+		roleEditor: "Editor",
+		roleAdmin: "Admin",
+		tunnelInviteMake: "Invite link & QR",
+		tunnelInviteHint: "Admin reaches private places too",
 		tunnelLinks: "Links on their own addresses",
 		tunnelLinksEmpty:
 			"None yet — for a newcomer, copy the Share invite link, paste it in Links & QR below and press OpenTunnel link & QR: it gets its own address you can revoke on its own.",

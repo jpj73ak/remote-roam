@@ -23,6 +23,15 @@
   now reads the composed router's `hosts` Set (it read an array/object shape, so on a live router it missed every
   admitted host). A newcomer joining through the door: copy the Share invite link (**Show link** on its row), paste
   it in **Links & QR**, press **OpenTunnel link & QR** — the door's link hint now says so.
+- **Inviting someone new at the door (e.g. Guest).** The door's box gains **Someone new (not in this Pi yet)**: a
+  name field (*Who is it for? e.g. Guest*) and a role (**Participant** default, **Viewer**, **Editor**, **Admin** —
+  Admin reaches private places too) → **Invite link & QR**. It makes Pi Roam's own one-use invite link to this Pi
+  (`Workspace.invite`, note = the name) and puts it on a **fresh random door route** of its own:
+  `https://<route>.<id>.opentunnel.xyz/_pi-roam/invite/#…`. Whoever opens it answers the invite page (name offered
+  from the note), joins with the role and is signed in at that address. The invite lasts the door's remaining time
+  and expires with the door (as does its route; **Revoke** kills that address alone). Recorded in the ledger as
+  `invite` on the `opentunnel` door, named for Guest, origin the tunnel's host only (never the route). New
+  control-tick method `tunnelInvite` and `opentunnel-invite` agent tool.
 - **The OpenTunnel access log, live in the panel.** Each visit from the daemon's log shows the time, how it came in
   — **Door**, or the link's owner-given name — the visitor's address as the relay saw it, and whether they came in
   or left, with the connections open right now. A visit is filtered to the current session.
@@ -55,9 +64,10 @@
   closing falls back from `opentunnel down` to the socket; Pi Roam's shutdown hook stops it synchronously.
 - **New agent tools**: `opentunnel` (state; `on: true` with a `duration` and `intendedFor`; `on: false`; `rotate`;
   `install`), `opentunnel-link` (a link on its own OpenTunnel address, with its QR), `opentunnel-revoke` (revoke
-  one link route) and `opentunnel-signin` (a one-time sign-in link at the door's address). New control-tick
-  methods: `tunnel`, `tunnelStart`, `tunnelStop`, `tunnelRotate`, `tunnelLink`, `tunnelRevoke`, `tunnelSignIn`,
-  `tunnelInstall`; new contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`.
+  one link route), `opentunnel-signin` (a one-time sign-in link at the door's address) and `opentunnel-invite` (a
+  new person's one-use invite on its own door route). New control-tick methods: `tunnel`, `tunnelStart`,
+  `tunnelStop`, `tunnelRotate`, `tunnelLink`, `tunnelRevoke`, `tunnelSignIn`, `tunnelInvite`, `tunnelInstall`; new
+  contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`, `InviteRole`.
 - **Tests**: `test/opentunnel.test.ts` (6) on a whole test server with a stand-in `opentunnel` CLI (`$OPENTUNNEL_BIN`,
   `$TAILSCALE_ROAM_CACHE`): open (address, QR, routes file, door ledger row, visits), per-link route (path kept,
   ledger row, named visit, revoke alone, door row not revocable, unknown refused), rotate (new route, old revoked,

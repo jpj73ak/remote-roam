@@ -9,6 +9,7 @@ import {
 	AccessKind,
 	BridgeState,
 	Duration,
+	InviteRole,
 	LedgerEntry,
 	LinkAnswer,
 	LinkId,
@@ -81,6 +82,7 @@ export default defineFacet((_host, self) => {
 			openTunnelLink(),
 			openTunnelRevoke(),
 			openTunnelSignIn(),
+			openTunnelInvite(),
 		],
 	});
 });
@@ -441,6 +443,34 @@ function openTunnelSignIn() {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					return await ref.tunnelSignIn!({ ...(person === undefined ? {} : { person }) }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__opentunnel-invite: a NEW person's one-use invite on its own OpenTunnel route. */
+function openTunnelInvite() {
+	return defineTool({
+		name: "opentunnel-invite",
+		description:
+			"Invites a NEW person (not in this Pi yet) through the open OpenTunnel door: Pi Roam's own one-use invite " +
+			"link to this Pi, with `role` at this Pi (`viewer`, `participant` default, `editor` or `admin` — admin " +
+			"reaches private places too), made for `intendedFor` (who it is for, e.g. \"Guest\": the invite's note and " +
+			"the ledger's name), put on a fresh random OpenTunnel route and expiring when the door closes. Whoever opens " +
+			"it gives their name, joins with the role and is signed in at that address. Recorded in the ledger as " +
+			"`invite` on the `opentunnel` door (origin the tunnel's host only, never the route). Answers " +
+			"`{ url, hostname, qr, svg }`.",
+		parameters: obj({ intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }),
+		structuredOutputSchema: LinkAnswer,
+		execute: async ({ intendedFor, role }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.tunnelInvite!(
+						{ intendedFor, ...(role === undefined ? {} : { role }) },
+						ctx,
+					);
 				}, context),
 			),
 	});

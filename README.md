@@ -60,8 +60,13 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     address. In the door's box: **Sign in as** *You (the owner)* or a person → **Sign-in link & QR** — a one-time,
     10-minute link at the door's **own address** (same origin as the door), through Pi Roam's own device links; open
     it on the device and that browser is signed in as them (ledger: `owner-login` or `recovery`, channel
-    **OpenTunnel**, origin the tunnel's host only). A newcomer joins with a Share invite link (**Show link** on its
-    row) pasted into **Links & QR** → **OpenTunnel link & QR**.
+    **OpenTunnel**, origin the tunnel's host only). **For someone new (e.g. Guest)** the door's box also makes the
+    invite: *Someone new (not in this Pi yet)* — a name and a role (**Participant** default, **Viewer**, **Editor**,
+    **Admin**; Admin reaches private places too) → **Invite link & QR**. It's Pi Roam's own one-use invite to this Pi
+    on a fresh random door route (`…/_pi-roam/invite/#…`), lasting the door's remaining time; whoever opens it gives
+    their name, joins with the role and is signed in there (ledger: `invite` on the **OpenTunnel** door, the tunnel's
+    host only). A Share invite link for a particular place still works too: **Show link** on its row in Share, paste
+    it in **Links & QR** → **OpenTunnel link & QR**.
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
   reach the Pi" are one screen apart.
@@ -111,9 +116,10 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
   `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `install`),
-  `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one) and
-  `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person) — the panel's
-  buttons from a session's agents, each resolving the one access thing itself.
+  `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
+  `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person) and
+  `opentunnel-invite` (a new person's one-use invite on its own door route) — the panel's buttons from a session's
+  agents, each resolving the one access thing itself.
 
 ## Secret scanning before GitHub
 

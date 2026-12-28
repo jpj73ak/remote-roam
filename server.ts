@@ -12,6 +12,7 @@ import {
 	PI_WORKSPACE,
 	type PersonId,
 	type PiRoamPrincipal,
+	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import {
 	admitOwner,
@@ -29,6 +30,7 @@ import {
 	AccessId,
 	AccessKind,
 	type BridgeStateData,
+	type InviteRole,
 	type LedgerEntryData,
 	type LedgerRowData,
 	type LinkChannel,
@@ -314,8 +316,9 @@ function tunnelRoutesOf(state: TunnelDoorData, port: number): Record<string, str
 	return routes;
 }
 
-/** The path and query of a link (`/_pi-roam/invite/abc?x#y`), which is what a fresh route keeps. */
+/** The path and query of a link (`/_pi-roam/invite/#…`), which is what a fresh route keeps; a relative path as it is. */
 function linkPathOf(url: string): string {
+	if (url.startsWith("/")) return url;
 	const parsed = new URL(url);
 	return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
@@ -779,6 +782,60 @@ async function tunnelSignInNow(person: PersonId | undefined, ctx: Ctx<PiRoamPrin
 		ctx,
 	);
 	return { url, hostname: state.hostname, ...codes };
+}
+
+/**
+ * Invites a NEW person: Pi Roam's own one-use invite link to this Pi (role at Pi, `intendedFor` as its note) put on a
+ * fresh random OpenTunnel route, the invite expiring when the door closes. Whoever opens it gives their name, joins
+ * with the role and is signed in there. Ledger: `invite` on the `opentunnel` door, origin the tunnel's host only.
+ */
+async function tunnelInviteNow(
+	input: { readonly intendedFor: string; readonly role?: InviteRole },
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<LinkData> {
+	const io = tunnelIo;
+	if (io === undefined) throw new Error("OpenTunnel is not ready");
+	const state = await io.read(ctx);
+	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
+		throw new Error("OpenTunnel is off: start it in Ways in first.");
+	}
+	if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
+	const named = input.intendedFor.trim();
+	if (named === "") throw new Error("Say who the invite is for (e.g. Guest).");
+	// The invite lasts as long as the door: one use, expiring with the door's own closing time.
+	const expires = Math.max(60_000, state.expiresAt - Date.now());
+	const space = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+	if (space.invite === undefined) throw new Error("This Pi does not let this caller invite people.");
+	const made = await space.invite(
+		{
+			role: input.role ?? "participant",
+			uses: 1,
+			expires,
+			note: named.slice(0, 200),
+		},
+		ctx,
+	);
+	const taken = new Set<string>([state.doorRoute, ...state.links.map((link) => link.route)]);
+	const route = randomRoute(taken);
+	const rewritten = `https://${routeHost(route, state.hostname)}${linkPathOf(made.url)}`;
+	const codes = await qrOf(rewritten);
+	const link = await io.log(
+		{
+			purpose: "invite",
+			person: null,
+			intendedFor: named,
+			channel: "opentunnel",
+			// The tunnel's own host only: the random route is the invite's secret, and the ledger keeps no secret.
+			origin: `https://${state.hostname}`,
+			expiresAt: epochOf(state.expiresAt),
+		},
+		ctx,
+	);
+	const next: TunnelDoorData = { ...state, links: [...state.links, { route, link, url: rewritten }] };
+	writeRoutes(tunnelRoutesOf(next, serverPort));
+	await reloadRoutes();
+	await io.write(next, ctx);
+	return { url: rewritten, hostname: state.hostname, ...codes };
 }
 
 // --- The link ledger -------------------------------------------------------
@@ -1247,6 +1304,8 @@ export default defineFacet((host) => {
 					),
 				tunnelRevoke: async ({ link }, ctx) => tunnelRevokeNow(link, ctx),
 				tunnelSignIn: async ({ person }, ctx) => tunnelSignInNow(person, ctx),
+				tunnelInvite: async ({ intendedFor, role }, ctx) =>
+					tunnelInviteNow({ intendedFor, ...(role === undefined ? {} : { role }) }, ctx),
 				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
 			};
 		},

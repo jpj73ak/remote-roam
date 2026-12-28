@@ -31,6 +31,7 @@ import {
 	AccessKind,
 	AccessView,
 	type BridgeStateData,
+	type InviteRole,
 	type LedgerEntryData,
 	type LinkData,
 	type LinkId,
@@ -551,6 +552,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const tunnelRun = tunnelAction.overlap;
 	const signAction = useAction(held);
 	const signRun = signAction.overlap;
+	const inviteAction = useAction(held);
+	const inviteRun = inviteAction.overlap;
 	const [login, setLogin] = useState<LinkData | undefined>(undefined);
 	const [inviteUrl, setInviteUrl] = useState("");
 	const [inviteFor, setInviteFor] = useState("");
@@ -565,6 +568,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [tunnelError, setTunnelError] = useState<string | null>(null);
 	const [signPerson, setSignPerson] = useState("");
 	const [signIn, setSignIn] = useState<LinkData | undefined>(undefined);
+	const [inviteNewFor, setInviteNewFor] = useState("");
+	const [inviteNewRole, setInviteNewRole] = useState<InviteRole>("participant");
+	const [inviteNew, setInviteNew] = useState<LinkData | undefined>(undefined);
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
@@ -637,6 +643,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (control === undefined) return;
 		setTunnelError(null);
 		setSignIn(undefined);
+		setInviteNew(undefined);
 		const answer = await tunnelRun((ctx) => control.tunnelStop({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
@@ -648,6 +655,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (control === undefined) return;
 		setTunnelError(null);
 		setSignIn(undefined);
+		setInviteNew(undefined);
 		const answer = await tunnelRun((ctx) => control.tunnelRotate({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
@@ -671,6 +679,19 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (answer.kind === "done") {
 			setSignIn(answer.value);
 			void reloadLedger();
+		} else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
+	const makeInviteNew = async () => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const answer = await inviteRun((ctx) =>
+			control.tunnelInvite({ intendedFor: inviteNewFor.trim(), role: inviteNewRole }, ctx),
+		);
+		if (answer.kind === "done") {
+			setInviteNew(answer.value);
+			setInviteNewFor("");
+			void reloadLedger();
+			void reloadTunnel();
 		} else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
 	const revokeTunnelLink = async (linkId: LinkId) => {
@@ -970,6 +991,37 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										<span style={MUTED}>{t("tunnelSignInHint")}</span>
 									</Row>
 									{signIn !== undefined && <LinkShow answer={signIn} />}
+									<span style={MUTED}>{t("tunnelInviteLine")}</span>
+									<Row gap={8}>
+										<input
+											value={inviteNewFor}
+											onChange={(event) => setInviteNewFor(event.target.value)}
+											placeholder={t("tunnelInviteFor")}
+											aria-label={t("tunnelInviteFor")}
+											style={{ ...FIELD, flex: "1 1 160px" }}
+										/>
+										<select
+											value={inviteNewRole}
+											onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
+											aria-label={t("tunnelInviteRole")}
+											style={{ ...SURFACE, minWidth: 0 }}
+										>
+											<option value="participant">{t("roleParticipant")}</option>
+											<option value="viewer">{t("roleViewer")}</option>
+											<option value="editor">{t("roleEditor")}</option>
+											<option value="admin">{t("roleAdmin")}</option>
+										</select>
+										<Button
+											hierarchy="secondary"
+											pending={inviteAction.pending}
+											disabled={inviteNewFor.trim() === ""}
+											onClick={() => void makeInviteNew()}
+										>
+											{t("tunnelInviteMake")}
+										</Button>
+										<span style={MUTED}>{t("tunnelInviteHint")}</span>
+									</Row>
+									{inviteNew !== undefined && <LinkShow answer={inviteNew} />}
 									<span style={MUTED}>{t("tunnelLinks")}</span>
 									{tunnel.links.length === 0 ? (
 										<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
