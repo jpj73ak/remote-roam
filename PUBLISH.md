@@ -4,24 +4,13 @@ The repository is push-ready; these are the steps only you can do (they need you
 
 ## Where things stand (2026-12-28)
 
-- **Local `main`** holds the 0.1.0 code — the rename to **Remote Roam** (npm `remote-roam`, Pi Roam plugin
-  `remote.roam`, repo `jpj73ak/remote-roam`), the five-tab Remote Access page (Tailscale · OpenTunnel · NetBird ·
-  People · Links & QR), the tab state dots, the NetBird door's reload adoption, and **Headscale** (Phase 1
-  detection + Phase 2 devices and join keys over 0.30's `/api/v2`). 66 tests pass; `plugin check` clean. All
-  committed locally; **not pushed, not published**.
-- **GitHub**: the repository is still `jpj73ak/tailscale-roam` (public). Rename it to `remote-roam` (Settings →
-  Repository name); GitHub redirects the old URL. Then point this clone at the new URL:
-
-  ```sh
-  git remote set-url origin https://github.com/jpj73ak/remote-roam.git
-  git push origin main
-  ```
-
-- **npm**: the old package `tailscale-roam` has `0.0.0-stage` and `0.1.0`–`0.2.2` (created 2026-12-26 22:37 UTC).
-  `remote-roam` does not exist yet.
-  - While inside npm's 72-hour window (until 2026-12-29 22:37 UTC) the old package can be removed whole:
-    `npm unpublish tailscale-roam --force` (one maintainer, no dependents). If npm refuses, leave it and
-    `npm deprecate tailscale-roam "renamed — use remote-roam"` instead.
+- **GitHub**: the repository is **`jpj73ak/remote-roam`** (renamed from `tailscale-roam`; the old URL redirects
+  301), and `main` is pushed — the rename to **Remote Roam** (npm `remote-roam`, Pi Roam plugin `remote.roam`), the
+  five-tab Remote Access page (Tailscale · OpenTunnel · NetBird · People · Links & QR), the tab state dots, the
+  NetBird door's reload adoption, and **Headscale** (Phase 1 detection + Phase 2 devices and join keys over 0.30's
+  `/api/v2`). 66 tests pass; `plugin check` clean.
+- **npm**: the old package `tailscale-roam` was removed from the owner's npm account (unpublished 2026-12-28; the
+  registry edge may answer from cache briefly). `remote-roam` does not exist yet — **not published**.
   - `remote-roam` starts fresh at **0.1.0** (`package.json` and `plugin.json` both say `0.1.0`). Its first
     publish must name the package as `latest`: `npm publish --access public --otp=<code>`.
 
@@ -41,14 +30,10 @@ The hooks also pass on this machine's own sweep: no personal names, hostnames, t
 ids in any tracked file — the only such strings were two doc-comment examples in `contract.ts`, already
 rewritten to `pi.example.ts.net` before the history was published anywhere.
 
-## 1. GitHub — rename the repo, then push
+## 1. GitHub — done
 
-```sh
-# once, on github.com: Settings -> Repository name -> remote-roam
-git remote set-url origin https://github.com/jpj73ak/remote-roam.git
-git push origin main
-gh repo edit --add-topic pi-roam-plugin     # already set; harmless to repeat
-```
+The repository was renamed to `jpj73ak/remote-roam` (GitHub redirects the old URL) and `main` was pushed; the
+topics stay set. A fresh clone uses `https://github.com/jpj73ak/remote-roam.git`.
 
 ## 2. package.json — done
 
@@ -56,21 +41,19 @@ gh repo edit --add-topic pi-roam-plugin     # already set; harmless to repeat
 `name` is `remote.roam`, title **Remote Roam**, version `0.1.0`, and its `description` is character-for-character
 identical to `package.json`'s. No `"private"` (npm would refuse such a package); no `package-lock.json` ships.
 
-## 3. npm — retire `tailscale-roam`, publish `remote-roam` 0.1.0
+## 3. npm — publish `remote-roam` 0.1.0
+
+`tailscale-roam` was unpublished from npm on 2026-12-28; only the new package remains:
 
 ```sh
-npm unpublish tailscale-roam --force    # only inside the 72 h window (until 2026-12-29 22:37 UTC)
 npm publish --access public --otp=<code>   # from the repo root, as jpj73ak, remote-roam@0.1.0
 ```
 
 `npm whoami` must name `jpj73`. If `npm publish` fails with `404 Not Found - PUT
-https://registry.npmjs.org/remote-roam`, or `401 Unauthorized` appears, check the token in `~/.npmrc` (log in
-again or replace the `_authToken` line with a fresh token from npmjs.com), then `npm publish` again (with
+https://registry.npmjs.org/remote-roam`, or `401 Unauthorized` appears, log in again (or replace the
+`_authToken` line in `~/.npmrc` with a fresh token from npmjs.com), then `npm publish` again (with
 `--otp=<code>` if 2FA asks). A stale package page (an npmjs.com render predating a readme) is fixed by
 re-adding the dist-tag: `npm dist-tag add remote-roam@<version> latest --otp=<code>`.
-
-If the old package was left in place instead of unpublished: `npm deprecate tailscale-roam "renamed — install
-remote-roam"`.
 
 ## 4. The "buy me a beer" links — done
 
