@@ -115,6 +115,11 @@
 
 ### Fixed
 
+- **The door's link list copies without showing.** **Links on their own addresses** in the door's box shows who
+  each link is for, a **Copy** button and **Revoke** — the link's address itself is never written on screen any
+  more (it is the link's secret; the list remains the only place to copy it again later, for the ledger never
+  keeps it). A note says what the list is: links with their own door address — sign-in links at the door's own
+  address and tailnet links have no route of their own and are in the ledger only.
 - **Extending the open door.** The door's **Ways in** row (between **New address** and **Stop OpenTunnel**) has
   **+30m · +2h · +8h**: the
   address, its routes and the access log keep as they stand, the closing time moves out (at most 30 days ahead),

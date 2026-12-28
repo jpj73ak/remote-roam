@@ -1596,29 +1596,32 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										<span style={MUTED}>{t("tunnelNote")}</span>
 										<span style={MUTED}>{t("tunnelMakeInLinks")}</span>
 										<span style={MUTED}>{t("tunnelLinks")}</span>
+										<span style={MUTED}>{t("tunnelLinksNote")}</span>
 										{tunnel.links.length === 0 ? (
 											<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
 										) : (
-											tunnel.links.map((link) => (
-												<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
-													<strong style={{ fontSize: "13px" }}>
-														{link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor}
-													</strong>
-													<code style={{ ...MONO, overflowWrap: "anywhere", flex: "1 1 200px" }}>
-														{link.url}
-													</code>
-													<CopyButton value={link.url} aria-label="Copy link" />
-													<Button
-														hierarchy="secondary"
-														semantic="negative"
-														pending={revoking === link.link}
-														disabled={revoking === link.link}
-														onClick={() => void revokeAnyLink(link.link)}
-													>
-														{t("tunnelRevoke")}
-													</Button>
-												</Row>
-											))
+											tunnel.links.map((link) => {
+												const who = link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor;
+												return (
+													<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
+														<strong style={{ fontSize: "13px" }}>{who}</strong>
+														<span style={MUTED}>{t("tunnelLinkOwn")}</span>
+														<CopyButton
+															value={link.url}
+															aria-label={t("tunnelLinkCopy").replace("{who}", who)}
+														/>
+														<Button
+															hierarchy="secondary"
+															semantic="negative"
+															pending={revoking === link.link}
+															disabled={revoking === link.link}
+															onClick={() => void revokeAnyLink(link.link)}
+														>
+															{t("tunnelRevoke")}
+														</Button>
+													</Row>
+												);
+											})
 										)}
 										<Row gap={8}>
 											<span style={MUTED}>{t("tunnelVisits")}</span>

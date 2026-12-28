@@ -96,8 +96,11 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     at the tailnet address.
 - **Per-link OpenTunnel addresses — one address per link.** An OpenTunnel link or invite gets a **fresh random
   route of its own** (`https://<route>.<id>.opentunnel.xyz/…`), a ledger row of its own and a place in the door's
-  **Links on their own addresses** list, with its URL and a **Revoke** button that kills that one address at once
-  without touching the door or the other links. The route is the link's secret, so the ledger never keeps it.
+  **Links on their own addresses** list. The list shows who each is for and two buttons — **Copy** (the address
+  itself is never written on screen: it is the link's secret, and this list is the only place to copy it again
+  later, for the ledger never keeps it) and **Revoke**, which kills that one address at once without touching the
+  door or the other links. Sign-in links at the door's own address, and tailnet links, have no route of their own:
+  they are in the ledger only.
 - **The link ledger.** Every link and QR made through the panel or the tools is recorded: what it was for (owner
   login, invite, recovery, bridge, the OpenTunnel door), **who you made it for** — a name you type (`Real Name (Member)`)
   or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**, **Funnel**, **Bridge** or

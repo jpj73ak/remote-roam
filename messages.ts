@@ -155,6 +155,10 @@ export const messages = roamPlugin.messages({
 		roleEditor: "Editor",
 		roleAdmin: "Admin",
 		tunnelLinks: "Links on their own addresses",
+		tunnelLinksNote:
+			"Each has a secret address of its own — shown nowhere on screen, copy only. Sign-in links at the door's own address, and tailnet links, are in the ledger only.",
+		tunnelLinkOwn: "own address",
+		tunnelLinkCopy: "Copy the link for {who}",
 		tunnelLinksEmpty:
 			"None yet — make a link or invite in Links & QR, choosing OpenTunnel as where it opens: each gets its own address you can revoke on its own.",
 		tunnelRevoke: "Revoke",
