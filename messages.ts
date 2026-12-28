@@ -14,6 +14,8 @@ export const messages = roamPlugin.messages({
 		tabTailscale: "Tailscale",
 		tabOpenTunnel: "OpenTunnel",
 		tabNetBird: "NetBird",
+		tabUp: "up",
+		tabProblem: "problem",
 		tickRead: "Read",
 		tickControl: "Control",
 		// The view.

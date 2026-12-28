@@ -166,6 +166,23 @@ function bytesOf(n: number): string {
 	return `${n} B`;
 }
 
+/** A tab's state dot: green while its way in is up, amber for a problem, nothing while it is off. */
+type TabState = "on" | "warn";
+function TabDot({ state }: { readonly state: TabState | undefined }) {
+	if (state === undefined) return null;
+	const color =
+		state === "warn"
+			? "var(--elanor-color-semantic-warning, #c98a00)"
+			: "var(--elanor-color-semantic-positive, #2e8b57)";
+	return (
+		<span
+			aria-hidden="true"
+			data-tab-dot={state}
+			style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: color, marginLeft: 6 }}
+		/>
+	);
+}
+
 /** A state chip: `on` reads positive (or cautionary for the funnel), `off` neutral. */
 function StateChip({ on, label, caution = false }: { on: boolean; label: string; caution?: boolean }) {
 	return (
@@ -1014,42 +1031,22 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		[control, revokeRun, reloadTunnel],
 	);
 	const known = status.hostname !== "";
-	const closesAt =
-		status.funnelExpiresAt === null
-			? ""
-			: new Date(status.funnelExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	// Each tab's state, as its dot: Tailscale when the tailnet (Serve or the funnel) or the bridge is up;
+	// OpenTunnel when the door is open (amber while it reports a problem); NetBird once set up and reaching its
+	// server (amber while a check cannot reach it).
+	const tabStates: Record<"tailscale" | "opentunnel" | "netbird", TabState | undefined> = {
+		tailscale: status.serveOn || status.funnelOn || bridge?.on === true ? "on" : undefined,
+		opentunnel: tunnel?.on === true ? "on" : tunnel?.phase === "error" ? "warn" : undefined,
+		netbird: nb?.state === "ready" ? "on" : nb?.state === "unreachable" ? "warn" : undefined,
+	};
+	const tabAria = (label: string, state: TabState | undefined) =>
+		state === undefined ? undefined : `${label} — ${state === "warn" ? t("tabProblem") : t("tabUp")}`;
 	return (
 		<Card padded data-tailscale-panel>
 			<Stack gap="normal">
-				<Row between>
-					<Heading level={2} size={4}>
-						{t("kindTitle")}
-					</Heading>
-					<Row gap={6}>
-						<StateChip on={status.serveOn} label={status.serveOn ? t("chipServeOn") : t("chipServeOff")} />
-						<StateChip
-							on={status.funnelOn}
-							caution
-							label={
-								status.funnelOn
-									? `${t("chipFunnelOn")}${closesAt === "" ? "" : ` · ${closesAt}`}`
-									: t("chipFunnelOff")
-							}
-						/>
-						{tunnel?.on === true && (
-							<StateChip
-								on
-								caution
-								label={`${t("chipTunnelOn")}${
-									tunnel.expiresAt === null
-										? ""
-										: ` · ${new Date(tunnel.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-								}`}
-							/>
-						)}
-						{tunnel?.phase === "error" && <StateChip on={false} label={t("chipTunnelError")} />}
-					</Row>
-				</Row>
+				<Heading level={2} size={4}>
+					{t("kindTitle")}
+				</Heading>
 				<Tabs.Root
 					value={tab}
 					onValueChange={(next) => {
@@ -1057,9 +1054,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 					}}
 				>
 					<Tabs.List aria-label={t("tabsLabel")}>
-						<Tabs.Tab value="tailscale">{t("tabTailscale")}</Tabs.Tab>
-						<Tabs.Tab value="opentunnel">{t("tabOpenTunnel")}</Tabs.Tab>
-						<Tabs.Tab value="netbird">{t("tabNetBird")}</Tabs.Tab>
+						<Tabs.Tab value="tailscale" aria-label={tabAria(t("tabTailscale"), tabStates.tailscale)}>
+							{t("tabTailscale")}
+							<TabDot state={tabStates.tailscale} />
+						</Tabs.Tab>
+						<Tabs.Tab value="opentunnel" aria-label={tabAria(t("tabOpenTunnel"), tabStates.opentunnel)}>
+							{t("tabOpenTunnel")}
+							<TabDot state={tabStates.opentunnel} />
+						</Tabs.Tab>
+						<Tabs.Tab value="netbird" aria-label={tabAria(t("tabNetBird"), tabStates.netbird)}>
+							{t("tabNetBird")}
+							<TabDot state={tabStates.netbird} />
+						</Tabs.Tab>
 						<Tabs.Indicator />
 					</Tabs.List>
 					<Tabs.Panel value="tailscale">

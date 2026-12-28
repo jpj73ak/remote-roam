@@ -20,7 +20,9 @@ conventions of the platform's built-in panels.
 - **Keyboard operability.** The **Remote Access** page's three tabs — **Tailscale**, **OpenTunnel** and
   **NetBird** — form a tablist (a tab list): the arrow keys move between the tabs, and **Tab** moves from the
   tab list into the active tab's panel (only the active tab is in the tab order; a tab's accessible name is
-  its label text). **People** and **Links & QR** are separate pages, each reachable on its own (they are not
+  its label text, plus its state when one is shown — "up" or "problem"; the state is a small coloured dot
+  beside the label, green when the way in is up, amber for a problem, and it is not the only signal: the tab's
+  name says it in words too). **People** and **Links & QR** are separate pages, each reachable on its own (they are not
   tabs of Remote Access), and each reached and operated by keyboard the same way. Inside the active tab, and
   on those pages, every control is reachable and activatable by keyboard, in a logical order: in the
   **Tailscale** tab, the address
