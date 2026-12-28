@@ -9,7 +9,6 @@
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as net from "node:net";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import * as tls from "node:tls";
 import {
@@ -26,15 +25,10 @@ import {
 	type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { Http } from "@earendil-works/pi-roam/v1/server";
+import { cacheRoot } from "./cache.ts";
 import { roamPlugin } from "./plugin.ts";
 
 // --- The door itself --------------------------------------------------------
-
-/** The plugin's cache root: `$TAILSCALE_ROAM_CACHE` when set (tests), else `~/.cache/pi-tailscale-roam`. */
-function cacheRoot(): string {
-	const set = process.env.TAILSCALE_ROAM_CACHE;
-	return set !== undefined && set !== "" ? set : join(homedir(), ".cache", "pi-tailscale-roam");
-}
 
 /** The door's own corner of the cache: its certificate, its key, and the address both were made for. */
 function doorDir(): string {

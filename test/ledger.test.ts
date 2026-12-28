@@ -17,7 +17,7 @@ const INVITE_URL = "http://127.0.0.1:3000/_pi-roam/invite/abc";
 
 let k: KindServer<typeof AccessKind>;
 beforeEach(async () => {
-	k = await kindServer({ name: "tailscale.roam", root: ROOT, server: accessServer }, AccessKind, context);
+	k = await kindServer({ name: "remote.roam", root: ROOT, server: accessServer }, AccessKind, context);
 });
 afterEach(() => k.close());
 

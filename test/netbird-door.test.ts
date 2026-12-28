@@ -200,7 +200,7 @@ it("the door opens on this Pi's NetBird address: Pi Roam's page answers there ov
 		assert.ok(page.contentType.includes("text/html"), `the page is HTML (${page.contentType})`);
 
 		// Another path of the same origin (the PWA manifest, a public route): not refused either.
-		const manifest = await doorFetch(origin, "/_tailscale-roam/manifest.webmanifest");
+		const manifest = await doorFetch(origin, "/_remote-roam/manifest.webmanifest");
 		assert.equal(manifest.status, 200, `another path travels the door too (got ${manifest.status})`);
 
 		// The certificate lives in the door's own cache corner, its key private to the server's user.

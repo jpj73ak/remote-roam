@@ -405,7 +405,9 @@ joining are a machine-level change you make yourself, once:
    its NetBird address, whether its connections are direct or relayed, and every other peer.
 5. **The door opens by itself.** The plugin starts a TLS listener on the Pi's NetBird address, on the same port
    number as Pi Roam's own loopback port, behind a **self-signed** certificate it makes for that address with
-   `openssl` (kept in the plugin's cache, the key 0600). The door's address — `https://<100.x address>:<port>` —
+   `openssl` (kept in the plugin's cache under `~/.cache/pi-remote-roam/netbird-door/` — an existing
+   `~/.cache/pi-tailscale-roam` keeps being used; the key is 0600). The door's address —
+   `https://<100.x address>:<port>` —
    appears in the NetBird area with a **Copy** button (and a QR code). Your browsers show the certificate's
    warning once per device: click through it (**Advanced → Proceed**) — the traffic itself rides the NetBird
    WireGuard tunnel. There is no NetBird config beyond this: the Pi joined, and in **Remote Access → NetBird**

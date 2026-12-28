@@ -147,7 +147,7 @@ export default defineFacet((_host, self) => {
 	});
 });
 
-/** tailscale__roam__access__status: asks tailscale again and answers the state. */
+/** remote__roam__access__status: asks tailscale again and answers the state. */
 function status() {
 	return defineTool({
 		name: "status",
@@ -167,7 +167,7 @@ function status() {
 	});
 }
 
-/** tailscale__roam__access__serve: serves Pi Roam on the tailnet, or stops. */
+/** remote__roam__access__serve: serves Pi Roam on the tailnet, or stops. */
 function serve() {
 	return defineTool({
 		name: "serve",
@@ -188,7 +188,7 @@ function serve() {
 	});
 }
 
-/** tailscale__roam__access__funnel: the guest funnel, with its dead-man's switch. */
+/** remote__roam__access__funnel: the guest funnel, with its dead-man's switch. */
 function funnel() {
 	return defineTool({
 		name: "funnel",
@@ -213,7 +213,7 @@ function funnel() {
 	});
 }
 
-/** tailscale__roam__access__loginLink: a fresh owner link at the tailnet address, with its QR code. */
+/** remote__roam__access__loginLink: a fresh owner link at the tailnet address, with its QR code. */
 function loginLink() {
 	return defineTool({
 		name: "login-link",
@@ -235,7 +235,7 @@ function loginLink() {
 	});
 }
 
-/** tailscale__roam__access__inviteLink: an invite (or any localhost) link at the tailnet address, with its QR code. */
+/** remote__roam__access__inviteLink: an invite (or any localhost) link at the tailnet address, with its QR code. */
 function inviteLink() {
 	return defineTool({
 		name: "invite-link",
@@ -269,7 +269,7 @@ function inviteLink() {
 	});
 }
 
-/** tailscale__roam__access__ledger: the link ledger, newest first. */
+/** remote__roam__access__ledger: the link ledger, newest first. */
 function ledger() {
 	return defineTool({
 		name: "ledger",
@@ -293,7 +293,7 @@ function ledger() {
 	});
 }
 
-/** tailscale__roam__access__relabel-link: puts the owner's words for who a link is for on a ledger row. */
+/** remote__roam__access__relabel-link: puts the owner's words for who a link is for on a ledger row. */
 function relabel() {
 	return defineTool({
 		name: "relabel-link",
@@ -315,7 +315,7 @@ function relabel() {
 	});
 }
 
-/** tailscale__roam__access__who: Who's who — the people here and the owner's words for who they really are. */
+/** remote__roam__access__who: Who's who — the people here and the owner's words for who they really are. */
 function who() {
 	return defineTool({
 		name: "who",
@@ -335,7 +335,7 @@ function who() {
 	});
 }
 
-/** tailscale__roam__access__alias-person: puts the owner's words for who a person really is. */
+/** remote__roam__access__alias-person: puts the owner's words for who a person really is. */
 function aliasPerson() {
 	return defineTool({
 		name: "alias-person",
@@ -355,7 +355,7 @@ function aliasPerson() {
 	});
 }
 
-/** tailscale__roam__access__tailcat-bridge: the tailcat bridge — this Pi's port behind one ephemeral address. */
+/** remote__roam__access__tailcat-bridge: the tailcat bridge — this Pi's port behind one ephemeral address. */
 function bridge() {
 	return defineTool({
 		name: "tailcat-bridge",
@@ -386,7 +386,7 @@ function bridge() {
 	});
 }
 
-/** tailscale__roam__access__opentunnel: the OpenTunnel door — state, start, stop, rotate, download the binary. */
+/** remote__roam__access__opentunnel: the OpenTunnel door — state, start, stop, rotate, download the binary. */
 function openTunnel() {
 	return defineTool({
 		name: "opentunnel",
@@ -432,7 +432,7 @@ function openTunnel() {
 	});
 }
 
-/** tailscale__roam__access__opentunnel-link: a link on its own OpenTunnel address, with its QR code. */
+/** remote__roam__access__opentunnel-link: a link on its own OpenTunnel address, with its QR code. */
 function openTunnelLink() {
 	return defineTool({
 		name: "opentunnel-link",
@@ -467,7 +467,7 @@ function openTunnelLink() {
 	});
 }
 
-/** tailscale__roam__access__opentunnel-revoke: revokes one per-link OpenTunnel address now. */
+/** remote__roam__access__opentunnel-revoke: revokes one per-link OpenTunnel address now. */
 function openTunnelRevoke() {
 	return defineTool({
 		name: "opentunnel-revoke",
@@ -488,7 +488,7 @@ function openTunnelRevoke() {
 	});
 }
 
-/** tailscale__roam__access__opentunnel-signin: a one-time sign-in link at the open OpenTunnel door's address. */
+/** remote__roam__access__opentunnel-signin: a one-time sign-in link at the open OpenTunnel door's address. */
 function openTunnelSignIn() {
 	return defineTool({
 		name: "opentunnel-signin",
@@ -512,7 +512,7 @@ function openTunnelSignIn() {
 	});
 }
 
-/** tailscale__roam__access__opentunnel-invite: a NEW person's one-use invite on its own OpenTunnel route. */
+/** remote__roam__access__opentunnel-invite: a NEW person's one-use invite on its own OpenTunnel route. */
 function openTunnelInvite() {
 	return defineTool({
 		name: "opentunnel-invite",
@@ -537,7 +537,7 @@ function openTunnelInvite() {
 	});
 }
 
-/** tailscale__roam__access__signin-link: a one-time sign-in link at the tailnet or the open OpenTunnel door. */
+/** remote__roam__access__signin-link: a one-time sign-in link at the tailnet or the open OpenTunnel door. */
 function signInLink() {
 	return defineTool({
 		name: "signin-link",
@@ -560,7 +560,7 @@ function signInLink() {
 	});
 }
 
-/** tailscale__roam__access__invite-new: a NEW person's invite at the tailnet or the open OpenTunnel door. */
+/** remote__roam__access__invite-new: a NEW person's invite at the tailnet or the open OpenTunnel door. */
 function inviteNew() {
 	return defineTool({
 		name: "invite-new",
@@ -585,7 +585,7 @@ function inviteNew() {
 	});
 }
 
-/** tailscale__roam__access__revoke-link: revokes a live link by its ledger row. */
+/** remote__roam__access__revoke-link: revokes a live link by its ledger row. */
 function revokeLink() {
 	return defineTool({
 		name: "revoke-link",
@@ -608,7 +608,7 @@ function revokeLink() {
 	});
 }
 
-/** tailscale__roam__access__netbird: the NetBird network — its state and peers, configure or clear, setup keys. */
+/** remote__roam__access__netbird: the NetBird network — its state and peers, configure or clear, setup keys. */
 function netbird() {
 	return defineTool({
 		name: "netbird",
@@ -680,7 +680,7 @@ function netbird() {
 	});
 }
 
-/** tailscale__roam__access__remove-link: takes a non-live ledger row out of the ledger (clears history). */
+/** remote__roam__access__remove-link: takes a non-live ledger row out of the ledger (clears history). */
 function removeLink() {
 	return defineTool({
 		name: "remove-link",

@@ -14,7 +14,7 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 let k: KindServer<typeof AccessKind>;
 beforeEach(async () => {
-	k = await kindServer({ name: "tailscale.roam", root: ROOT, server: accessServer }, AccessKind, context);
+	k = await kindServer({ name: "remote.roam", root: ROOT, server: accessServer }, AccessKind, context);
 });
 afterEach(() => k.close());
 

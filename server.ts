@@ -1374,8 +1374,8 @@ const MANIFEST = {
 	background_color: "#0f172a",
 	theme_color: "#0f172a",
 	icons: [
-		{ src: "/_tailscale-roam/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-		{ src: "/_tailscale-roam/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+		{ src: "/_remote-roam/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+		{ src: "/_remote-roam/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
 	],
 };
 
@@ -1385,11 +1385,11 @@ const HEAD_SCRIPT = `(function(){
 		var head = document.head;
 		var manifest = document.createElement("link");
 		manifest.rel = "manifest";
-		manifest.href = "/_tailscale-roam/manifest.webmanifest";
+		manifest.href = "/_remote-roam/manifest.webmanifest";
 		head.appendChild(manifest);
 		var icon = document.createElement("link");
 		icon.rel = "apple-touch-icon";
-		icon.href = "/_tailscale-roam/icon-192.png";
+		icon.href = "/_remote-roam/icon-192.png";
 		head.appendChild(icon);
 		var theme = document.createElement("meta");
 		theme.name = "theme-color";
@@ -1401,14 +1401,14 @@ const HEAD_SCRIPT = `(function(){
 		head.appendChild(mobileWebApp);
 		if ("serviceWorker" in navigator) {
 			window.addEventListener("load", function () {
-				navigator.serviceWorker.register("/_tailscale-roam/sw.js").catch(function () {});
+				navigator.serviceWorker.register("/_remote-roam/sw.js").catch(function () {});
 			});
 		}
 	} catch (error) {}
 })();`;
 
 /** The service worker: enough to make the installed app stand alone; it caches nothing. */
-const SERVICE_WORKER = `// pi-tailscale-roam: the app shell's worker. It caches nothing: Pi Roam's pages are live.
+const SERVICE_WORKER = `// pi-remote-roam: the app shell's worker. It caches nothing: Pi Roam's pages are live.
 self.addEventListener("install", function () {
 	self.skipWaiting();
 });
@@ -1843,13 +1843,13 @@ export default defineFacet((host) => {
 	host.serve(roamPlugin.local("pwa", { version: 1, params: {}, members: {} }), (_params, self) => {
 		self.contribute(Http, {
 			routes: {
-				"GET /_tailscale-roam/manifest.webmanifest": {
+				"GET /_remote-roam/manifest.webmanifest": {
 					public: true,
 					handler: async () => ({ kind: "json" as const, value: MANIFEST }),
 				},
-				"GET /_tailscale-roam/sw.js": swRoute(),
-				"GET /_tailscale-roam/icon-192.png": iconRoute(192),
-				"GET /_tailscale-roam/icon-512.png": iconRoute(512),
+				"GET /_remote-roam/sw.js": swRoute(),
+				"GET /_remote-roam/icon-192.png": iconRoute(192),
+				"GET /_remote-roam/icon-512.png": iconRoute(512),
 			},
 		});
 		self.contribute(PageHeadScripts, { source: HEAD_SCRIPT, when: "always" });

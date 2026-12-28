@@ -1946,7 +1946,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											>
 												<input
 													type="radio"
-													name="tailscale-roam-via"
+													name="remote-roam-via"
 													checked={!viaIsNetbird && via === "tailnet"}
 													disabled={!tailnetOn}
 													onChange={() => {
@@ -1972,7 +1972,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											>
 												<input
 													type="radio"
-													name="tailscale-roam-via"
+													name="remote-roam-via"
 													checked={!viaIsNetbird && via === "opentunnel"}
 													disabled={!tunnelOn}
 													onChange={() => {
@@ -1998,7 +1998,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											>
 												<input
 													type="radio"
-													name="tailscale-roam-via"
+													name="remote-roam-via"
 													checked={viaIsNetbird}
 													disabled={!netbirdOn}
 													onChange={() => {
@@ -2055,7 +2055,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												>
 													<input
 														type="radio"
-														name="tailscale-roam-kind"
+														name="remote-roam-kind"
 														checked={kind === value}
 														disabled={why !== ""}
 														onChange={() => {

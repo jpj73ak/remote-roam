@@ -5,14 +5,8 @@
 // access kind's control decides who reaches it.
 
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-
-/** The plugin's cache root: `$TAILSCALE_ROAM_CACHE` when set (tests), else `~/.cache/pi-tailscale-roam`. */
-function cacheRoot(): string {
-	const set = process.env.TAILSCALE_ROAM_CACHE;
-	return set !== undefined && set !== "" ? set : join(homedir(), ".cache", "pi-tailscale-roam");
-}
+import { cacheRoot } from "./cache.ts";
 
 /** Where this Pi's NetBird service-user token lives: one small file, private to the server's user. */
 function configPath(): string {

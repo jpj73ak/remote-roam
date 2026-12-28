@@ -1,4 +1,4 @@
-# Tailscale Roam
+# Remote Roam
 
 [![Buy me a beer](https://img.shields.io/badge/🍺-Buy_me_a_beer-FF5E5B?logo=ko-fi&logoColor=white&labelColor=555555)](https://ko-fi.com/jpj73ak)
 
@@ -46,7 +46,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     panel shows the address, the guest's one line (`tailcat forward --open-browser <address> 0:<port>`), its QR
     code and the access log (node key; via DERP or direct). It closes of itself at its time and dies with Pi
     Roam's shutdown; a second start replaces the first. The ledger notes a bridge row — never the address. The
-    binary is looked for at `$TAILCAT_BIN`, `~/.cache/pi-tailscale-roam/tailcat`, then `PATH` (static builds on
+    binary is looked for at `$TAILCAT_BIN`, `~/.cache/pi-remote-roam/tailcat`, then `PATH` (static builds on
     tailcat's GitHub releases; the cache copy is the fallback).
   - **OpenTunnel** — a public HTTPS address with **no Tailscale account and no guest software**:
     [`opentunnel`](https://github.com/anomalyco/opentunnel) (v0.7.0) runs a **blind TLS tunnel** to this Pi — the
@@ -61,8 +61,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     old one dies at once); **Stop OpenTunnel** closes it now. It closes
     of itself at its time and dies with Pi Roam's shutdown. **Download opentunnel (3 MB)** fetches this plugin's
     own copy from GitHub releases and checks it against the release's `SHA256SUMS` (or put the binary at
-    `$OPENTUNNEL_BIN`, `~/.cache/pi-tailscale-roam/opentunnel/opentunnel`, or `PATH`). The plugin runs it against
-    its own XDG directories under `~/.cache/pi-tailscale-roam/opentunnel/` (0700/0600) and with a `PATH` holding
+    `$OPENTUNNEL_BIN`, `~/.cache/pi-remote-roam/opentunnel/opentunnel`, or `PATH`). The plugin runs it against
+    its own XDG directories under `~/.cache/pi-remote-roam/opentunnel/` (0700/0600) and with a `PATH` holding
     no service manager, so it never installs a login service. While the door is open Pi Roam admits its live route
     hosts (no Settings step); the host is in certificate transparency logs, the random route is not. The ledger
     keeps the tunnel's own host and **never the random route**.
@@ -169,7 +169,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `opentunnel-revoke` remain for one OpenTunnel route.
 - **The PWA.** Every page's head gets a web app manifest, icons, a theme color and a service worker:
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
-- **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
+- **The tools** (`api("remote__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
   `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `extend` / `install`),
   `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
@@ -220,7 +220,7 @@ finding and rewrite before pushing.
   sign-in page, and the door's host is in certificate transparency logs. The random route names (64 bits each)
   are the private part: not in CT, **never in the ledger**, and each one dies when revoked, rotated, stopped, at
   the door's closing time, or on shutdown. TLS terminates in this process with a key only it holds
-  (`~/.cache/pi-tailscale-roam/opentunnel/data`, 0600): the relay sees the hostname, visitor addresses, volume and
+  (`~/.cache/pi-remote-roam/opentunnel/data`, 0600): the relay sees the hostname, visitor addresses, volume and
   timing — not plaintext. The plugin runs `opentunnel` with its own XDG directories and a `PATH` without
   `systemctl`/`launchctl`, so no login service is registered; the door closes on its timer, Pi Roam's shutdown,
   and (after a crash or reload) when the plugin loads — past its time, or with its service gone, its addresses are
@@ -229,7 +229,7 @@ finding and rewrite before pushing.
   decides). The Download button pins a release and verifies its `SHA256SUMS` before anything is unpacked.
 - The **NetBird door** listens only on this Pi's own NetBird address, and only on your mesh: the TLS listener
   terminates in this process with a **self-signed** certificate the plugin made for that address with `openssl`
-  (kept in its cache under `~/.cache/pi-tailscale-roam/netbird-door/`, the key 0600), then forwards to Pi Roam's
+  (kept in its cache under `~/.cache/pi-remote-roam/netbird-door/`, the key 0600), then forwards to Pi Roam's
   loopback listener — Pi Roam itself still never rebinds. Browsers warn once per device about the certificate
   (**Advanced → Proceed**); the traffic itself rides the NetBird WireGuard tunnel. Pi Roam admits the door's
   `<address>:<port>` host only **while the door is open**, and the door opens only when this Pi is a peer on
@@ -240,7 +240,7 @@ finding and rewrite before pushing.
 From the Plugins page: **Add plugin** → this package's npm name — or from a terminal:
 
 ```sh
-pi-roam plugin install npm:tailscale-roam
+pi-roam plugin install npm:remote-roam
 ```
 
 Then, once:
@@ -258,8 +258,16 @@ can't unpack npm sources. Clone this repository into the Pi's family plugin fold
 it), then start the Pi:
 
 ```sh
-git clone https://github.com/jpj73ak/tailscale-roam.git ~/.config/pi/plugins/tailscale-roam
+git clone https://github.com/jpj73ak/remote-roam.git ~/.config/pi/plugins/remote-roam
 ```
+
+**Upgrading from Tailscale Roam:** the Pi Roam plugin is now named `remote.roam` (was `tailscale.roam`). Pi Roam
+keys a plugin's stored data by its plugin name, so the renamed plugin starts with fresh data — the access thing
+is seeded anew, and the old link ledger and who's-who notes are not carried over (the old rows stay in the
+database, unused). Everything outside the database keeps working: the old cache dir is still used, so the NetBird
+configuration, the NetBird door's certificate, the OpenTunnel state and the tailcat binary need no move. New
+installs use `~/.cache/pi-remote-roam`; the cache is set by `REMOTE_ROAM_CACHE`, with `TAILSCALE_ROAM_CACHE`
+still honoured.
 
 ## Requirements
 
@@ -267,10 +275,10 @@ git clone https://github.com/jpj73ak/tailscale-roam.git ~/.config/pi/plugins/tai
 - Tailscale installed and logged in on the machine (`tailscale` on the server's PATH).
 - For the tailcat bridge only: the `tailcat` binary — a static build from
   [tailscale/tailcat](https://github.com/tailscale/tailcat) releases — at `$TAILCAT_BIN`,
-  `~/.cache/pi-tailscale-roam/tailcat`, or on `PATH`. Everything else works without it.
+  `~/.cache/pi-remote-roam/tailcat`, or on `PATH`. Everything else works without it.
 - For the OpenTunnel door only: the `opentunnel` binary (v0.7.0 static build from
   [anomalyco/opentunnel](https://github.com/anomalyco/opentunnel) releases, Linux or macOS, x64 or arm64) — the
-  panel's **Download** button installs a checksum-verified copy into `~/.cache/pi-tailscale-roam/opentunnel/`, or
+  panel's **Download** button installs a checksum-verified copy into `~/.cache/pi-remote-roam/opentunnel/`, or
   put it at `$OPENTUNNEL_BIN` or on `PATH`. Needs outbound HTTPS (and a WebSocket) to `opentunnel.xyz`
   (or a self-hosted server named by `OPENTUNNEL_API`). Everything else works without it.
 
@@ -280,7 +288,7 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 
 ## Status
 
-0.2.5, experimental: tested on one Linux machine against Tailscale 1.106, tailcat 0.8.0 and opentunnel 0.7.0,
+0.3.0, experimental: tested on one Linux machine against Tailscale 1.106, tailcat 0.8.0 and opentunnel 0.7.0,
 with one tailnet. The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the
 bridge's and the OpenTunnel door's) are the parts a second machine would test best. Issues and PRs welcome — see
 [CHANGELOG.md](CHANGELOG.md) for what changed.

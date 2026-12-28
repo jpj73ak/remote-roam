@@ -37,7 +37,7 @@ it("the worker script's route streams exactly its size, then ends", async () => 
 	// The whole body assembles to the script, once — no repetition.
 	const text = new TextDecoder().decode(new Uint8Array(body));
 	assert.equal(text.length, answer.size);
-	assert.ok(text.startsWith("// pi-tailscale-roam: the app shell's worker"));
+	assert.ok(text.startsWith("// pi-remote-roam: the app shell's worker"));
 	// A mid-body ranged read cuts from its offset, not the whole body again.
 	const mid = await answer.read(Math.floor(answer.size / 2), 8);
 	const whole = new TextDecoder().decode(new Uint8Array(body));

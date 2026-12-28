@@ -3,8 +3,8 @@
 
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { cacheRoot } from "./cache.ts";
 import type { PeerData } from "./contract.ts";
 
 /** How long one `tailscale` call may take. */
@@ -93,14 +93,20 @@ export async function funnelIsOn(): Promise<boolean | undefined> {
 	}
 }
 
+/** The marker file's directory: the plugin's cache root (the funnel's marker lives there). */
+function markerDir(): string {
+	return cacheRoot();
+}
+
 /** The marker file: the funnel the plugin opened, and when it closes (`null` with none). */
-const MARKER_DIR = join(homedir(), ".cache", "pi-tailscale-roam");
-const MARKER = join(MARKER_DIR, "funnel.json");
+function markerPath(): string {
+	return join(markerDir(), "funnel.json");
+}
 
 /** Reads the marker: the funnel's expiry (epoch ms), or `null` with no marker. */
 export function markerRead(): number | null {
 	try {
-		const json = JSON.parse(readFileSync(MARKER, "utf8")) as { until?: unknown };
+		const json = JSON.parse(readFileSync(markerPath(), "utf8")) as { until?: unknown };
 		return typeof json.until === "number" && Number.isFinite(json.until) ? json.until : null;
 	} catch {
 		return null;
@@ -110,8 +116,8 @@ export function markerRead(): number | null {
 /** Writes the marker: the funnel the plugin opened closes at `until` (epoch ms). */
 export function markerWrite(until: number): void {
 	try {
-		mkdirSync(MARKER_DIR, { recursive: true });
-		writeFileSync(MARKER, JSON.stringify({ until }), { mode: 0o600 });
+		mkdirSync(markerDir(), { recursive: true });
+		writeFileSync(markerPath(), JSON.stringify({ until }), { mode: 0o600 });
 	} catch {
 		// No marker then: the in-process timer still closes the funnel.
 	}
@@ -120,7 +126,7 @@ export function markerWrite(until: number): void {
 /** Takes the marker away (the funnel is closed or was never the plugin's). */
 export function markerClear(): void {
 	try {
-		rmSync(MARKER, { force: true });
+		rmSync(markerPath(), { force: true });
 	} catch {
 		// gone already
 	}

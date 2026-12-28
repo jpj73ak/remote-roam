@@ -6,15 +6,23 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { cacheRoot } from "./cache.ts";
 
 /** The plugin's own cache folder (the funnel's marker lives here too). */
-const CACHE_DIR = join(homedir(), ".cache", "pi-tailscale-roam");
+function cacheDir(): string {
+	return cacheRoot();
+}
+
 /** This plugin's own copy of the tailcat binary: where one is put, the fallback when none is on PATH. */
-const BIN_COPY = join(CACHE_DIR, "tailcat");
+function binCopy(): string {
+	return join(cacheDir(), "tailcat");
+}
+
 /** The bridge the plugin started and when it closes: its memory across a reload or crash of Pi Roam. */
-const MARKER = join(CACHE_DIR, "bridge.json");
+function markerPath(): string {
+	return join(cacheDir(), "bridge.json");
+}
 /** How long `tailcat serve` may take to print its address. */
 const START_TIMEOUT_MS = 20_000;
 /** Access-log lines kept. */
@@ -48,7 +56,7 @@ export type BridgeReading = {
 export function tailcatBin(): string | undefined {
 	const set = process.env.TAILCAT_BIN;
 	if (set !== undefined && set !== "" && existsSync(set)) return set;
-	if (existsSync(BIN_COPY)) return BIN_COPY;
+	if (existsSync(binCopy())) return binCopy();
 	for (const dir of (process.env.PATH ?? "").split(delimiter)) {
 		if (dir === "") continue;
 		const candidate = join(dir, "tailcat");
@@ -64,8 +72,8 @@ export function guestCommand(address: string, port: number): string {
 
 function writeMarker(pid: number | undefined, address: string, expiresAt: number): void {
 	try {
-		mkdirSync(CACHE_DIR, { recursive: true });
-		writeFileSync(MARKER, JSON.stringify({ pid: pid ?? 0, address, expiresAt }), { mode: 0o600 });
+		mkdirSync(cacheDir(), { recursive: true });
+		writeFileSync(markerPath(), JSON.stringify({ pid: pid ?? 0, address, expiresAt }), { mode: 0o600 });
 	} catch {
 		// No marker then: the in-process timer still closes the bridge.
 	}
@@ -73,7 +81,7 @@ function writeMarker(pid: number | undefined, address: string, expiresAt: number
 
 function clearMarker(): void {
 	try {
-		rmSync(MARKER, { force: true });
+		rmSync(markerPath(), { force: true });
 	} catch {
 		// gone already
 	}
@@ -125,9 +133,7 @@ export function readBridge(): BridgeReading {
 export async function startBridge(port: number, durationMs: number): Promise<BridgeReading> {
 	const bin = tailcatBin();
 	if (bin === undefined) {
-		throw new Error(
-			"tailcat is not installed: put the `tailcat` binary on PATH or in ~/.cache/pi-tailscale-roam/tailcat",
-		);
+		throw new Error(`tailcat is not installed: put the \`tailcat\` binary on PATH or in ${binCopy()}`);
 	}
 	stopBridge();
 	const child = spawn(bin, ["serve", "--json", "--key=new", "--log", String(port)], {
@@ -216,7 +222,7 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
  */
 export function killStaleBridge(): void {
 	try {
-		const json = JSON.parse(readFileSync(MARKER, "utf8")) as { pid?: unknown };
+		const json = JSON.parse(readFileSync(markerPath(), "utf8")) as { pid?: unknown };
 		const pid = typeof json.pid === "number" && Number.isFinite(json.pid) ? json.pid : 0;
 		if (pid > 0) {
 			try {

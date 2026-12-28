@@ -1,6 +1,6 @@
 # Accessibility Statement
 
-tailscale-roam adds ways in to a [Pi Roam](https://github.com/earendil-works) server: Serve over the
+Remote Roam adds ways in to a [Pi Roam](https://github.com/earendil-works) server: Serve over the
 tailnet's MagicDNS hostname, a dead-man's-switch Funnel for guests, a tailcat bridge, an OpenTunnel
 door (public HTTPS with per-link addresses), a self-hosted NetBird network (status, peers, its door,
 one-off setup keys), the people here with the owner's names for them, a link ledger, recovery
@@ -87,7 +87,7 @@ conventions of the platform's built-in panels.
 
 If something in this plugin's panel or PWA additions is hard or impossible to use with your
 assistive technology, please open a bug report
-(<https://github.com/jpj73ak/tailscale-roam/issues/new?template=bug_report.md>) and say what you
+(<https://github.com/jpj73ak/remote-roam/issues/new?template=bug_report.md>) and say what you
 were trying to do, the assistive technology and browser you use, and what happened instead.
 
 Security-sensitive accessibility problems can be reported privately per `SECURITY.md`. Fixes for

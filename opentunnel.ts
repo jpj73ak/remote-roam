@@ -17,7 +17,6 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
-import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import {
 	arr,
@@ -32,17 +31,12 @@ import {
 	union,
 	type Watchable,
 } from "@earendil-works/pi-roam/v1";
+import { cacheRoot } from "./cache.ts";
 import { LinkId } from "./contract.ts";
 import { roamPlugin } from "./plugin.ts";
 
 /** The one profile the plugin keeps: one tunnel per Pi. */
 const PROFILE = "pi";
-
-/** The plugin's cache root: `$TAILSCALE_ROAM_CACHE` when set (tests), else `~/.cache/pi-tailscale-roam`. */
-function cacheRoot(): string {
-	const set = process.env.TAILSCALE_ROAM_CACHE;
-	return set !== undefined && set !== "" ? set : join(homedir(), ".cache", "pi-tailscale-roam");
-}
 
 /** The plugin's own root for OpenTunnel: its XDG dirs, its copy of the binary, its empty PATH directory. */
 function otRoot(): string {

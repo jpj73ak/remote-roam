@@ -4,4 +4,4 @@
 import { plugin } from "@earendil-works/pi-roam/v1";
 
 // The maker of the plugin's names.
-export const roamPlugin = plugin("tailscale.roam");
+export const roamPlugin = plugin("remote.roam");

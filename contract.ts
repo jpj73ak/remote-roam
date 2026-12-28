@@ -1,4 +1,4 @@
-// The access kind (`tailscale.roam.access`): the one seeded thing that holds this Pi's Tailscale state — its
+// The access kind (`remote.roam.access`): the one seeded thing that holds this Pi's Tailscale state — its
 // MagicDNS name, whether Serve and Funnel are on, when the funnel closes, and the last snapshot of the tailnet's
 // peers. Both ticks are Admin's alone: the state names this Pi's addresses and every device on the tailnet, so a
 // Viewer, Participant or Editor is not given a tick of the kind — they neither see the thing listed nor read it.
@@ -25,7 +25,7 @@ import {
 import { messages } from "./messages.ts";
 import { roamPlugin } from "./plugin.ts";
 
-/** The kind's one view (`tailscale.roam.access`). */
+/** The kind's one view (`remote.roam.access`). */
 export const AccessView = roamPlugin.view("access");
 
 /** One tailnet peer as the snapshot keeps it. */
@@ -128,7 +128,7 @@ export const LinkAnswer = obj({
 export type LinkData = Static<typeof LinkAnswer>;
 
 /** A link's id in the ledger: a UUIDv7 made when it is minted, never any of the link's secret. */
-export type LinkId = Brand<string, "tailscale.roam.link">;
+export type LinkId = Brand<string, "remote.roam.link">;
 export const LinkId = str<LinkId>();
 
 /**
@@ -574,7 +574,7 @@ export const RecoveryAnswer = obj({
 export type RecoveryData = Static<typeof RecoveryAnswer>;
 
 /**
- * The owner's recovery remote (`tailscale.roam.sign-in-recovery`): native sign-in links for an EXISTING person's
+ * The owner's recovery remote (`remote.roam.sign-in-recovery`): native sign-in links for an EXISTING person's
  * row, for the moment every browser they signed in with is gone. Stock Pi Roam mints a person's device link only
  * from one of that person's own signed-in browsers (`MySignIns.linkDevice`), so a person locked out of all of them
  * has no way back in without a duplicate person row. This remote mints through Pi Roam's own `DeviceLinks` store

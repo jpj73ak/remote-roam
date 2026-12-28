@@ -1,3 +1,18 @@
+## [0.3.0] — 2026-12-28
+
+### Changed
+
+- **The project is renamed Remote Roam.** "Tailscale Roam" becomes **Remote Roam** — npm package
+  `remote-roam`, Pi Roam plugin `remote.roam`, GitHub repo `jpj73ak/remote-roam` — because it does far more
+  than Tailscale. The panel keeps its name, **Remote Access**, with its four tabs unchanged. Pi Roam keys a
+  plugin's stored data by its plugin name, so the renamed plugin starts fresh: the access thing is seeded anew
+  and the old link ledger and who's-who notes are not carried over (the old rows stay in the database, unused).
+  Everything outside the database keeps working — the old cache dir (`~/.cache/pi-tailscale-roam`) is still
+  used, so the NetBird configuration, the door certificate, the OpenTunnel state and the tailcat binary need no
+  move; new installs use `~/.cache/pi-remote-roam`. The cache is set by `REMOTE_ROAM_CACHE`, with
+  `TAILSCALE_ROAM_CACHE` still honoured. The access thing's old seed name "Tailscale access" becomes "Remote
+  Access" on load (that part already shipped in 0.2.5).
+
 ## [0.2.5] — 2026-12-28
 
 ### Added
