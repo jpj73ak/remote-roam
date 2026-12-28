@@ -11,6 +11,7 @@ import {
 	type PersonId,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	ThingsList,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -22,12 +23,14 @@ import {
 	PublicAddresses,
 	RolePersons,
 	ServerRuntime,
+	Things,
 	thingServer,
 } from "@earendil-works/pi-roam/v1/server";
 import QRCode from "qrcode";
 import { ICONS } from "./assets.ts";
 import { killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
 import {
+	ACCESS_KIND,
 	type AccessId,
 	AccessKind,
 	type BridgeStateData,
@@ -1416,6 +1419,20 @@ self.addEventListener("activate", function (event) {
 
 // --- The facet -------------------------------------------------------------
 
+/** The access thing was seeded "Tailscale access" before 0.2.5; a seed's name sticks once the thing is made, so the
+ *  old seed name is put right to "Remote Access" once on load. Only that exact name is renamed — a name the owner
+ *  gave the thing themselves stays as it is. */
+export async function renameLegacyAccessThing(ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	const listed = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: ACCESS_KIND, from: "" });
+	const watching = await listed.list.watch(ctx);
+	const rows = watching.value.rows;
+	await watching.stop();
+	const old = rows.find((row) => !row.hidden && row.name === "Tailscale access");
+	if (old === undefined) return;
+	const things = await ctx.get(Things, {});
+	await things.rename({ thing: old.thing, name: "Remote Access" }, ctx);
+}
+
 export default defineFacet((host) => {
 	serveStore(host);
 	serveLedger(host);
@@ -1432,6 +1449,18 @@ export default defineFacet((host) => {
 		} catch {
 			// The door is reconciled again on the next check; nothing here may fail the access thing.
 		}
+	});
+	// The access thing's name before 0.2.5 was "Tailscale access": its seed name is put right to "Remote Access" on
+	// load (a name the owner gave it is never touched).
+	host.serve(roamPlugin.local("legacy-name", { version: 1, params: {}, members: {} }), (_params, self) => {
+		self.onLive(async (ctx) => {
+			try {
+				await renameLegacyAccessThing(ctx);
+			} catch {
+				// The name is tried again on the next load; nothing here may fail the access thing.
+			}
+		});
+		return {};
 	});
 	// The OpenTunnel door's reach: references for its helpers, the host names Pi Roam's HTTP admission follows while
 	// the door is open (a Host neither loopback nor contributed is refused), and the load-time reconcile.
