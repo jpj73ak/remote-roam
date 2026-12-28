@@ -34,9 +34,10 @@ const previousCache = process.env.TAILSCALE_ROAM_CACHE;
 process.env.TAILSCALE_ROAM_CACHE = CACHE;
 
 after(async () => {
+	// Clear the temp cache's config BEFORE restoring the real cache path — or the clear would hit the real file.
+	clearNetbirdConfig();
 	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
 	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
-	clearNetbirdConfig();
 	rmSync(DIR, { recursive: true, force: true });
 });
 
