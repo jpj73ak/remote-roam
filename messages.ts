@@ -6,11 +6,14 @@ export const messages = roamPlugin.messages({
 	en: {
 		kindTitle: "Remote Access",
 		view: "Overview",
+		linksKindTitle: "Links & QR",
+		viewLinks: "Links & QR",
+		peopleKindTitle: "People",
+		viewPeople: "People",
 		tabsLabel: "Remote Access sections",
 		tabTailscale: "Tailscale",
 		tabOpenTunnel: "OpenTunnel",
 		tabNetBird: "NetBird",
-		tabPeopleLinks: "People & links",
 		tickRead: "Read",
 		tickControl: "Control",
 		// The view.
@@ -64,10 +67,10 @@ export const messages = roamPlugin.messages({
 		inviteUrlHint: "paste a Share invite link (its row's Show link) — rewritten onto the address chosen above",
 		madeFor: "{what} for {who} · opens on {via}",
 		ledgerRevoke: "Revoke",
-		ledgerDoorNote: "stop or rotate it in the OpenTunnel tab",
+		ledgerDoorNote: "stop or rotate it on the Remote Access page, in its OpenTunnel tab",
 		ledgerInviteNote: "revoke it in Share",
 		tunnelMakeInLinks:
-			"Sign someone in or invite a newcomer: use People & links → Links & QR — choose OpenTunnel there as where it opens.",
+			"Sign someone in or invite a newcomer: open the Links & QR page and choose OpenTunnel there as where it opens.",
 		// The link ledger: who each link or QR is for, the door it travels, and where it stands.
 		inviteFor: "Who is this for?",
 		inviteForPlaceholder: "e.g. Real Name (Member)",
@@ -110,6 +113,19 @@ export const messages = roamPlugin.messages({
 		whoPlaceholder: "Who they are, e.g. Real Name",
 		whoSave: "Save",
 		whoLink: "Sign-in link",
+		// Adding a person: an invite link for someone new, on a chosen door.
+		addPersonTitle: "Add a person",
+		addPersonLine:
+			"Invite someone new to this Pi: name them, pick the role they join with and the door their invite link opens on, and send them the link and its QR.",
+		addPersonMake: "Make invite link",
+		addPersonHint: "They appear in Who's who once they open the link and sign in.",
+		addPersonNoDoor:
+			"No door is open for an invite link yet — turn on Serve, start OpenTunnel, or open the NetBird door.",
+		// Invited but not yet joined: a live invite link whose person has not signed in.
+		pendingTitle: "Invited — not yet joined",
+		pendingLine:
+			"Invite links made for someone who has not opened theirs yet (their secret address is never stored here, so there is nothing to copy). An OpenTunnel invite is revoked here; a tailnet or NetBird one in its Share dialog.",
+		pendingRevoke: "Revoke",
 		// Ways in: the tailnet, the public funnel, the tailcat bridge and OpenTunnel, as four doors.
 		waysInTitle: "Ways in",
 		waysInLine:
@@ -205,7 +221,7 @@ export const messages = roamPlugin.messages({
 		netbirdForgetLine: "The plugin forgets the URL and token. The NetBird stack itself keeps running.",
 		netbirdTitle: "NetBird",
 		netbirdLine:
-			"Your self-hosted NetBird network: this Pi's place on it, the door it opens here, its peers, and a Remove beside each. Setup keys to join a device are made in People & links → Links & QR.",
+			"Your self-hosted NetBird network: this Pi's place on it, the door it opens here, its peers, and a Remove beside each. Setup keys to join a device are made on the Links & QR page.",
 		netbirdSelfOn: "This Pi is on the network as {name} at {address}",
 		netbirdSelfOff: "This Pi is not on the NetBird network",
 		netbirdSelfOffHint:
@@ -213,7 +229,7 @@ export const messages = roamPlugin.messages({
 		netbirdPeersTitle: "Peers",
 		netbirdPeersPending: "Reading the peers…",
 		netbirdPeersNotReady: "the peers show once a check reaches the server — press Test",
-		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (People & links → Links & QR).",
+		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (see Links & QR).",
 		netbirdDoorAddress: "NetBird door address",
 		netbirdDoorLine:
 			"Pi Roam is reachable over your NetBird network at this address. Your browser shows a certificate warning once — it is this plugin's own certificate.",

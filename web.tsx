@@ -1,6 +1,7 @@
-// The access thing on the page: one panel for everything — this Pi's tailnet address and its ways in (Serve, the
-// public funnel), the people here (who the owner says they are, a recovery sign-in link, remove), links and their QR
-// codes (with who each is for), the link ledger, and the tailnet's peers. Configuration: one in Pi, on Settings.
+// The access thing on the page: the Remote Access panel (this Pi's tailnet address and its ways in — Serve, the public
+// funnel, the bridge, OpenTunnel, NetBird — and the tailnet's peers), and beside it two pages of its own: Links & QR
+// (the link builder and the link ledger) and People (who's who, adding a person, invites not yet joined). Each is its
+// own seeded thing on Settings, while their data and actions stay on the access thing. Configuration: one in Pi each.
 
 import {
 	Button,
@@ -24,7 +25,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
+	GroupIcon,
 	LanIcon,
+	LinkIcon,
 	type ThingViewProps,
 	thingPage,
 	useAction,
@@ -44,10 +47,14 @@ import {
 	type LedgerEntryData,
 	type LinkData,
 	type LinkId,
+	LinksKind,
+	LinksView,
 	type LinkVia,
 	type NetbirdKeyAnswerData,
 	type NetbirdPeerData,
 	type NetbirdStatusData,
+	PeopleKind,
+	PeopleView,
 	type StatusData,
 	type TunnelStateData,
 	type WhoRowData,
@@ -67,6 +74,12 @@ export const ACCESS_READ = [
 	"updatedAt",
 	"lastError",
 ] as const;
+
+/** What the Links & QR page reads of its own thing: nothing — its data lives on the access thing. */
+export const LINKS_READ = [] as const;
+
+/** What the People page reads of its own thing: nothing — its data lives on the access thing. */
+export const PEOPLE_READ = [] as const;
 
 // --- The panel's own bits of design ----------------------------------------
 
@@ -170,6 +183,34 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		views: [
 			{ id: AccessView, title: messages.message("view"), area: "main", component: AccessScreen, read: ACCESS_READ },
+		],
+	});
+	thingPage(self, LinksKind, {
+		title: messages.message("linksKindTitle"),
+		icon: LinkIcon,
+		configuration: true,
+		views: [
+			{
+				id: LinksView,
+				title: messages.message("viewLinks"),
+				area: "main",
+				component: LinksScreen,
+				read: LINKS_READ,
+			},
+		],
+	});
+	thingPage(self, PeopleKind, {
+		title: messages.message("peopleKindTitle"),
+		icon: GroupIcon,
+		configuration: true,
+		views: [
+			{
+				id: PeopleView,
+				title: messages.message("viewPeople"),
+				area: "main",
+				component: PeopleScreen,
+				read: PEOPLE_READ,
+			},
 		],
 	});
 	// The guest funnel, right in the Share dialog where a guest's link is made.
@@ -757,22 +798,12 @@ function PeopleSection({
 	);
 }
 
-/** The access panel (Remote Access): four tabs — Tailscale (the address, Ways in, the tailnet peers), OpenTunnel (its door line and door), NetBird (its line and section), and People & links (the people, links and QR codes, the ledger). */
+/** The access panel (Remote Access): three tabs — Tailscale (the address, Ways in, the tailnet peers), OpenTunnel (its door line and door), and NetBird (its line and section). Links & QR and People are pages of their own. */
 function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>) {
 	const { t } = useMessages(messages);
 	const status = held.data as StatusData;
 	const control = held.can.control;
 	const action = useAction(held);
-	const link = useAction(held);
-	const ledgerRead = useAction(held);
-	// `overlap`: a reload while one is out (a mint's reload racing the first load) still runs; the newest wins.
-	const readLedger = ledgerRead.overlap;
-	const relabelAction = useAction(held);
-	const relabelRun = relabelAction.run;
-	const whoRead = useAction(held);
-	const readWho = whoRead.overlap;
-	const aliasAction = useAction(held);
-	const aliasRun = aliasAction.run;
 	const bridgeRead = useAction(held);
 	const readBridge = bridgeRead.overlap;
 	const bridgeAction = useAction(held);
@@ -793,30 +824,14 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const netbirdRemoveRun = netbirdRemoveAction.overlap;
 	const revokeAction = useAction(held);
 	const revokeRun = revokeAction.overlap;
-	const removeAction = useAction(held);
-	const removeRun = removeAction.overlap;
 	const [tab, setTab] = useState("tailscale");
-	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
-	const [makeError, setMakeError] = useState<string | null>(null);
-	const [viaChoice, setViaChoice] = useState<LinkVia | "netbird" | undefined>(undefined);
-	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url" | "setup-key">("signin");
-	const [signWho, setSignWho] = useState("");
-	const [inviteUrl, setInviteUrl] = useState("");
-	const [inviteFor, setInviteFor] = useState("");
-	const [invitePerson, setInvitePerson] = useState("");
-	const [inviteNewFor, setInviteNewFor] = useState("");
-	const [inviteNewRole, setInviteNewRole] = useState<InviteRole>("participant");
-	const [ledger, setLedger] = useState<readonly LedgerEntryData[] | undefined>(undefined);
-	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
-	const [removing, setRemoving] = useState<LinkId | undefined>(undefined);
-	const [clearing, setClearing] = useState(false);
-	const [who, setWho] = useState<readonly WhoRowData[] | undefined>(undefined);
 	const [bridge, setBridge] = useState<BridgeStateData | undefined>(undefined);
 	const [bridgeFor, setBridgeFor] = useState("");
 	const [bridgeError, setBridgeError] = useState<string | null>(null);
 	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
 	const [tunnelFor, setTunnelFor] = useState("");
 	const [tunnelError, setTunnelError] = useState<string | null>(null);
+	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
 	// NetBird: the part lives in no stored row — `netbirdCheck` answers it fresh — so the panel keeps the last answer
 	// itself. The token stays in its input alone, cleared the moment the save leaves; nothing else ever holds it.
 	const [nb, setNb] = useState<NetbirdStatusData | undefined>(undefined);
@@ -828,26 +843,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [nbPeers, setNbPeers] = useState<readonly NetbirdPeerData[] | undefined>(undefined);
 	const [nbArmed, setNbArmed] = useState<string | undefined>(undefined);
 	const [nbRemoving, setNbRemoving] = useState<string | undefined>(undefined);
-	const [nbKeyFor, setNbKeyFor] = useState("");
-	const [nbKey, setNbKey] = useState<{ readonly who: string; readonly data: NetbirdKeyAnswerData } | undefined>(
-		undefined,
-	);
-	const reloadLedger = useCallback(async () => {
-		if (control === undefined) return;
-		const answer = await readLedger((ctx) => control.ledger({}, ctx));
-		if (answer.kind === "done") setLedger(answer.value);
-	}, [control, readLedger]);
-	useEffect(() => {
-		if (control !== undefined) void reloadLedger();
-	}, [control, reloadLedger]);
-	const reloadWho = useCallback(async () => {
-		if (control === undefined) return;
-		const answer = await readWho((ctx) => control.who({}, ctx));
-		if (answer.kind === "done") setWho(answer.value);
-	}, [control, readWho]);
-	useEffect(() => {
-		if (control !== undefined) void reloadWho();
-	}, [control, reloadWho]);
 	const reloadBridge = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readBridge((ctx) => control.bridge({}, ctx));
@@ -866,7 +861,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (answer.kind === "done") {
 			setBridge(answer.value);
 			setBridgeFor("");
-			void reloadLedger();
 		} else if (answer.kind === "failed") {
 			setBridgeError(answer.error);
 		}
@@ -896,7 +890,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
 			setTunnelFor("");
-			void reloadLedger();
 			void reloadTunnel();
 		} else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
@@ -906,7 +899,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		const answer = await tunnelRun((ctx) => control.tunnelStop({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
-			void reloadLedger();
 			void reloadTunnel();
 		} else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
@@ -916,7 +908,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		const answer = await tunnelRun((ctx) => control.tunnelExtend({ duration }, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
-			void reloadLedger();
 		} else if (answer.kind === "failed") {
 			setTunnelError(answer.error);
 		}
@@ -927,7 +918,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		const answer = await tunnelRun((ctx) => control.tunnelRotate({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
-			void reloadLedger();
 			void reloadTunnel();
 		} else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
@@ -972,11 +962,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			setNbForgetting(false);
 			setNbPeers(undefined);
 			setNbArmed(undefined);
-			// A NetBird choice nowhere valid any more falls back to the doors that stand.
-			setViaChoice((choice) => (choice === "netbird" ? undefined : choice));
-			setKind((value) => (value === "setup-key" ? "signin" : value));
-			setMade(undefined);
-			setNbKey(undefined);
 		} else if (answer.kind === "failed") {
 			setNbError(answer.error);
 		}
@@ -1005,103 +990,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			setNbError(answer.error);
 		}
 	};
-	// Links & QR: one builder — where a link opens (its door), then what it is. The chosen door and kind are shown as
-	// radio groups with their addresses, and the caption above the result names both.
-	const tailnetOn = status.hostname !== "" && (status.serveOn || status.funnelOn);
-	const tunnelOn = tunnel?.on === true;
-	// NetBird counts as a door of its own once configured, and through its door once this Pi is a peer on the
-	// network (nb.door): then sign-in links and invites open on the door's own address, not only setup keys.
+	// NetBird counts as set up once a check has saved a configuration: its section shows in its tab.
 	const netbirdOn = nb !== undefined && nb.state !== "unset";
-	const netbirdDoorOpen = nb?.door.open === true;
-	const netbirdDoorOrigin = nb?.door.origin ?? "";
-	const viaIsNetbird = viaChoice === "netbird" && netbirdOn;
-	const via: LinkVia = viaIsNetbird
-		? "netbird"
-		: viaChoice === "tailnet" && tailnetOn
-			? "tailnet"
-			: viaChoice === "opentunnel" && tunnelOn
-				? "opentunnel"
-				: tunnelOn
-					? "opentunnel"
-					: "tailnet";
-	// A setup key still needs a check that reached NetBird; a link through the door needs the door open.
-	const viaOn = viaIsNetbird
-		? kind === "setup-key"
-			? nb?.state === "ready"
-			: netbirdDoorOpen
-		: via === "opentunnel"
-			? tunnelOn
-			: tailnetOn;
-	const viaWord = (choice: LinkVia) =>
-		choice === "opentunnel" ? t("viaOpenTunnel") : choice === "netbird" ? t("netbirdVia") : t("viaTailnet");
-	const showMade = (what: string, who: string, data: LinkData) =>
-		setMade({
-			caption: t("madeFor").replace("{what}", what).replace("{who}", who).replace("{via}", viaWord(via)),
-			data,
-		});
-	const makeSignIn = async () => {
-		if (control === undefined) return;
-		const picked = signWho === "" ? undefined : people.find((row) => String(row.person) === signWho);
-		const who =
-			picked === undefined
-				? t("signInOwner")
-				: picked.alias === ""
-					? picked.name
-					: `${picked.alias} (${picked.name})`;
-		const answer = await link.run((ctx) =>
-			control.signInLink({ via, ...(signWho === "" ? {} : { person: signWho as PersonId }) }, ctx),
-		);
-		if (answer.kind === "done") {
-			showMade(t("kindSignIn"), who, answer.value);
-			void reloadLedger();
-			void reloadTunnel();
-		}
-	};
-	const makeInviteNew = async () => {
-		if (control === undefined) return;
-		const named = inviteNewFor.trim();
-		const answer = await link.run((ctx) =>
-			control.inviteNewLink({ via, intendedFor: named, role: inviteNewRole }, ctx),
-		);
-		if (answer.kind === "done") {
-			showMade(t("kindInviteNew"), named, answer.value);
-			setInviteNewFor("");
-			void reloadLedger();
-			void reloadTunnel();
-		}
-	};
-	const makeInviteUrl = async () => {
-		if (control === undefined) return;
-		setMakeError(null);
-		const named = inviteFor.trim();
-		const body = {
-			url: inviteUrl.trim(),
-			...(named === "" ? {} : { intendedFor: named }),
-			...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
-		};
-		const answer = await link.run((ctx) =>
-			via === "opentunnel"
-				? control.tunnelLink(body, ctx)
-				: control.inviteLink(via === "netbird" ? { ...body, via: "netbird" as const } : body, ctx),
-		);
-		if (answer.kind === "done") {
-			showMade(t("kindInviteUrl"), named === "" ? t("ledgerUnnamed") : named, answer.value);
-			void reloadLedger();
-			if (via === "opentunnel") void reloadTunnel();
-		}
-	};
-	const makeNetbirdKey = async () => {
-		if (control === undefined) return;
-		const named = nbKeyFor.trim();
-		const answer = await link.run((ctx) => control.netbirdSetupKey({ intendedFor: named }, ctx));
-		if (answer.kind === "done") {
-			// The plain key is shown here this once; it is kept nowhere — not in the ledger, not in any log.
-			setNbKey({ who: named, data: answer.value });
-			setNbKeyFor("");
-			setMade(undefined);
-			void reloadLedger();
-		}
-	};
 	// The NetBird state chip's words, from the last check's part.
 	const netbirdChipOf = (part: NetbirdStatusData): string => {
 		if (part.state === "ready") return t("netbirdChipReady").replace("{n}", String(part.peers));
@@ -1109,8 +999,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (part.state === "unreachable") return t("netbirdChipUnreachable");
 		return t("netbirdChipUnset");
 	};
-	// Revoke: one action for the ledger's rows and the door's own list. `revokeLink` ends the link (an OpenTunnel route,
-	// a tailnet recovery sign-in link, the bridge) and answers its row as it now stands.
+	// Revoke: one action for the door's own per-link addresses. `revokeLink` ends the link and answers its row as it
+	// now stands; the door's state is re-read after, so the dead route leaves its list.
 	const revokeAnyLink = useCallback(
 		async (linkId: LinkId): Promise<boolean> => {
 			if (control === undefined) return false;
@@ -1118,70 +1008,16 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			const answer = await revokeRun((ctx) => control.revokeLink({ link: linkId }, ctx));
 			setRevoking(undefined);
 			if (answer.kind !== "done") return false;
-			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
 			void reloadTunnel();
-			void reloadBridge();
 			return true;
 		},
-		[control, revokeRun, reloadTunnel, reloadBridge],
-	);
-	// Remove: history rows (expired, replaced, revoked) leave the ledger one at a time or all at once; live rows are
-	// refused by the server (revoke them first).
-	const removeAnyLink = useCallback(
-		async (linkId: LinkId): Promise<boolean> => {
-			if (control === undefined) return false;
-			setRemoving(linkId);
-			const answer = await removeRun((ctx) => control.removeLink({ link: linkId }, ctx));
-			setRemoving(undefined);
-			if (answer.kind !== "done") return false;
-			setLedger((rows) => rows?.filter((row) => row.link !== linkId));
-			return true;
-		},
-		[control, removeRun],
-	);
-	const clearHistory = useCallback(async (): Promise<boolean> => {
-		if (control === undefined) return false;
-		const stale = (ledger ?? []).filter((row) => row.state !== "live").map((row) => row.link);
-		setClearing(true);
-		let ok = true;
-		for (const linkId of stale) {
-			const answer = await removeRun((ctx) => control.removeLink({ link: linkId }, ctx));
-			if (answer.kind !== "done") {
-				ok = false;
-				break;
-			}
-			setLedger((rows) => rows?.filter((row) => row.link !== linkId));
-		}
-		setClearing(false);
-		void reloadLedger();
-		return ok;
-	}, [control, ledger, removeRun, reloadLedger]);
-	const saveLabel = useCallback(
-		async (linkId: LinkId, intendedFor: string): Promise<boolean> => {
-			if (control === undefined) return false;
-			const answer = await relabelRun((ctx) => control.relabel({ link: linkId, intendedFor }, ctx));
-			if (answer.kind !== "done") return false;
-			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
-			return true;
-		},
-		[control, relabelRun],
-	);
-	const saveAlias = useCallback(
-		async (person: PersonId, alias: string): Promise<boolean> => {
-			if (control === undefined) return false;
-			const answer = await aliasRun((ctx) => control.aliasPerson({ person, alias }, ctx));
-			if (answer.kind !== "done") return false;
-			setWho((rows) => rows?.map((row) => (row.person === person ? answer.value : row)));
-			return true;
-		},
-		[control, aliasRun],
+		[control, revokeRun, reloadTunnel],
 	);
 	const known = status.hostname !== "";
 	const closesAt =
 		status.funnelExpiresAt === null
 			? ""
 			: new Date(status.funnelExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-	const people = who ?? [];
 	return (
 		<Card padded data-tailscale-panel>
 			<Stack gap="normal">
@@ -1224,7 +1060,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						<Tabs.Tab value="tailscale">{t("tabTailscale")}</Tabs.Tab>
 						<Tabs.Tab value="opentunnel">{t("tabOpenTunnel")}</Tabs.Tab>
 						<Tabs.Tab value="netbird">{t("tabNetBird")}</Tabs.Tab>
-						<Tabs.Tab value="people">{t("tabPeopleLinks")}</Tabs.Tab>
 						<Tabs.Indicator />
 					</Tabs.List>
 					<Tabs.Panel value="tailscale">
@@ -1275,8 +1110,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										pending={action.pending}
 										onClick={() => {
 											void action.run((ctx) => control.refresh({}, ctx));
-											void reloadLedger();
-											void reloadWho();
 											void reloadBridge();
 											void reloadTunnel();
 											void checkNetbirdNow();
@@ -1491,9 +1324,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									))}
 								</Stack>
 							)}
-							{known && (
-								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
-							)}
+							{known && <ErrorLine text={action.error} />}
 						</Stack>
 					</Tabs.Panel>
 					<Tabs.Panel value="opentunnel">
@@ -1712,9 +1543,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									)}
 								</>
 							)}
-							{known && (
-								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
-							)}
+							{known && <ErrorLine text={action.error ?? revokeAction.error} />}
 						</Stack>
 					</Tabs.Panel>
 					<Tabs.Panel value="netbird">
@@ -1913,348 +1742,836 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									)}
 								</>
 							)}
-							{known && (
-								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
-							)}
-						</Stack>
-					</Tabs.Panel>
-					<Tabs.Panel value="people">
-						<Stack gap="small">
-							{control !== undefined && (
-								<>
-									<PeopleSection
-										who={who}
-										onAlias={saveAlias}
-										onChanged={() => {
-											void reloadWho();
-											void reloadLedger();
-										}}
-									/>
-									<Separator />
-									<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
-										{/* Where the link opens: its door, with the address spelled out. */}
-										<span style={MUTED}>{t("viaTitle")}</span>
-										<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
-											<label
-												style={{
-													display: "flex",
-													gap: 6,
-													alignItems: "center",
-													fontSize: "13px",
-													opacity: tailnetOn ? 1 : 0.6,
-												}}
-											>
-												<input
-													type="radio"
-													name="remote-roam-via"
-													checked={!viaIsNetbird && via === "tailnet"}
-													disabled={!tailnetOn}
-													onChange={() => {
-														setViaChoice("tailnet");
-														setMade(undefined);
-														setNbKey(undefined);
-														setKind((value) => (value === "setup-key" ? "signin" : value));
-													}}
-												/>
-												<strong>{t("viaTailnet")}</strong>
-												<span style={MUTED}>
-													{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}
-												</span>
-											</label>
-											<label
-												style={{
-													display: "flex",
-													gap: 6,
-													alignItems: "center",
-													fontSize: "13px",
-													opacity: tunnelOn ? 1 : 0.6,
-												}}
-											>
-												<input
-													type="radio"
-													name="remote-roam-via"
-													checked={!viaIsNetbird && via === "opentunnel"}
-													disabled={!tunnelOn}
-													onChange={() => {
-														setViaChoice("opentunnel");
-														setMade(undefined);
-														setNbKey(undefined);
-														setKind((value) => (value === "setup-key" ? "signin" : value));
-													}}
-												/>
-												<strong>{t("viaOpenTunnel")}</strong>
-												<span style={MUTED}>
-													{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}
-												</span>
-											</label>
-											<label
-												style={{
-													display: "flex",
-													gap: 6,
-													alignItems: "center",
-													fontSize: "13px",
-													opacity: netbirdOn ? 1 : 0.6,
-												}}
-											>
-												<input
-													type="radio"
-													name="remote-roam-via"
-													checked={viaIsNetbird}
-													disabled={!netbirdOn}
-													onChange={() => {
-														setViaChoice("netbird");
-														setMade(undefined);
-														setNbKey(undefined);
-														setMakeError(null);
-														// With the door shut only a setup key can be made; with it open the kind stands.
-														if (!netbirdDoorOpen) setKind("setup-key");
-													}}
-												/>
-												<strong>{t("netbirdVia")}</strong>
-												<span style={MUTED}>
-													{!netbirdOn
-														? t("netbirdViaOff")
-														: netbirdDoorOpen
-															? netbirdDoorOrigin
-															: t("netbirdDoorClosed")}
-												</span>
-											</label>
-										</Row>
-										{/* What it is. On NetBird with its door shut, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
-										<span style={MUTED}>{t("whatTitle")}</span>
-										<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
-											{(
-												[
-													[
-														"signin",
-														"kindSignIn",
-														viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : "",
-													],
-													[
-														"invite-new",
-														"kindInviteNew",
-														viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : "",
-													],
-													[
-														"invite-url",
-														"kindInviteUrl",
-														viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : "",
-													],
-													["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
-												] as const
-											).map(([value, key, why]) => (
-												<label
-													key={value}
-													style={{
-														display: "flex",
-														gap: 6,
-														alignItems: "center",
-														fontSize: "13px",
-														opacity: why === "" ? 1 : 0.6,
-													}}
-												>
-													<input
-														type="radio"
-														name="remote-roam-kind"
-														checked={kind === value}
-														disabled={why !== ""}
-														onChange={() => {
-															setKind(value);
-															setMade(undefined);
-															setNbKey(undefined);
-															setMakeError(null);
-														}}
-													/>
-													<strong>{t(key)}</strong>
-													{why !== "" && <span style={MUTED}>{why}</span>}
-												</label>
-											))}
-										</Row>
-										{kind === "signin" && (
-											<Row gap={8}>
-												<select
-													value={signWho}
-													onChange={(event) => setSignWho(event.target.value)}
-													aria-label={t("signInWho")}
-													style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
-												>
-													<option value="">{t("signInOwner")}</option>
-													{people
-														.filter((row) => !row.owner)
-														.map((row) => (
-															<option key={row.person} value={row.person}>
-																{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
-															</option>
-														))}
-												</select>
-												<Button
-													hierarchy="secondary"
-													pending={link.pending}
-													disabled={!viaOn}
-													onClick={() => void makeSignIn()}
-												>
-													{t("signInMake")}
-												</Button>
-												<span style={MUTED}>{t("signInHint")}</span>
-											</Row>
-										)}
-										{kind === "invite-new" && (
-											<Row gap={8}>
-												<input
-													value={inviteNewFor}
-													onChange={(event) => setInviteNewFor(event.target.value)}
-													placeholder={t("inviteNewFor")}
-													aria-label={t("inviteNewFor")}
-													style={{ ...FIELD, flex: "1 1 160px" }}
-												/>
-												<select
-													value={inviteNewRole}
-													onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
-													aria-label={t("tunnelInviteRole")}
-													style={{ ...SURFACE, minWidth: 0 }}
-												>
-													<option value="participant">{t("roleParticipant")}</option>
-													<option value="viewer">{t("roleViewer")}</option>
-													<option value="editor">{t("roleEditor")}</option>
-													<option value="admin">{t("roleAdmin")}</option>
-												</select>
-												<Button
-													hierarchy="secondary"
-													pending={link.pending}
-													disabled={inviteNewFor.trim() === "" || !viaOn}
-													onClick={() => void makeInviteNew()}
-												>
-													{t("inviteNewMake")}
-												</Button>
-												<span style={MUTED}>{t("inviteNewHint")}</span>
-											</Row>
-										)}
-										{kind === "invite-url" && (
-											<>
-												<Row gap={8}>
-													<input
-														value={inviteFor}
-														onChange={(event) => setInviteFor(event.target.value)}
-														placeholder={t("inviteForPlaceholder")}
-														aria-label={t("inviteFor")}
-														style={{ ...FIELD, flex: "1 1 150px" }}
-													/>
-													<select
-														value={invitePerson}
-														onChange={(event) => {
-															const id = event.target.value;
-															setInvitePerson(id);
-															// Picking a person fills their name in, when nothing was typed yet.
-															if (id !== "" && inviteFor.trim() === "") {
-																const picked = people.find((row) => String(row.person) === id);
-																if (picked !== undefined) setInviteFor(picked.name);
-															}
-														}}
-														aria-label={t("inviteForPerson")}
-														style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
-													>
-														<option value="">{t("inviteForNew")}</option>
-														{people.map((row) => (
-															<option key={row.person} value={row.person}>
-																{row.name}
-															</option>
-														))}
-													</select>
-												</Row>
-												<Row gap={8}>
-													<input
-														value={inviteUrl}
-														onChange={(event) => setInviteUrl(event.target.value)}
-														placeholder={t("invitePlaceholder")}
-														aria-label={t("invitePlaceholder")}
-														style={{ ...FIELD, flex: "1 1 220px" }}
-													/>
-													<Button
-														hierarchy="secondary"
-														pending={link.pending}
-														disabled={inviteUrl.trim() === "" || !viaOn}
-														onClick={() => void makeInviteUrl()}
-													>
-														{t("inviteUrlMake")}
-													</Button>
-													<span style={MUTED}>{t("inviteUrlHint")}</span>
-												</Row>
-											</>
-										)}
-										{kind === "setup-key" && (
-											<Row gap={8}>
-												<input
-													value={nbKeyFor}
-													onChange={(event) => setNbKeyFor(event.target.value)}
-													placeholder={t("netbirdForPlaceholder")}
-													aria-label={t("netbirdFor")}
-													style={{ ...FIELD, flex: "1 1 160px" }}
-												/>
-												<Button
-													hierarchy="secondary"
-													pending={link.pending}
-													disabled={nbKeyFor.trim() === "" || !viaOn}
-													onClick={() => void makeNetbirdKey()}
-												>
-													{t("netbirdMake")}
-												</Button>
-												<span style={MUTED}>{t("netbirdMakeHint")}</span>
-											</Row>
-										)}
-										{made !== undefined && (
-											<Stack gap="small" data-tailscale-made>
-												<Text>{made.caption}</Text>
-												<LinkShow answer={made.data} />
-											</Stack>
-										)}
-										{nbKey !== undefined && (
-											<Stack gap="small" data-tailscale-netbird-key>
-												<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
-												<Row gap={8} between>
-													<code
-														style={{
-															...MONO,
-															...SURFACE,
-															padding: "6px 10px",
-															flex: "1 1 240px",
-															minWidth: 0,
-															overflowWrap: "anywhere",
-														}}
-													>
-														{nbKey.data.key}
-													</code>
-													<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
-												</Row>
-												<Text>
-													<strong>{t("netbirdKeyOnce")}</strong>
-												</Text>
-												<span style={MUTED}>
-													{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}
-												</span>
-												<span style={MUTED}>{t("netbirdKeyHint")}</span>
-											</Stack>
-										)}
-										<ErrorLine text={makeError ?? undefined} />
-									</Section>
-									<Separator />
-									<LedgerSection
-										ledger={ledger}
-										onRelabel={saveLabel}
-										onRevoke={revokeAnyLink}
-										revoking={revoking}
-										onRemove={removeAnyLink}
-										removing={removing}
-										onClearHistory={clearHistory}
-										clearing={clearing}
-									/>
-								</>
-							)}
-							{known && (
-								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
-							)}
+							{known && <ErrorLine text={action.error} />}
 						</Stack>
 					</Tabs.Panel>
 				</Tabs.Root>
+			</Stack>
+		</Card>
+	);
+}
+
+/** The Links & QR page: the link builder (where it opens, then what it is) and the link ledger. Its data and actions live on the access thing, found here as the guest funnel part finds it. */
+function LinksScreen(_props: ThingViewProps<typeof LinksKind, typeof LINKS_READ>) {
+	const { t } = useMessages(messages);
+	const list = useThings(PI_WORKSPACE, { kind: AccessKind.name });
+	const row =
+		list.kind === "ready"
+			? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden)
+			: undefined;
+	const hold = useThing(AccessKind, PI_WORKSPACE, row?.thing, ACCESS_READ);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const control = held?.can.control;
+	const status: StatusData | undefined = held === undefined ? undefined : (held.data as StatusData);
+	const link = useAction(held);
+	const ledgerRead = useAction(held);
+	// `overlap`: a reload while one is out (a mint's reload racing the first load) still runs; the newest wins.
+	const readLedger = ledgerRead.overlap;
+	const relabelAction = useAction(held);
+	const relabelRun = relabelAction.run;
+	const whoRead = useAction(held);
+	const readWho = whoRead.overlap;
+	const tunnelRead = useAction(held);
+	const readTunnel = tunnelRead.overlap;
+	const netbirdRead = useAction(held);
+	const readNetbirdCheck = netbirdRead.overlap;
+	const revokeAction = useAction(held);
+	const revokeRun = revokeAction.overlap;
+	const removeAction = useAction(held);
+	const removeRun = removeAction.overlap;
+	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
+	const [makeError, setMakeError] = useState<string | null>(null);
+	const [viaChoice, setViaChoice] = useState<LinkVia | "netbird" | undefined>(undefined);
+	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url" | "setup-key">("signin");
+	const [signWho, setSignWho] = useState("");
+	const [inviteUrl, setInviteUrl] = useState("");
+	const [inviteFor, setInviteFor] = useState("");
+	const [invitePerson, setInvitePerson] = useState("");
+	const [inviteNewFor, setInviteNewFor] = useState("");
+	const [inviteNewRole, setInviteNewRole] = useState<InviteRole>("participant");
+	const [ledger, setLedger] = useState<readonly LedgerEntryData[] | undefined>(undefined);
+	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
+	const [removing, setRemoving] = useState<LinkId | undefined>(undefined);
+	const [clearing, setClearing] = useState(false);
+	const [who, setWho] = useState<readonly WhoRowData[] | undefined>(undefined);
+	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
+	const [nb, setNb] = useState<NetbirdStatusData | undefined>(undefined);
+	const [nbKeyFor, setNbKeyFor] = useState("");
+	const [nbKey, setNbKey] = useState<{ readonly who: string; readonly data: NetbirdKeyAnswerData } | undefined>(
+		undefined,
+	);
+	const reloadLedger = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readLedger((ctx) => control.ledger({}, ctx));
+		if (answer.kind === "done") setLedger(answer.value);
+	}, [control, readLedger]);
+	useEffect(() => {
+		if (control !== undefined) void reloadLedger();
+	}, [control, reloadLedger]);
+	const reloadWho = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readWho((ctx) => control.who({}, ctx));
+		if (answer.kind === "done") setWho(answer.value);
+	}, [control, readWho]);
+	useEffect(() => {
+		if (control !== undefined) void reloadWho();
+	}, [control, reloadWho]);
+	const reloadTunnel = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readTunnel((ctx) => control.tunnel({}, ctx));
+		if (answer.kind === "done") setTunnel(answer.value);
+	}, [control, readTunnel]);
+	useEffect(() => {
+		if (control !== undefined) void reloadTunnel();
+	}, [control, reloadTunnel]);
+	// NetBird: the part comes from its own check (`netbirdCheck` answers it fresh; the thing's stored state keeps
+	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
+	const checkNetbirdNow = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readNetbirdCheck((ctx) => control.netbirdCheck({}, ctx));
+		if (answer.kind === "done") setNb(answer.value);
+	}, [control, readNetbirdCheck]);
+	useEffect(() => {
+		if (control !== undefined) void checkNetbirdNow();
+	}, [control, checkNetbirdNow]);
+	// Revoke: one action for the ledger's rows and the door's own list. `revokeLink` ends the link (an OpenTunnel route,
+	// a tailnet recovery sign-in link, the bridge) and answers its row as it now stands.
+	const revokeAnyLink = useCallback(
+		async (linkId: LinkId): Promise<boolean> => {
+			if (control === undefined) return false;
+			setRevoking(linkId);
+			const answer = await revokeRun((ctx) => control.revokeLink({ link: linkId }, ctx));
+			setRevoking(undefined);
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
+			void reloadTunnel();
+			return true;
+		},
+		[control, revokeRun, reloadTunnel],
+	);
+	// Remove: history rows (expired, replaced, revoked) leave the ledger one at a time or all at once; live rows are
+	// refused by the server (revoke them first).
+	const removeAnyLink = useCallback(
+		async (linkId: LinkId): Promise<boolean> => {
+			if (control === undefined) return false;
+			setRemoving(linkId);
+			const answer = await removeRun((ctx) => control.removeLink({ link: linkId }, ctx));
+			setRemoving(undefined);
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.filter((row) => row.link !== linkId));
+			return true;
+		},
+		[control, removeRun],
+	);
+	const clearHistory = useCallback(async (): Promise<boolean> => {
+		if (control === undefined) return false;
+		const stale = (ledger ?? []).filter((row) => row.state !== "live").map((row) => row.link);
+		setClearing(true);
+		let ok = true;
+		for (const linkId of stale) {
+			const answer = await removeRun((ctx) => control.removeLink({ link: linkId }, ctx));
+			if (answer.kind !== "done") {
+				ok = false;
+				break;
+			}
+			setLedger((rows) => rows?.filter((row) => row.link !== linkId));
+		}
+		setClearing(false);
+		void reloadLedger();
+		return ok;
+	}, [control, ledger, removeRun, reloadLedger]);
+	const saveLabel = useCallback(
+		async (linkId: LinkId, intendedFor: string): Promise<boolean> => {
+			if (control === undefined) return false;
+			const answer = await relabelRun((ctx) => control.relabel({ link: linkId, intendedFor }, ctx));
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
+			return true;
+		},
+		[control, relabelRun],
+	);
+	if (held === undefined || status === undefined || control === undefined) {
+		return (
+			<Card padded data-tailscale-links>
+				<Stack gap="normal">
+					<Heading level={2} size={4}>
+						{t("linksKindTitle")}
+					</Heading>
+					<Text style={MUTED}>{t("asking")}</Text>
+				</Stack>
+			</Card>
+		);
+	}
+	const people = who ?? [];
+	// Links & QR: one builder — where a link opens (its door), then what it is. The chosen door and kind are shown as
+	// radio groups with their addresses, and the caption above the result names both.
+	const tailnetOn = status.hostname !== "" && (status.serveOn || status.funnelOn);
+	const tunnelOn = tunnel?.on === true;
+	// NetBird counts as a door of its own once configured, and through its door once this Pi is a peer on the
+	// network (nb.door): then sign-in links and invites open on the door's own address, not only setup keys.
+	const netbirdOn = nb !== undefined && nb.state !== "unset";
+	const netbirdDoorOpen = nb?.door.open === true;
+	const netbirdDoorOrigin = nb?.door.origin ?? "";
+	const viaIsNetbird = viaChoice === "netbird" && netbirdOn;
+	const via: LinkVia = viaIsNetbird
+		? "netbird"
+		: viaChoice === "tailnet" && tailnetOn
+			? "tailnet"
+			: viaChoice === "opentunnel" && tunnelOn
+				? "opentunnel"
+				: tunnelOn
+					? "opentunnel"
+					: "tailnet";
+	// A setup key still needs a check that reached NetBird; a link through the door needs the door open.
+	const viaOn = viaIsNetbird
+		? kind === "setup-key"
+			? nb?.state === "ready"
+			: netbirdDoorOpen
+		: via === "opentunnel"
+			? tunnelOn
+			: tailnetOn;
+	const viaWord = (choice: LinkVia) =>
+		choice === "opentunnel" ? t("viaOpenTunnel") : choice === "netbird" ? t("netbirdVia") : t("viaTailnet");
+	const showMade = (what: string, who: string, data: LinkData) =>
+		setMade({
+			caption: t("madeFor").replace("{what}", what).replace("{who}", who).replace("{via}", viaWord(via)),
+			data,
+		});
+	const makeSignIn = async () => {
+		if (control === undefined) return;
+		const picked = signWho === "" ? undefined : people.find((row) => String(row.person) === signWho);
+		const who =
+			picked === undefined
+				? t("signInOwner")
+				: picked.alias === ""
+					? picked.name
+					: `${picked.alias} (${picked.name})`;
+		const answer = await link.run((ctx) =>
+			control.signInLink({ via, ...(signWho === "" ? {} : { person: signWho as PersonId }) }, ctx),
+		);
+		if (answer.kind === "done") {
+			showMade(t("kindSignIn"), who, answer.value);
+			void reloadLedger();
+			void reloadTunnel();
+		}
+	};
+	const makeInviteNew = async () => {
+		if (control === undefined) return;
+		const named = inviteNewFor.trim();
+		const answer = await link.run((ctx) =>
+			control.inviteNewLink({ via, intendedFor: named, role: inviteNewRole }, ctx),
+		);
+		if (answer.kind === "done") {
+			showMade(t("kindInviteNew"), named, answer.value);
+			setInviteNewFor("");
+			void reloadLedger();
+			void reloadTunnel();
+		}
+	};
+	const makeInviteUrl = async () => {
+		if (control === undefined) return;
+		setMakeError(null);
+		const named = inviteFor.trim();
+		const body = {
+			url: inviteUrl.trim(),
+			...(named === "" ? {} : { intendedFor: named }),
+			...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
+		};
+		const answer = await link.run((ctx) =>
+			via === "opentunnel"
+				? control.tunnelLink(body, ctx)
+				: control.inviteLink(via === "netbird" ? { ...body, via: "netbird" as const } : body, ctx),
+		);
+		if (answer.kind === "done") {
+			showMade(t("kindInviteUrl"), named === "" ? t("ledgerUnnamed") : named, answer.value);
+			void reloadLedger();
+			if (via === "opentunnel") void reloadTunnel();
+		}
+	};
+	const makeNetbirdKey = async () => {
+		if (control === undefined) return;
+		const named = nbKeyFor.trim();
+		const answer = await link.run((ctx) => control.netbirdSetupKey({ intendedFor: named }, ctx));
+		if (answer.kind === "done") {
+			// The plain key is shown here this once; it is kept nowhere — not in the ledger, not in any log.
+			setNbKey({ who: named, data: answer.value });
+			setNbKeyFor("");
+			setMade(undefined);
+			void reloadLedger();
+		}
+	};
+	return (
+		<Card padded data-tailscale-links>
+			<Stack gap="normal">
+				<Heading level={2} size={4}>
+					{t("linksKindTitle")}
+				</Heading>
+				<Separator />
+				<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
+					{/* Where the link opens: its door, with the address spelled out. */}
+					<span style={MUTED}>{t("viaTitle")}</span>
+					<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+						<label
+							style={{
+								display: "flex",
+								gap: 6,
+								alignItems: "center",
+								fontSize: "13px",
+								opacity: tailnetOn ? 1 : 0.6,
+							}}
+						>
+							<input
+								type="radio"
+								name="remote-roam-via"
+								checked={!viaIsNetbird && via === "tailnet"}
+								disabled={!tailnetOn}
+								onChange={() => {
+									setViaChoice("tailnet");
+									setMade(undefined);
+									setNbKey(undefined);
+									setKind((value) => (value === "setup-key" ? "signin" : value));
+								}}
+							/>
+							<strong>{t("viaTailnet")}</strong>
+							<span style={MUTED}>{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}</span>
+						</label>
+						<label
+							style={{
+								display: "flex",
+								gap: 6,
+								alignItems: "center",
+								fontSize: "13px",
+								opacity: tunnelOn ? 1 : 0.6,
+							}}
+						>
+							<input
+								type="radio"
+								name="remote-roam-via"
+								checked={!viaIsNetbird && via === "opentunnel"}
+								disabled={!tunnelOn}
+								onChange={() => {
+									setViaChoice("opentunnel");
+									setMade(undefined);
+									setNbKey(undefined);
+									setKind((value) => (value === "setup-key" ? "signin" : value));
+								}}
+							/>
+							<strong>{t("viaOpenTunnel")}</strong>
+							<span style={MUTED}>{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}</span>
+						</label>
+						<label
+							style={{
+								display: "flex",
+								gap: 6,
+								alignItems: "center",
+								fontSize: "13px",
+								opacity: netbirdOn ? 1 : 0.6,
+							}}
+						>
+							<input
+								type="radio"
+								name="remote-roam-via"
+								checked={viaIsNetbird}
+								disabled={!netbirdOn}
+								onChange={() => {
+									setViaChoice("netbird");
+									setMade(undefined);
+									setNbKey(undefined);
+									setMakeError(null);
+									// With the door shut only a setup key can be made; with it open the kind stands.
+									if (!netbirdDoorOpen) setKind("setup-key");
+								}}
+							/>
+							<strong>{t("netbirdVia")}</strong>
+							<span style={MUTED}>
+								{!netbirdOn ? t("netbirdViaOff") : netbirdDoorOpen ? netbirdDoorOrigin : t("netbirdDoorClosed")}
+							</span>
+						</label>
+					</Row>
+					{/* What it is. On NetBird with its door shut, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
+					<span style={MUTED}>{t("whatTitle")}</span>
+					<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
+						{(
+							[
+								["signin", "kindSignIn", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
+								["invite-new", "kindInviteNew", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
+								["invite-url", "kindInviteUrl", viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : ""],
+								["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
+							] as const
+						).map(([value, key, why]) => (
+							<label
+								key={value}
+								style={{
+									display: "flex",
+									gap: 6,
+									alignItems: "center",
+									fontSize: "13px",
+									opacity: why === "" ? 1 : 0.6,
+								}}
+							>
+								<input
+									type="radio"
+									name="remote-roam-kind"
+									checked={kind === value}
+									disabled={why !== ""}
+									onChange={() => {
+										setKind(value);
+										setMade(undefined);
+										setNbKey(undefined);
+										setMakeError(null);
+									}}
+								/>
+								<strong>{t(key)}</strong>
+								{why !== "" && <span style={MUTED}>{why}</span>}
+							</label>
+						))}
+					</Row>
+					{kind === "signin" && (
+						<Row gap={8}>
+							<select
+								value={signWho}
+								onChange={(event) => setSignWho(event.target.value)}
+								aria-label={t("signInWho")}
+								style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
+							>
+								<option value="">{t("signInOwner")}</option>
+								{people
+									.filter((row) => !row.owner)
+									.map((row) => (
+										<option key={row.person} value={row.person}>
+											{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+										</option>
+									))}
+							</select>
+							<Button
+								hierarchy="secondary"
+								pending={link.pending}
+								disabled={!viaOn}
+								onClick={() => void makeSignIn()}
+							>
+								{t("signInMake")}
+							</Button>
+							<span style={MUTED}>{t("signInHint")}</span>
+						</Row>
+					)}
+					{kind === "invite-new" && (
+						<Row gap={8}>
+							<input
+								value={inviteNewFor}
+								onChange={(event) => setInviteNewFor(event.target.value)}
+								placeholder={t("inviteNewFor")}
+								aria-label={t("inviteNewFor")}
+								style={{ ...FIELD, flex: "1 1 160px" }}
+							/>
+							<select
+								value={inviteNewRole}
+								onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
+								aria-label={t("tunnelInviteRole")}
+								style={{ ...SURFACE, minWidth: 0 }}
+							>
+								<option value="participant">{t("roleParticipant")}</option>
+								<option value="viewer">{t("roleViewer")}</option>
+								<option value="editor">{t("roleEditor")}</option>
+								<option value="admin">{t("roleAdmin")}</option>
+							</select>
+							<Button
+								hierarchy="secondary"
+								pending={link.pending}
+								disabled={inviteNewFor.trim() === "" || !viaOn}
+								onClick={() => void makeInviteNew()}
+							>
+								{t("inviteNewMake")}
+							</Button>
+							<span style={MUTED}>{t("inviteNewHint")}</span>
+						</Row>
+					)}
+					{kind === "invite-url" && (
+						<>
+							<Row gap={8}>
+								<input
+									value={inviteFor}
+									onChange={(event) => setInviteFor(event.target.value)}
+									placeholder={t("inviteForPlaceholder")}
+									aria-label={t("inviteFor")}
+									style={{ ...FIELD, flex: "1 1 150px" }}
+								/>
+								<select
+									value={invitePerson}
+									onChange={(event) => {
+										const id = event.target.value;
+										setInvitePerson(id);
+										// Picking a person fills their name in, when nothing was typed yet.
+										if (id !== "" && inviteFor.trim() === "") {
+											const picked = people.find((row) => String(row.person) === id);
+											if (picked !== undefined) setInviteFor(picked.name);
+										}
+									}}
+									aria-label={t("inviteForPerson")}
+									style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
+								>
+									<option value="">{t("inviteForNew")}</option>
+									{people.map((row) => (
+										<option key={row.person} value={row.person}>
+											{row.name}
+										</option>
+									))}
+								</select>
+							</Row>
+							<Row gap={8}>
+								<input
+									value={inviteUrl}
+									onChange={(event) => setInviteUrl(event.target.value)}
+									placeholder={t("invitePlaceholder")}
+									aria-label={t("invitePlaceholder")}
+									style={{ ...FIELD, flex: "1 1 220px" }}
+								/>
+								<Button
+									hierarchy="secondary"
+									pending={link.pending}
+									disabled={inviteUrl.trim() === "" || !viaOn}
+									onClick={() => void makeInviteUrl()}
+								>
+									{t("inviteUrlMake")}
+								</Button>
+								<span style={MUTED}>{t("inviteUrlHint")}</span>
+							</Row>
+						</>
+					)}
+					{kind === "setup-key" && (
+						<Row gap={8}>
+							<input
+								value={nbKeyFor}
+								onChange={(event) => setNbKeyFor(event.target.value)}
+								placeholder={t("netbirdForPlaceholder")}
+								aria-label={t("netbirdFor")}
+								style={{ ...FIELD, flex: "1 1 160px" }}
+							/>
+							<Button
+								hierarchy="secondary"
+								pending={link.pending}
+								disabled={nbKeyFor.trim() === "" || !viaOn}
+								onClick={() => void makeNetbirdKey()}
+							>
+								{t("netbirdMake")}
+							</Button>
+							<span style={MUTED}>{t("netbirdMakeHint")}</span>
+						</Row>
+					)}
+					{made !== undefined && (
+						<Stack gap="small" data-tailscale-made>
+							<Text>{made.caption}</Text>
+							<LinkShow answer={made.data} />
+						</Stack>
+					)}
+					{nbKey !== undefined && (
+						<Stack gap="small" data-tailscale-netbird-key>
+							<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
+							<Row gap={8} between>
+								<code
+									style={{
+										...MONO,
+										...SURFACE,
+										padding: "6px 10px",
+										flex: "1 1 240px",
+										minWidth: 0,
+										overflowWrap: "anywhere",
+									}}
+								>
+									{nbKey.data.key}
+								</code>
+								<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
+							</Row>
+							<Text>
+								<strong>{t("netbirdKeyOnce")}</strong>
+							</Text>
+							<span style={MUTED}>{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}</span>
+							<span style={MUTED}>{t("netbirdKeyHint")}</span>
+						</Stack>
+					)}
+					<ErrorLine text={makeError ?? undefined} />
+				</Section>
+				<Separator />
+				<LedgerSection
+					ledger={ledger}
+					onRelabel={saveLabel}
+					onRevoke={revokeAnyLink}
+					revoking={revoking}
+					onRemove={removeAnyLink}
+					removing={removing}
+					onClearHistory={clearHistory}
+					clearing={clearing}
+				/>
+				<ErrorLine text={link.error ?? revokeAction.error ?? removeAction.error} />
+			</Stack>
+		</Card>
+	);
+}
+
+/** The People page: who's who, adding a person with an invite link, and the invites not yet joined. Its data and actions live on the access thing, found here as the guest funnel part finds it. */
+function PeopleScreen(_props: ThingViewProps<typeof PeopleKind, typeof PEOPLE_READ>) {
+	const { t } = useMessages(messages);
+	const list = useThings(PI_WORKSPACE, { kind: AccessKind.name });
+	const row =
+		list.kind === "ready"
+			? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden)
+			: undefined;
+	const hold = useThing(AccessKind, PI_WORKSPACE, row?.thing, ACCESS_READ);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const control = held?.can.control;
+	const status: StatusData | undefined = held === undefined ? undefined : (held.data as StatusData);
+	const link = useAction(held);
+	const ledgerRead = useAction(held);
+	// `overlap`: a reload while one is out (a mint's reload racing the first load) still runs; the newest wins.
+	const readLedger = ledgerRead.overlap;
+	const whoRead = useAction(held);
+	const readWho = whoRead.overlap;
+	const aliasAction = useAction(held);
+	const aliasRun = aliasAction.run;
+	const tunnelRead = useAction(held);
+	const readTunnel = tunnelRead.overlap;
+	const netbirdRead = useAction(held);
+	const readNetbirdCheck = netbirdRead.overlap;
+	const revokeAction = useAction(held);
+	const revokeRun = revokeAction.overlap;
+	const [who, setWho] = useState<readonly WhoRowData[] | undefined>(undefined);
+	const [ledger, setLedger] = useState<readonly LedgerEntryData[] | undefined>(undefined);
+	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
+	const [nb, setNb] = useState<NetbirdStatusData | undefined>(undefined);
+	const [newName, setNewName] = useState("");
+	const [newRole, setNewRole] = useState<InviteRole>("participant");
+	const [viaChoice, setViaChoice] = useState<LinkVia | undefined>(undefined);
+	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
+	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
+	const reloadLedger = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readLedger((ctx) => control.ledger({}, ctx));
+		if (answer.kind === "done") setLedger(answer.value);
+	}, [control, readLedger]);
+	useEffect(() => {
+		if (control !== undefined) void reloadLedger();
+	}, [control, reloadLedger]);
+	const reloadWho = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readWho((ctx) => control.who({}, ctx));
+		if (answer.kind === "done") setWho(answer.value);
+	}, [control, readWho]);
+	useEffect(() => {
+		if (control !== undefined) void reloadWho();
+	}, [control, reloadWho]);
+	const reloadTunnel = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readTunnel((ctx) => control.tunnel({}, ctx));
+		if (answer.kind === "done") setTunnel(answer.value);
+	}, [control, readTunnel]);
+	useEffect(() => {
+		if (control !== undefined) void reloadTunnel();
+	}, [control, reloadTunnel]);
+	// NetBird: the part comes from its own check (`netbirdCheck` answers it fresh; the thing's stored state keeps
+	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
+	const checkNetbirdNow = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readNetbirdCheck((ctx) => control.netbirdCheck({}, ctx));
+		if (answer.kind === "done") setNb(answer.value);
+	}, [control, readNetbirdCheck]);
+	useEffect(() => {
+		if (control !== undefined) void checkNetbirdNow();
+	}, [control, checkNetbirdNow]);
+	const saveAlias = useCallback(
+		async (person: PersonId, alias: string): Promise<boolean> => {
+			if (control === undefined) return false;
+			const answer = await aliasRun((ctx) => control.aliasPerson({ person, alias }, ctx));
+			if (answer.kind !== "done") return false;
+			setWho((rows) => rows?.map((row) => (row.person === person ? answer.value : row)));
+			return true;
+		},
+		[control, aliasRun],
+	);
+	// Revoking a pending invite: only an OpenTunnel invite can be revoked here (a tailnet or NetBird invite is Pi
+	// Roam's own and is revoked in its Share dialog); `revokeLink` ends the route and answers its row as it now stands.
+	const revokePending = useCallback(
+		async (linkId: LinkId): Promise<boolean> => {
+			if (control === undefined) return false;
+			setRevoking(linkId);
+			const answer = await revokeRun((ctx) => control.revokeLink({ link: linkId }, ctx));
+			setRevoking(undefined);
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
+			void reloadTunnel();
+			return true;
+		},
+		[control, revokeRun, reloadTunnel],
+	);
+	if (held === undefined || status === undefined || control === undefined) {
+		return (
+			<Card padded data-tailscale-people>
+				<Stack gap="normal">
+					<Heading level={2} size={4}>
+						{t("peopleKindTitle")}
+					</Heading>
+					<Text style={MUTED}>{t("asking")}</Text>
+				</Stack>
+			</Card>
+		);
+	}
+	// The doors an invite link can open on, as the Links builder reckons them: the tailnet while Serve (or the funnel)
+	// is on, the open OpenTunnel door, and the NetBird door while it stands open — only what is actually available is
+	// offered, and the choice falls back to a door that stands (OpenTunnel first, then the tailnet, then NetBird).
+	const tailnetOn = status.hostname !== "" && (status.serveOn || status.funnelOn);
+	const tunnelOn = tunnel?.on === true;
+	const netbirdOn = nb !== undefined && nb.state !== "unset";
+	const netbirdDoorOpen = nb?.door.open === true;
+	const inviteDoors: readonly LinkVia[] = [
+		...(tailnetOn ? (["tailnet"] as const) : []),
+		...(tunnelOn ? (["opentunnel"] as const) : []),
+		...(netbirdOn && netbirdDoorOpen ? (["netbird"] as const) : []),
+	];
+	const via: LinkVia =
+		viaChoice !== undefined && inviteDoors.includes(viaChoice)
+			? viaChoice
+			: tunnelOn
+				? "opentunnel"
+				: tailnetOn
+					? "tailnet"
+					: "netbird";
+	const viaOn = via === "netbird" ? netbirdOn && netbirdDoorOpen : via === "opentunnel" ? tunnelOn : tailnetOn;
+	const viaWord = (choice: LinkVia) =>
+		choice === "opentunnel" ? t("viaOpenTunnel") : choice === "netbird" ? t("netbirdVia") : t("viaTailnet");
+	const doorAddress = (choice: LinkVia) =>
+		choice === "opentunnel"
+			? (tunnel?.url ?? "")
+			: choice === "netbird"
+				? (nb?.door.origin ?? "")
+				: `https://${status.hostname}`;
+	const makeInvite = async () => {
+		const named = newName.trim();
+		const answer = await link.run((ctx) => control.inviteNewLink({ via, intendedFor: named, role: newRole }, ctx));
+		if (answer.kind === "done") {
+			setMade({
+				caption: t("madeFor")
+					.replace("{what}", t("kindInviteNew"))
+					.replace("{who}", named)
+					.replace("{via}", viaWord(via)),
+				data: answer.value,
+			});
+			setNewName("");
+			void reloadLedger();
+			void reloadTunnel();
+		}
+	};
+	const pending = (ledger ?? []).filter(
+		(entry) =>
+			entry.state === "live" && entry.purpose === "invite" && entry.person === null && entry.intendedFor !== "",
+	);
+	return (
+		<Card padded data-tailscale-people>
+			<Stack gap="normal">
+				<Heading level={2} size={4}>
+					{t("peopleKindTitle")}
+				</Heading>
+				<PeopleSection
+					who={who}
+					onAlias={saveAlias}
+					onChanged={() => {
+						void reloadWho();
+						// Removing a person revokes their links: the ledger is re-read beside the people.
+						void reloadLedger();
+					}}
+				/>
+				<Separator />
+				<Section part="add-person" title={t("addPersonTitle")} hint={t("addPersonLine")}>
+					{inviteDoors.length > 1 && (
+						<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+							{inviteDoors.map((door) => (
+								<label key={door} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}>
+									<input
+										type="radio"
+										name="remote-roam-add-via"
+										checked={via === door}
+										onChange={() => {
+											setViaChoice(door);
+											setMade(undefined);
+										}}
+									/>
+									<strong>{viaWord(door)}</strong>
+									<span style={MUTED}>{doorAddress(door)}</span>
+								</label>
+							))}
+						</Row>
+					)}
+					{inviteDoors.length === 1 && (
+						<Row gap={8} style={SURFACE}>
+							<span style={MUTED}>{t("viaTitle")}</span>
+							<strong style={{ fontSize: "13px" }}>{viaWord(via)}</strong>
+							<code style={MONO}>{doorAddress(via)}</code>
+						</Row>
+					)}
+					{inviteDoors.length === 0 && <Text style={MUTED}>{t("addPersonNoDoor")}</Text>}
+					<Row gap={8}>
+						<input
+							value={newName}
+							onChange={(event) => setNewName(event.target.value)}
+							placeholder={t("inviteNewFor")}
+							aria-label={t("inviteNewFor")}
+							style={{ ...FIELD, flex: "1 1 160px" }}
+						/>
+						<select
+							value={newRole}
+							onChange={(event) => setNewRole(event.target.value as InviteRole)}
+							aria-label={t("tunnelInviteRole")}
+							style={{ ...SURFACE, minWidth: 0 }}
+						>
+							<option value="participant">{t("roleParticipant")}</option>
+							<option value="viewer">{t("roleViewer")}</option>
+							<option value="editor">{t("roleEditor")}</option>
+							<option value="admin">{t("roleAdmin")}</option>
+						</select>
+						<Button
+							hierarchy="secondary"
+							pending={link.pending}
+							disabled={newName.trim() === "" || !viaOn}
+							onClick={() => void makeInvite()}
+						>
+							{t("addPersonMake")}
+						</Button>
+						<span style={MUTED}>{t("addPersonHint")}</span>
+					</Row>
+					{made !== undefined && (
+						<Stack gap="small" data-tailscale-made>
+							<Text>{made.caption}</Text>
+							<LinkShow answer={made.data} />
+						</Stack>
+					)}
+				</Section>
+				<Separator />
+				<Section part="pending-invites" title={t("pendingTitle")} hint={t("pendingLine")}>
+					{pending.length === 0 ? (
+						<Text style={MUTED}>{t("none")}</Text>
+					) : (
+						<Stack gap="small">
+							{pending.map((entry) => (
+								<Row key={entry.link} gap={8} style={SURFACE} data-pending-invite={entry.link}>
+									<strong style={{ fontSize: "13.5px" }}>{entry.intendedFor}</strong>
+									<span style={MUTED}>{t("ledgerMade").replace("{when}", whenOf(entry.madeAt))}</span>
+									{entry.channel === "opentunnel" ? (
+										<Button
+											hierarchy="secondary"
+											semantic="negative"
+											pending={revoking === entry.link}
+											disabled={revoking === entry.link}
+											onClick={() => void revokePending(entry.link)}
+										>
+											{t("pendingRevoke")}
+										</Button>
+									) : (
+										// A tailnet or NetBird invite is Pi Roam's own invite: only its Share dialog ends it here.
+										<span style={MUTED}>{t("ledgerInviteNote")}</span>
+									)}
+								</Row>
+							))}
+						</Stack>
+					)}
+				</Section>
+				<ErrorLine text={link.error ?? revokeAction.error} />
 			</Stack>
 		</Card>
 	);

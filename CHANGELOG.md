@@ -1,21 +1,36 @@
-## [0.3.0] — 2026-12-28
+## [0.1.0] — 2026-12-28
 
 ### Changed
 
-- **The project is renamed Remote Roam.** "Tailscale Roam" becomes **Remote Roam** — npm package
+- **The first release as Remote Roam.** "Tailscale Roam" becomes **Remote Roam** — npm package
   `remote-roam`, Pi Roam plugin `remote.roam`, GitHub repo `jpj73ak/remote-roam` — because it does far more
-  than Tailscale. The panel keeps its name, **Remote Access**, with its four tabs unchanged. Pi Roam keys a
-  plugin's stored data by its plugin name, so the renamed plugin starts fresh: the access thing is seeded anew
-  and the old link ledger and who's-who notes are not carried over (the old rows stay in the database, unused).
-  Everything outside the database keeps working — the old cache dir (`~/.cache/pi-tailscale-roam`) is still
-  used, so the NetBird configuration, the door certificate, the OpenTunnel state and the tailcat binary need no
-  move; new installs use `~/.cache/pi-remote-roam`. The cache is set by `REMOTE_ROAM_CACHE`, with
-  `TAILSCALE_ROAM_CACHE` still honoured. The access thing's old seed name "Tailscale access" becomes "Remote
-  Access" on load (that part already shipped in 0.2.5).
+  than Tailscale. The version is reset for the new name: the old npm name `tailscale-roam` (up to 0.2.2) is
+  retired, and Remote Roam starts at 0.1.0. Pi Roam keys a plugin's stored data by its plugin name, so the
+  renamed plugin starts fresh: the access thing is seeded anew and the old link ledger and who's-who notes are
+  not carried over (the old rows stay in the database, unused). Everything outside the database keeps working —
+  the old cache dir (`~/.cache/pi-tailscale-roam`) is still used as the cache fallback, so the NetBird
+  configuration, the door certificate, the OpenTunnel state and the tailcat binary need no move; new installs
+  use `~/.cache/pi-remote-roam`. The cache is set by `REMOTE_ROAM_CACHE`, with `TAILSCALE_ROAM_CACHE` still
+  honoured. The access thing's old seed name "Tailscale access" becomes "Remote Access" on load (that part
+  already shipped in the old 0.2.5 line, below).
+- **The panel is now three pages.** The **Remote Access** page keeps its name and has three tabs —
+  **Tailscale**, **OpenTunnel** and **NetBird** — the ways in. **People** is now its own page (its own thing):
+  who's who (aliases and **Remove person…**), **Add a person** — a name, a role and which door the invite link
+  opens on, making an invite link for a new person with the link and QR shown right there (once they open it
+  and sign in, they appear in the people list) — and an **Invited — not yet joined** list taken from the live
+  invite rows of the ledger (an OpenTunnel invite carries **Revoke**; a tailnet or NetBird invite, Pi Roam's
+  own, points to Share instead). **Links & QR** is now its own page (its own thing): the link
+  maker — sign-in link, invite a new person, invite an existing URL from Share, and a NetBird setup key, each
+  with its door choice and its link and QR — and the **Link Ledger** (relabel, revoke, history and remove).
 
-## [0.2.5] — 2026-12-28
+## Before: as Tailscale Roam (0.1.0 – 0.2.5)
 
-### Added
+The entries below are the history under the old name. Their version numbers are the old `tailscale-roam`
+line; the features they describe ship again in the 0.1.0 release above, under the new layout.
+
+### [0.2.5] — 2026-12-28
+
+#### Added
 
 - **A fifth door: self-hosted NetBird.** [NetBird](https://github.com/netbirdio/netbird), the
   self-hostable WireGuard mesh, as a way in — **self-hosted only** (a NetBird Cloud account will not work): the
@@ -53,20 +68,22 @@
   NetBird network. New `netbird-door.ts` (the listener, its certificate and its admitted host), the door's state
   beside the NetBird part, `signin-link` / `invite-new` at `via: netbird`, and `inviteLink`'s `via`.
 
-### Changed
+#### Changed
 
-- **The panel is now "Remote Access", in four tabs.** "Tailscale access" becomes **Remote Access** — the thing's
-  default name and the page title, still one Admin-only thing on the Settings face — and the page is organised
-  into four tabs, in order: **Tailscale** (the Pi's `.ts.net` address, *Checked…* / **Refresh** / last problem,
-  Serve, the public funnel, the tailcat bridge, tailnet peers), **OpenTunnel** (the door line — open 30 min /
-  2 h / 8 h, +30m / +2h / +8h, **New address**, **Stop**, **Download** — and the OpenTunnel door box: its address
-  and QR, links on their own addresses, the access log), **NetBird** (the NetBird line — **Set up**, **Test**,
-  **Forget** — this Pi's place, the NetBird door's address, the peers with **Remove**) and **People & links**
-  (**People**: who's who, **Remove person…**; **Links & QR**; **Link ledger**).
+- **The panel is now "Remote Access", in tabs (as it stood then; see the three-page layout in 0.1.0 above).**
+  "Tailscale access" becomes **Remote Access** — the thing's default name and the page title, still one
+  Admin-only thing on the Settings face at that time — and the page is organised into tabs, in order:
+  **Tailscale** (the Pi's `.ts.net` address, *Checked…* / **Refresh** / last problem, Serve, the public funnel,
+  the tailcat bridge, tailnet peers), **OpenTunnel** (the door line — open 30 min / 2 h / 8 h, +30m / +2h / +8h,
+  **New address**, **Stop**, **Download** — and the OpenTunnel door box: its address and QR, links on their own
+  addresses, the access log), **NetBird** (the NetBird line — **Set up**, **Test**, **Forget** — this Pi's
+  place, the NetBird door's address, the peers with **Remove**) and a last tab holding the people and links
+  sections (**People**: who's who, **Remove person…**; **Links & QR**; **Link ledger**) — the split into the
+  three pages described at the top of this file came later.
 
-## [0.2.3] — 2026-12-28
+### [0.2.3] — 2026-12-28
 
-### Added
+#### Added
 
 - **Ways in — a fourth door: OpenTunnel.** A public HTTPS address for this Pi with **no Tailscale account and no
   guest software** ([`opentunnel`](https://github.com/anomalyco/opentunnel) v0.7.0: a **blind TLS tunnel** — the
@@ -141,9 +158,9 @@
   time and name kept), stop (service stopped, routes gone, rows revoked), closing time (timer ends it, rows
   expired), failed start (closed, problem recorded, no row).
 
-## [0.2.2] — 2026-12-27
+### [0.2.2] — 2026-12-27
 
-### Added
+#### Added
 
 - **One unified panel.** Settings → Tailscale access is one designed flow of `Section`s: the address block (copy
   buttons, Refresh, last problem), **Ways in**, **People**, **Links & QR**, **Link ledger**, and the tailnet
@@ -179,7 +196,7 @@
   for** (Save / Cancel).
 - **New agent tools** beside the existing five: `ledger`, `relabel-link`, `who`, `alias-person`, `tailcat-bridge`.
 
-### Fixed
+#### Fixed
 
 - **The door's link list copies without showing.** **Links on their own addresses** in the door's box shows who
   each link is for, a **Copy** button and **Revoke** — the link's address itself is never written on screen any
@@ -239,9 +256,9 @@
 - **Recovery links minted beside their person** (People's **Sign-in link**) so the person, their alias and the
   link live on one row; the ledger row they add is named from the alias when there is one.
 
-## [0.2.0] — 2026-12-27
+### [0.2.0] — 2026-12-27
 
-### Added
+#### Added
 
 - **Remove person (owner only).** A two-step "Remove person…" in the recovery section calls Pi Roam's own
   `AllPeople.removePerson`: one commit takes the person's row, every role row and group membership naming them,
@@ -251,7 +268,7 @@
   block for the addresses with copy buttons, a Links & QR section, peer rows with an online dot, a path chip and
   traffic sizes, and the recovery section above the peers.
 
-### Added Pi Roam mints a person's device sign-in link only from one of that
+#### Added Pi Roam mints a person's device sign-in link only from one of that
   person's own signed-in browsers, so a person locked out of all of them has no way back into their existing
   account. The panel's new **Recovery sign-in link** section (owner only, `admitOwner`-gated server remote,
   deliberately never an agent tool) mints a one-time, 10-minute device link through Pi Roam's own `DeviceLinks`
@@ -261,16 +278,16 @@
   owner can sign a browser in as another person, and that is why the capability exists and why it stays
   owner-only.
 
-## [0.1.2] — 2026-12-26
+### [0.1.2] — 2026-12-26
 
-### Added
+#### Added
 
 - Funding links: Ko-fi (`jpj73ak`) as npm's `funding` field (the "Fund" button on the package page), a sponsor
   button on GitHub (`.github/FUNDING.yml`), and a README badge and section.
 
-## [0.1.0]
+### [0.1.0]
 
-### Added
+#### Added
 
 - The Tailscale access panel: this Pi's MagicDNS address, Serve and Funnel state with the funnel's closing time,
   and the tailnet's peers with their path kinds (direct WireGuard or DERP relay).
@@ -283,9 +300,9 @@
 - The PWA: web app manifest, icons, theme color and service worker, linked into every page's head.
 - The tools `status`, `serve`, `funnel`, `login-link` and `invite-link` for the session's agents.
 
-## [0.1.1] — 2026-12-26
+### [0.1.1] — 2026-12-26
 
-### Fixed
+#### Fixed
 
 - **The app-shell worker's route streamed forever.** A `kind: "bytes"` route answers a *ranged* read: the host walks
   `read(offset, length)` through the body until a short read, so a route that ignores `offset` and answers the whole
