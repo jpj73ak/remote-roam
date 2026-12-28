@@ -5,15 +5,22 @@
 // row and can be revoked on its own; rotating and stopping revoke the old addresses; and its time closes it.
 
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList } from "@earendil-works/pi-roam/v1";
-import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
-import { ACCESS_KIND, AccessKind, type LedgerEntryData, type LinkId, type TunnelStateData } from "../contract.ts";
+import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
+import {
+	ACCESS_KIND,
+	AccessKind,
+	type LedgerEntryData,
+	type LinkId,
+	SignInRecovery,
+	type TunnelStateData,
+} from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FAKE_ID = "fakeid123456";
@@ -410,6 +417,75 @@ it("a failed start leaves the door closed, says why, and records the problem", a
 		assert.equal(readFileSync(routesFile(), "utf8").trim(), "[routes]", "no route is left after a failed start");
 		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
 		assert.equal(rows.length, 0, "a failed start records no door row");
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("a sign-in link at the door for the owner (or a person) redeems as them, and the ledger keeps the opentunnel door with the tunnel host only", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		await assert.rejects(access.tunnelSignIn!({}, context), /off/);
+		const started = (await access.tunnelStart!({ duration: "30m" }, context)) as TunnelStateData;
+		const doorRoute = routeOf(started.url);
+		const ownerPrincipal = await owner(server, context);
+
+		// The owner by default: a device link at the door's own address.
+		const mine = (await access.tunnelSignIn!({}, context)) as { url: string; hostname: string; qr: string; svg: string };
+		const parsed = new URL(mine.url);
+		const token = parsed.hash.slice(1);
+		assert.equal(parsed.protocol, "https:");
+		assert.equal(parsed.hostname, `${doorRoute}.${FAKE_HOST}`, "the link opens at the door's own address (same origin as the door)");
+		assert.equal(parsed.pathname, "/_pi-roam/sign-in/link/");
+		assert.ok(token.startsWith(`${ownerPrincipal.person}.`), "the device link bears the owner's person");
+		assert.equal(mine.hostname, FAKE_HOST);
+		assert.ok(mine.svg.includes("<svg"));
+		// The ledger: owner-login on the opentunnel door, origin the tunnel's host only (never the door's route).
+		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const ownerRow = rows.find((entry) => entry.purpose === "owner-login")!;
+		assert.equal(ownerRow.person, ownerPrincipal.person);
+		assert.equal(ownerRow.channel, "opentunnel");
+		assert.equal(ownerRow.origin, `https://${FAKE_HOST}`);
+		assert.equal(ownerRow.state, "live");
+		assert.ok(ownerRow.expiresAt !== null && ownerRow.expiresAt > Date.now());
+		assert.ok(!JSON.stringify(ownerRow).includes(doorRoute), "the door's route is never kept in the ledger");
+
+		// It redeems through Pi Roam's own sign-in route: a session for the owner.
+		const redeem = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/link/`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token }),
+		});
+		assert.equal(redeem.status, 200);
+		const answer = (await redeem.json()) as { token?: string; open?: string };
+		assert.equal(typeof answer.token, "string", "redeeming signs the browser in");
+
+		// Another person: bound to them, `recovery` in the ledger, same door and origin.
+		const member = await person(server, { name: "Member" }, context);
+		const theirs = (await access.tunnelSignIn!({ person: member.person }, context)) as { url: string };
+		assert.ok(new URL(theirs.url).hash.slice(1).startsWith(`${member.person}.`));
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const memberRow = rows.find((entry) => entry.purpose === "recovery" && entry.person === member.person)!;
+		assert.equal(memberRow.intendedFor, "Member");
+		assert.equal(memberRow.channel, "opentunnel");
+		assert.equal(memberRow.origin, `https://${FAKE_HOST}`);
+
+		// The recovery remote, asked for an origin at the door, also records the opentunnel door and the host only.
+		const ownerClient = await server.client(ownerPrincipal, context);
+		const recovery = await ownerClient.get(SignInRecovery, {}, context);
+		const atDoor = (await recovery.makeLink({ person: member.person, origin: new URL(started.url).origin }, context)) as {
+			url: string;
+		};
+		assert.ok(atDoor.url.startsWith(`${new URL(started.url).origin}/_pi-roam/sign-in/link/#`));
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const newest = rows.find((entry) => entry.purpose === "recovery" && entry.person === member.person)!;
+		assert.equal(newest.channel, "opentunnel");
+		assert.equal(newest.origin, `https://${FAKE_HOST}`);
+		recovery.release();
+
+		await access.tunnelStop!({}, context);
+		await assert.rejects(access.tunnelSignIn!({}, context), /off/);
 	} finally {
 		await server.close(context);
 	}

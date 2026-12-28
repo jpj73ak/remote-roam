@@ -314,6 +314,14 @@ export const AccessKind = roamPlugin.thing("access", {
 		),
 		/** Revokes one per-link OpenTunnel address now: its route dies and its ledger row reads `revoked`. Answers the door's state. */
 		tunnelRevoke: method(obj({ link: LinkId }), TunnelState),
+		/**
+		 * A one-time sign-in link (10 minutes) at the open door's own address, for `person` (the owner by default):
+		 * opening it on a device signs that browser in as them through the door — the door only shows Pi Roam's
+		 * signed-out page until a browser is signed in there. A device link minted through Pi Roam's own `DeviceLinks`
+		 * store (as recovery links are), recorded in the ledger — `owner-login` for the owner, `recovery` for another,
+		 * channel `opentunnel`, origin the tunnel's host (never its random route) — with its QR code.
+		 */
+		tunnelSignIn: method(obj({ person: opt(PersonId) }), LinkAnswer),
 		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
 		tunnelInstall: method(obj({}), TunnelState),
 	},
@@ -348,6 +356,7 @@ export const AccessKind = roamPlugin.thing("access", {
 				"tunnelRotate",
 				"tunnelLink",
 				"tunnelRevoke",
+				"tunnelSignIn",
 				"tunnelInstall",
 			],
 		},

@@ -549,6 +549,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const readTunnel = tunnelRead.overlap;
 	const tunnelAction = useAction(held);
 	const tunnelRun = tunnelAction.overlap;
+	const signAction = useAction(held);
+	const signRun = signAction.overlap;
 	const [login, setLogin] = useState<LinkData | undefined>(undefined);
 	const [inviteUrl, setInviteUrl] = useState("");
 	const [inviteFor, setInviteFor] = useState("");
@@ -561,6 +563,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
 	const [tunnelFor, setTunnelFor] = useState("");
 	const [tunnelError, setTunnelError] = useState<string | null>(null);
+	const [signPerson, setSignPerson] = useState("");
+	const [signIn, setSignIn] = useState<LinkData | undefined>(undefined);
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
@@ -632,6 +636,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const stopTunnelNow = async () => {
 		if (control === undefined) return;
 		setTunnelError(null);
+		setSignIn(undefined);
 		const answer = await tunnelRun((ctx) => control.tunnelStop({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
@@ -642,6 +647,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const rotateTunnelNow = async () => {
 		if (control === undefined) return;
 		setTunnelError(null);
+		setSignIn(undefined);
 		const answer = await tunnelRun((ctx) => control.tunnelRotate({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
@@ -655,6 +661,17 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		const answer = await tunnelRun((ctx) => control.tunnelInstall({}, ctx));
 		if (answer.kind === "done") setTunnel(answer.value);
 		else if (answer.kind === "failed") setTunnelError(answer.error);
+	};
+	const makeSignInAtDoor = async () => {
+		if (control === undefined) return;
+		setTunnelError(null);
+		const answer = await signRun((ctx) =>
+			control.tunnelSignIn({ ...(signPerson === "" ? {} : { person: signPerson as PersonId }) }, ctx),
+		);
+		if (answer.kind === "done") {
+			setSignIn(answer.value);
+			void reloadLedger();
+		} else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
 	const revokeTunnelLink = async (linkId: LinkId) => {
 		if (control === undefined) return;
@@ -926,6 +943,33 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										dangerouslySetInnerHTML={{ __html: tunnel.svg }}
 									/>
 									<span style={MUTED}>{t("tunnelNote")}</span>
+									<span style={MUTED}>{t("tunnelSignInLine")}</span>
+									<Row gap={8}>
+										<select
+											value={signPerson}
+											onChange={(event) => setSignPerson(event.target.value)}
+											aria-label={t("tunnelSignInWho")}
+											style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
+										>
+											<option value="">{t("tunnelSignInOwner")}</option>
+											{people
+												.filter((row) => !row.owner)
+												.map((row) => (
+													<option key={row.person} value={row.person}>
+														{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+													</option>
+												))}
+										</select>
+										<Button
+											hierarchy="secondary"
+											pending={signAction.pending}
+											onClick={() => void makeSignInAtDoor()}
+										>
+											{t("tunnelSignInMake")}
+										</Button>
+										<span style={MUTED}>{t("tunnelSignInHint")}</span>
+									</Row>
+									{signIn !== undefined && <LinkShow answer={signIn} />}
 									<span style={MUTED}>{t("tunnelLinks")}</span>
 									{tunnel.links.length === 0 ? (
 										<span style={MUTED}>{t("tunnelLinksEmpty")}</span>

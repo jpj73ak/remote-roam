@@ -116,8 +116,15 @@ export const messages = roamPlugin.messages({
 		tunnelAddress: "Door address",
 		tunnelNote:
 			"Public: anyone with this URL reaches Pi Roam's sign-in. The host is in certificate transparency logs; the random route is not. The address stops working when the door closes.",
+		tunnelSignInLine:
+			"The door shows Pi Roam's signed-out page until a browser is signed in at this address. Make a one-time link (10 minutes) and open it on that device:",
+		tunnelSignInWho: "Sign in as",
+		tunnelSignInOwner: "You (the owner)",
+		tunnelSignInMake: "Sign-in link & QR",
+		tunnelSignInHint: "one use, 10 minutes",
 		tunnelLinks: "Links on their own addresses",
-		tunnelLinksEmpty: "None yet — mint one below in Links & QR: each gets its own address you can revoke on its own.",
+		tunnelLinksEmpty:
+			"None yet — for a newcomer, copy the Share invite link, paste it in Links & QR below and press OpenTunnel link & QR: it gets its own address you can revoke on its own.",
 		tunnelRevoke: "Revoke",
 		tunnelVisits: "Access log",
 		tunnelVisitsEmpty: "No visit yet.",
@@ -128,7 +135,8 @@ export const messages = roamPlugin.messages({
 		tunnelDownload: "Download opentunnel (3 MB)",
 		tunnelMissing: "The opentunnel binary is not installed on this machine.",
 		tunnelLinkMint: "OpenTunnel link & QR",
-		tunnelLinkHint: "a fresh random OpenTunnel address for this link",
+		tunnelLinkHint:
+			"a fresh random OpenTunnel address for this link — a Share invite link's too (its row's Show link), for a newcomer to join through the door",
 		tunnelLinkNeeds: "needs OpenTunnel on (Ways in)",
 		// Links & QR, one flow: who it is for, the link, the QR.
 		linksLine:

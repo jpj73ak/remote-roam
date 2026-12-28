@@ -703,6 +703,84 @@ async function tunnelInstallNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateD
 	return await tunnelAnswer(ctx);
 }
 
+/**
+ * When `origin` is an address of the OpenTunnel door or one of its link routes, what the ledger keeps for it: the
+ * door `opentunnel` and the tunnel's own host only — the random route is the address's secret and is never kept.
+ * `undefined` for any other origin.
+ */
+async function openTunnelLedgerOf(
+	origin: string,
+	ctx: Context,
+): Promise<{ readonly channel: LinkChannel; readonly origin: string } | undefined> {
+	const io = tunnelIo;
+	if (io === undefined) return undefined;
+	let host = "";
+	try {
+		host = new URL(origin).hostname;
+	} catch {
+		return undefined;
+	}
+	let state: TunnelDoorData;
+	try {
+		state = await io.read(ctx);
+	} catch {
+		return undefined;
+	}
+	if (state.hostname === "") return undefined;
+	const suffix = `.${state.hostname}`;
+	let route = "";
+	if (host === state.hostname) route = "";
+	else if (host.endsWith(suffix)) route = host.slice(0, -suffix.length);
+	else return undefined;
+	const known =
+		route === "" ||
+		route === state.doorRoute ||
+		state.links.some((link) => link.route === route) ||
+		state.revoked.some((row) => row.route === route);
+	if (!known) return undefined;
+	return { channel: "opentunnel", origin: `https://${state.hostname}` };
+}
+
+/**
+ * A one-time sign-in link (10 minutes) at the open door's own address for `person` (the owner by default): the door
+ * only shows Pi Roam's signed-out page until a browser is signed in there, and this is how it gets signed in — a
+ * device link through Pi Roam's own `DeviceLinks` store (as the recovery links are), recorded in the ledger as
+ * `owner-login` for the owner or `recovery` for another person, on the `opentunnel` door with the tunnel's host as
+ * the origin (never its random route). Answers the URL, its host and its QR code.
+ */
+async function tunnelSignInNow(person: PersonId | undefined, ctx: Ctx<PiRoamPrincipal>): Promise<LinkData> {
+	const io = tunnelIo;
+	if (io === undefined) throw new Error("OpenTunnel is not ready");
+	const state = await io.read(ctx);
+	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "" || state.doorRoute === "") {
+		throw new Error("OpenTunnel is off: start it in Ways in first.");
+	}
+	const people = await ctx.get(People, {});
+	const owner = await people.owner({}, ctx);
+	const wanted = person ?? owner.person;
+	const known = await people.named({ person: wanted }, ctx);
+	if (known === null) throw new Error("That person is no longer in this Pi.");
+	const links = await ctx.get(DeviceLinks, {});
+	const { token, expiresAt } = await links.mint({ person: known.person }, ctx);
+	const url = deviceLinkUrl(`https://${routeHost(state.doorRoute, state.hostname)}`, token);
+	const codes = await qrOf(url);
+	const alias = (await (await ctx.get(WhoStore, {})).of({ person: known.person }, ctx)).alias;
+	const theOwner = String(known.person) === String(owner.person);
+	await io.log(
+		{
+			purpose: theOwner ? "owner-login" : "recovery",
+			person: known.person,
+			intendedFor: alias === "" ? known.name : `${alias} (${known.name})`,
+			channel: "opentunnel",
+			// The tunnel's own host only: the door's random route is not the ledger's to keep.
+			origin: `https://${state.hostname}`,
+			expiresAt,
+		},
+		ctx,
+	);
+	return { url, hostname: state.hostname, ...codes };
+}
+
 // --- The link ledger -------------------------------------------------------
 
 /** How long an owner link lasts (as Pi Roam's own: 10 minutes, used once). */
@@ -882,12 +960,22 @@ export default defineFacet((host) => {
 				const host = (addresses.value ?? []).find((address) => address.kind === "host");
 				return host?.origin;
 			};
-			/** The host names the router admits: the start's `--public-host` names (an array from one contribution,
-			 * merged to a keyed object across contributions — both shapes name hosts). */
+			/** The host names the router admits: the composed router's `hosts` Set (public-address store's, the
+			 * start's `--public-host`, and those plugins contribute while open, ours among them); an array or a keyed
+			 * object in a test's registry. */
 			const admittedHosts = (): readonly string[] => {
 				const hosts = (router.value as { hosts?: unknown } | undefined)?.hosts;
+				if (hosts instanceof Set) {
+					return [...hosts].filter((name): name is string => typeof name === "string" && name !== "");
+				}
 				const names = Array.isArray(hosts)
-					? hosts.map((entry) => (typeof (entry as { name?: string } | undefined)?.name === "string" ? (entry as { name: string }).name : ""))
+					? hosts.map((entry) =>
+							typeof entry === "string"
+								? entry
+								: typeof (entry as { name?: string } | undefined)?.name === "string"
+									? (entry as { name: string }).name
+									: "",
+						)
 					: hosts !== undefined && typeof hosts === "object"
 						? Object.keys(hosts as Record<string, unknown>)
 						: [];
@@ -935,18 +1023,21 @@ export default defineFacet((host) => {
 					if (known === null) throw new Error("That person is no longer in this Pi.");
 					const links = await ctx.get(DeviceLinks, {});
 					const { token, expiresAt } = await links.mint({ person }, ctx);
-					const url = deviceLinkUrl(originOf(origin), token);
+					const target = originOf(origin);
+					const url = deviceLinkUrl(target, token);
 					const { qr, svg } = await qrOf(url);
 					// The ledger: bound to the person it signs in; the owner's name for them when given, else their own.
+					// At an OpenTunnel address it is the `opentunnel` door with the tunnel's host only (never its route).
 					const ledger = await ctx.get(LedgerStore, {});
+					const via = await openTunnelLedgerOf(target, ctx);
 					await ledger.log(
 						{
 							link: {
 								purpose: "recovery",
 								person,
 								intendedFor: (intendedFor ?? "").trim() || known.name,
-								channel: channelOf((await funnelIsOn()) === true),
-								origin: originOnly(url),
+								channel: via?.channel ?? channelOf((await funnelIsOn()) === true),
+								origin: via?.origin ?? originOnly(url),
 								expiresAt,
 							},
 						},
@@ -1155,6 +1246,7 @@ export default defineFacet((host) => {
 						ctx,
 					),
 				tunnelRevoke: async ({ link }, ctx) => tunnelRevokeNow(link, ctx),
+				tunnelSignIn: async ({ person }, ctx) => tunnelSignInNow(person, ctx),
 				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
 			};
 		},

@@ -11,6 +11,18 @@
   rotates it (the old route dies at once), **Stop OpenTunnel** closes it now. It closes of itself at its time
   (timer + minute guard) and dies with Pi Roam's shutdown; on load an open door is adopted (its timer re-armed),
   one past its time or with its service gone is ended and its addresses revoked.
+- **Sign-in at the door — the missing "Login" step.** The door shows Pi Roam's signed-out page until a browser is
+  signed in at its address. The door's box now says so and makes the link: **Sign in as** *You (the owner)* or a
+  person (by alias and name) → **Sign-in link & QR** — a one-time 10-minute link at the door's **own address**
+  (same origin as the door), minted through Pi Roam's own `DeviceLinks` store (as recovery links are), with its QR
+  code. Opening it on the device signs that browser in as them; the door page then shows their Pi. Ledger:
+  `owner-login` for the owner, `recovery` for another person, channel `opentunnel`, origin the tunnel's host only
+  (never the door's random route). New control-tick method `tunnelSignIn` and `opentunnel-signin` agent tool.
+  Recovery links minted at an OpenTunnel address (the panel opened on the door, or `SignInRecovery.makeLink` with a
+  door origin) now record the same `opentunnel` door and host-only origin; the recovery remote's admitted-host check
+  now reads the composed router's `hosts` Set (it read an array/object shape, so on a live router it missed every
+  admitted host). A newcomer joining through the door: copy the Share invite link (**Show link** on its row), paste
+  it in **Links & QR**, press **OpenTunnel link & QR** — the door's link hint now says so.
 - **The OpenTunnel access log, live in the panel.** Each visit from the daemon's log shows the time, how it came in
   — **Door**, or the link's owner-given name — the visitor's address as the relay saw it, and whether they came in
   or left, with the connections open right now. A visit is filtered to the current session.
@@ -42,9 +54,10 @@
   (sorted, 0600) and the daemon is reloaded over its control socket (`$XDG_RUNTIME_DIR/opentunnel/pi.sock`);
   closing falls back from `opentunnel down` to the socket; Pi Roam's shutdown hook stops it synchronously.
 - **New agent tools**: `opentunnel` (state; `on: true` with a `duration` and `intendedFor`; `on: false`; `rotate`;
-  `install`), `opentunnel-link` (a link on its own OpenTunnel address, with its QR) and `opentunnel-revoke` (revoke
-  one link route). New control-tick methods: `tunnel`, `tunnelStart`, `tunnelStop`, `tunnelRotate`, `tunnelLink`,
-  `tunnelRevoke`, `tunnelInstall`; new contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`.
+  `install`), `opentunnel-link` (a link on its own OpenTunnel address, with its QR), `opentunnel-revoke` (revoke
+  one link route) and `opentunnel-signin` (a one-time sign-in link at the door's address). New control-tick
+  methods: `tunnel`, `tunnelStart`, `tunnelStop`, `tunnelRotate`, `tunnelLink`, `tunnelRevoke`, `tunnelSignIn`,
+  `tunnelInstall`; new contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`.
 - **Tests**: `test/opentunnel.test.ts` (6) on a whole test server with a stand-in `opentunnel` CLI (`$OPENTUNNEL_BIN`,
   `$TAILSCALE_ROAM_CACHE`): open (address, QR, routes file, door ledger row, visits), per-link route (path kept,
   ledger row, named visit, revoke alone, door row not revocable, unknown refused), rotate (new route, old revoked,

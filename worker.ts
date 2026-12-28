@@ -80,6 +80,7 @@ export default defineFacet((_host, self) => {
 			openTunnel(),
 			openTunnelLink(),
 			openTunnelRevoke(),
+			openTunnelSignIn(),
 		],
 	});
 });
@@ -416,6 +417,30 @@ function openTunnelRevoke() {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					return await ref.tunnelRevoke!({ link }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__opentunnel-signin: a one-time sign-in link at the open OpenTunnel door's address. */
+function openTunnelSignIn() {
+	return defineTool({
+		name: "opentunnel-signin",
+		description:
+			"A one-time sign-in link (10 minutes) at the open OpenTunnel door's own address, for `person` (the owner by " +
+			"default): the door only shows Pi Roam's signed-out page until a browser is signed in there — opening this " +
+			"link on a device signs that browser in as them through the door. Minted through Pi Roam's own device " +
+			"links (as recovery links are), recorded in the ledger — `owner-login` for the owner, `recovery` for " +
+			"another person, channel `opentunnel`, origin the tunnel's host (never its random route) — and answered " +
+			"with a scannable QR code. Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({ person: opt(PersonId) }),
+		structuredOutputSchema: LinkAnswer,
+		execute: async ({ person }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.tunnelSignIn!({ ...(person === undefined ? {} : { person }) }, ctx);
 				}, context),
 			),
 	});
