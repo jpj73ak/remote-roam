@@ -656,6 +656,32 @@ async function tunnelStopNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData
 	return await tunnelAnswer(ctx);
 }
 
+/**
+ * Extends the open door by `duration`: its closing time moves out (at most 30 days ahead), the timer re-arms, and
+ * the ledger rows that follow the door — its own `door` row and its live links — move with it. The address, its
+ * routes and the access log keep as they stand.
+ */
+async function tunnelExtendNow(duration: string, ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
+	const io = tunnelIo;
+	if (io === undefined) throw new Error("OpenTunnel is not ready");
+	const ms = durationMs(duration);
+	if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+	const state = await io.read(ctx);
+	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
+		throw new Error("OpenTunnel is not open: start it first.");
+	}
+	// The added time moves the closing time out, never past 30 days ahead of now.
+	const expiresAt = Math.min(state.expiresAt + ms, Date.now() + 30 * 86_400_000);
+	await io.write({ ...state, expiresAt }, ctx);
+	armTunnelExpiry(expiresAt);
+	const ledger = await ctx.get(LedgerStore, {});
+	const rows = [state.doorLink, ...state.links.map((link) => link.link)].filter(
+		(link): link is LinkId => link !== null,
+	);
+	if (rows.length > 0) await ledger.extend({ links: rows, expiresAt: epochOf(expiresAt) }, ctx);
+	return await tunnelAnswer(ctx);
+}
+
 /** Puts the door on a fresh random route: the old route and its ledger row die (`revoked`), a new `door` row opens. */
 async function tunnelRotateNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
 	const io = tunnelIo;
@@ -1438,6 +1464,7 @@ export default defineFacet((host) => {
 				tunnelStart: async ({ duration, intendedFor }, ctx) => tunnelStartNow(duration, intendedFor, ctx),
 				tunnelStop: async (_input, ctx) => tunnelStopNow(ctx),
 				tunnelRotate: async (_input, ctx) => tunnelRotateNow(ctx),
+				tunnelExtend: async ({ duration }, ctx) => tunnelExtendNow(duration, ctx),
 				tunnelLink: async ({ url, intendedFor, person }, ctx) =>
 					tunnelLinkNow(
 						{

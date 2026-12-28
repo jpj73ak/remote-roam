@@ -72,6 +72,8 @@ export const LedgerStore = roamPlugin.local("ledger", {
 		relabel: method(obj({ link: LinkId, intendedFor: str({ max: 300 }) }), LedgerRow),
 		/** Takes one row out of the ledger (history the owner cleared); answers null. */
 		remove: method(obj({ link: LinkId }), nul()),
+		/** Moves the listed rows' closing time out to `expiresAt` (the door's own row and its live links, on extend). */
+		extend: method(obj({ links: arr(LinkId, { max: 200 }), expiresAt: EpochMs }), nul()),
 	},
 });
 
@@ -155,6 +157,11 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			remove: ({ link }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(links, (row) => eq(row.link, link));
+					return null;
+				}, ctx),
+			extend: ({ links: rows, expiresAt }, ctx) =>
+				self.tx(async (tx) => {
+					for (const link of rows) tx.updateWhere(links, (row) => eq(row.link, link), { expiresAt });
 					return null;
 				}, ctx),
 		};

@@ -115,6 +115,11 @@
 
 ### Fixed
 
+- **Extending the open door.** The door's box has its closing time and **30 min more · 2 h more · 8 h more**: the
+  address, its routes and the access log keep as they stand, the closing time moves out (at most 30 days ahead),
+  the timer re-arms, and the ledger rows that follow the door — its own `door` row and its live links — move with
+  it. Refused when the door is not open. New control-tick `tunnelExtend({ duration })`, the `opentunnel` tool's
+  `extend: true` (+ `duration`), and a ledger store `extend`.
 - **The open door's detail moved below the ledger.** Ways in keeps one line per door (its state, and the door's
   buttons: start / **New address** / **Stop OpenTunnel**); the door's own box — its address and QR, the links on
   their own addresses, and the **Access log** — is now its own **OpenTunnel door** section after **Link ledger**

@@ -17,7 +17,7 @@ conventions of the platform's built-in panels.
 
 - **Keyboard operability.** Every control in the Tailscale access panel (address, **Ways in** — Serve,
   Funnel, the tailcat bridge and OpenTunnel's start buttons, **Download opentunnel**, **New address**,
-  **Stop OpenTunnel**, **Revoke** per link — the **People** fields and buttons, **Links & QR**'s radio
+  **Stop OpenTunnel**, the door's **30 min more / 2 h more / 8 h more** extend buttons, **Revoke** per link — the **People** fields and buttons, **Links & QR**'s radio
   groups for **Where it opens** (Tailnet / OpenTunnel, each labelled with its address) and **What it is**
   (Sign-in link / Invite someone new / Invite link from Share) with their person, name and role fields,
   the ledger's **Edit who it is for**, **Revoke**, the **Show history / Hide history** toggle (with

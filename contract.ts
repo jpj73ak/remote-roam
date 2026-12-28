@@ -308,6 +308,12 @@ export const AccessKind = roamPlugin.thing("access", {
 		/** Puts the door on a fresh random address: the old address dies (its ledger row `revoked`), a new `door` row opens. */
 		tunnelRotate: method(obj({}), TunnelState),
 		/**
+		 * Extends the open door's time by `duration` (its closing time moves out; the door's address, its links and
+		 * the access log keep as they stand, and the ledger rows follow the new closing time). Refused when the door
+		 * is not open.
+		 */
+		tunnelExtend: method(obj({ duration: Duration }), TunnelState),
+		/**
 		 * A link on its own OpenTunnel address, while the door is open: `url`'s path rewritten onto a fresh random
 		 * route, with its QR code, recorded in the ledger as `invite` on the `opentunnel` door (`intendedFor`/`person`
 		 * as `inviteLink` names them). The ledger keeps the tunnel's host, never the random route. The link dies with

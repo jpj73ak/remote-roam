@@ -345,6 +345,36 @@ it("a link on its own OpenTunnel route: rewritten onto it, recorded as invite (o
 	}
 });
 
+it("extending the door moves its closing time out: the door and its live link rows follow, the address keeps, and a closed door is refused", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.tunnelStart!({ duration: "30m", intendedFor: "Ann" }, context)) as TunnelStateData;
+		assert.ok(started.expiresAt !== null);
+		const made = (await access.tunnelLink!(
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Bob" },
+			context,
+		)) as { url: string };
+		const before = made.url;
+
+		const extended = (await access.tunnelExtend!({ duration: "2h" }, context)) as TunnelStateData;
+		assert.ok(extended.expiresAt !== null && extended.expiresAt > started.expiresAt! + 3_600_000);
+		assert.equal(extended.url, started.url, "the address keeps");
+		assert.equal(extended.links[0]?.url, before, "its links keep their addresses");
+		assert.equal(extended.error, null);
+
+		// The ledger follows the new closing time: the door row and the live link row.
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.ok(rows.every((row) => row.expiresAt !== null && row.expiresAt === extended.expiresAt));
+		assert.ok(rows.every((row) => row.state === "live"));
+
+		await access.tunnelStop!({}, context);
+		await assert.rejects(access.tunnelExtend!({ duration: "30m" }, context), /not open/);
+	} finally {
+		await server.close(context);
+	}
+});
+
 it("rotating the door puts it on a fresh route, revoking the old one (its ledger row `revoked`), keeping the closing time and the name", async () => {
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {

@@ -364,23 +364,27 @@ function openTunnel() {
 			"it for `duration` (`30m`, `2h`, `8h`; default `1h`) on a fresh random door address (until its time, dead " +
 			"with Pi Roam's shutdown; recorded in the ledger as a `door` row, `intendedFor`: who it is for). `on: false` " +
 			"closes it now (every address dies, its links revoked). `rotate: true` puts the door on a fresh address (the " +
-			"old one dies, its ledger row revoked). `install: true` downloads the checksum-verified `opentunnel` " +
+			"old one dies, its ledger row revoked). `extend: true` adds `duration` to the open door's remaining time " +
+			"(its address and links keep; the closing time moves out, at most 30 days ahead; the ledger rows follow). " +
+			"`install: true` downloads the checksum-verified `opentunnel` " +
 			"binary into this plugin's cache when it is missing.",
 		parameters: obj({
 			on: opt(bool()),
 			rotate: opt(bool()),
+			extend: opt(bool()),
 			install: opt(bool()),
 			duration: opt(Duration),
 			intendedFor: opt(str({ min: 1, max: 300 })),
 		}),
 		structuredOutputSchema: TunnelState,
-		execute: async ({ on, rotate, install, duration, intendedFor }, _api, context) =>
+		execute: async ({ on, rotate, extend, install, duration, intendedFor }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					if (install === true) return await ref.tunnelInstall!({}, ctx);
 					if (rotate === true) return await ref.tunnelRotate!({}, ctx);
+					if (extend === true) return await ref.tunnelExtend!({ duration: duration ?? "1h" }, ctx);
 					if (on === false) return await ref.tunnelStop!({}, ctx);
 					if (on === true) {
 						return await ref.tunnelStart!(

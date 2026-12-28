@@ -158,6 +158,10 @@ export const messages = roamPlugin.messages({
 		tunnelLinksEmpty:
 			"None yet — make a link or invite in Links & QR, choosing OpenTunnel as where it opens: each gets its own address you can revoke on its own.",
 		tunnelRevoke: "Revoke",
+		tunnelClosesAt: "Closes at {when}",
+		tunnelMore30m: "30 min more",
+		tunnelMore2h: "2 h more",
+		tunnelMore8h: "8 h more",
 		tunnelVisits: "Access log",
 		tunnelVisitsEmpty: "No visit yet.",
 		tunnelVisitOpen: "came in",

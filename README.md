@@ -50,7 +50,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     links on their own addresses, and a live **Access log** — is a section of its own (**OpenTunnel door**) below the
     **Link ledger**: each visitor (the address the
     relay saw), whether they came in on the **Door** or on a link, and when they left, with the connections open
-    now. **New address** rotates the door (the old one dies at once); **Stop OpenTunnel** closes it now. It closes
+    now. **30 min more · 2 h more · 8 h more** extend the open door (its address and links keep; the closing time
+    moves out, at most 30 days ahead; the ledger rows follow). **New address** rotates the door (the old one dies at
+    once); **Stop OpenTunnel** closes it now. It closes
     of itself at its time and dies with Pi Roam's shutdown. **Download opentunnel (3 MB)** fetches this plugin's
     own copy from GitHub releases and checks it against the release's `SHA256SUMS` (or put the binary at
     `$OPENTUNNEL_BIN`, `~/.cache/pi-tailscale-roam/opentunnel/opentunnel`, or `PATH`). The plugin runs it against
@@ -119,7 +121,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
-  `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `install`),
+  `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `extend` / `install`),
   `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
   `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person),
   `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
