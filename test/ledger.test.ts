@@ -72,13 +72,14 @@ it("an invite link bound to a person takes their name when none is typed, and a 
 	});
 });
 
-it("a viewer holds no ledger at all", async () => {
+it("a viewer holds no ledger at all: the access thing gives them no tick of the kind", async () => {
 	const viewer = await k.person("Viewer");
 	const access = await k.thingIn(k.pi);
 	await k.role(k.pi, access, { kind: "person", person: viewer.person }, "viewer");
-	await k.holding(viewer, k.pi, access, async (ref) => {
-		assert.equal(ref.ledger, undefined, "the ledger is the control tick's, never a viewer's");
-	});
+	// No tick of the kind: nothing of the thing can be held (and a list, which asks for a tick, leaves it out).
+	await assert.rejects(async () => {
+		await k.holding(viewer, k.pi, access, async () => {});
+	}, /nothing given here/);
 });
 
 it("relabel changes who we think a link is for, and never the person it is bound to", async () => {

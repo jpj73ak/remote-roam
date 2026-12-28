@@ -42,6 +42,9 @@ these areas deserve particular scrutiny:
   Anything that could let an address outlive its run, or be read by someone other than Admin, is a problem.
 - **The link ledger and Who's who** (`ledger.ts`, `who.ts`): the control tick's alone (Admin). The ledger keeps
   origins only — never a token, path or hash — and the alias never renames a person.
+- **Who sees the access thing** (`contract.ts`'s ticks): both `read` and `control` are Admin's alone (no rung). Its
+  state names the Pi's addresses and every device on the tailnet; a Viewer or Participant role at the Pi (or a
+  guest who joined through the door) must not see it listed or read it.
 - **The OpenTunnel door** (`opentunnel.ts`, `server.ts`'s tunnel section, `test/opentunnel.test.ts`). The door is
   a public HTTPS listener by design: anything that could let it stay open past its closing time, survive Pi
   Roam's shutdown, register a login service, or admit a host while closed is a problem. The random route names

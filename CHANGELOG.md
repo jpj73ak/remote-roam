@@ -114,6 +114,14 @@
 
 ### Fixed
 
+- **The access thing is Admin's alone.** Its `read` tick was `atLeast: viewer`, so any person with a role at the Pi
+  — a Viewer or Participant who joined through the door, say — saw **Tailscale access** in their sidebar and could
+  read its state: the MagicDNS name, the tailnet, the funnel state, the Public address and the whole **tailnet
+  peers** list. `read` now has no rung, like `control`: only Admin (and an Admin's agents) gets a tick of the kind,
+  and Pi Roam lists a thing only to those its role gives a tick of its kind — so a Viewer, Participant or Editor
+  does not see it at all and cannot hold or read it. (An invite that gives **Admin** is Admin, of course: give a
+  guest Viewer, Participant or Editor — e.g. Viewer at the Pi, Participant on the project — and they never see it.)
+  Tests updated: Viewer/Participant/Editor hold nothing of it; Admin reads and controls it.
 - **Remove person now completes.** The second press ("Really remove {name}?") called `removePerson` on the
   recovery remote's client, where it does not exist: it threw and left the row armed. It now goes through Pi
   Roam's own `AllPeople.removePerson` (held as Pi Roam's All-people page holds it), and a failed removal disarms

@@ -148,6 +148,10 @@ finding and rewrite before pushing.
 - The **link ledger** keeps a link's origin only — never its token, path or hash — and is readable by Admin alone
   (its own tick): the owner sees who a link was made for and which door it was made to travel, nobody below.
   **Who's who** (the owner's alias per person) is the same tick's, and never changes a person's own name.
+- **The Tailscale access thing is Admin's alone — both ticks.** Its state names this Pi's addresses and every device
+  on the tailnet, so a Viewer, Participant or Editor gets no tick of the kind and does not see **Tailscale access**
+  listed at all (a guest who joined through the door as Viewer at the Pi, say). Only Admin reads and controls it;
+  an invite made with the Admin role is Admin, of course.
 - The **tailcat bridge** exposes nothing publicly: like the rest of Tailscale's data plane it dials out to a DERP
   relay to meet its one guest, then hole-punches a direct path — there is no listening port to scan. Each run
   uses a fresh **ephemeral** key (`--key=new`, never a saved one), so the address is single-use and dies with the

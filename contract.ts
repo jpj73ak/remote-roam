@@ -1,6 +1,8 @@
 // The access kind (`tailscale.roam.access`): the one seeded thing that holds this Pi's Tailscale state — its
 // MagicDNS name, whether Serve and Funnel are on, when the funnel closes, and the last snapshot of the tailnet's
-// peers. Read sees the state; Control (Admin's) drives Serve, Funnel and the links. Data only: every facet imports it.
+// peers. Both ticks are Admin's alone: the state names this Pi's addresses and every device on the tailnet, so a
+// Viewer, Participant or Editor is not given a tick of the kind — they neither see the thing listed nor read it.
+// Data only: every facet imports it.
 
 import {
 	arr,
@@ -19,7 +21,6 @@ import {
 	str,
 	type Static,
 	union,
-	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { roamPlugin } from "./plugin.ts";
@@ -338,10 +339,11 @@ export const AccessKind = roamPlugin.thing("access", {
 		tunnelInstall: method(obj({}), TunnelState),
 	},
 	ticks: {
+		// No rung: Admin's alone (people and agents alike). A Viewer or guest is given no tick of this kind, so the
+		// thing is not theirs to see in a list (`#seesThing` asks for a tick of the kind) nor to read.
 		read: {
 			label: messages.message("tickRead"),
 			gives: ["hostname", "tailnet", "url", "serveOn", "funnelOn", "funnelExpiresAt", "peers", "publicHost", "updatedAt", "lastError"],
-			atLeast: viewer,
 		},
 		// No rung: Admin's (the machine's owner and their agents).
 		control: {

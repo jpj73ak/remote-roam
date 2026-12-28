@@ -1,5 +1,6 @@
-// The access kind on the server: the seeded thing is there, a Viewer reads it, and an Admin's refresh answers the
-// state (the `tailscale` calls run against this machine's CLI; a machine without one fails the refresh's method into
+// The access kind on the server: the seeded thing is there; it is Admin's alone (a Viewer, Participant or Editor has
+// no tick of the kind — it is neither listed for them nor read), and an Admin's refresh answers the state (the
+// `tailscale` calls run against this machine's CLI; a machine without one fails the refresh's method into
 // `lastError`, which is the state the kind keeps on such a machine).
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
@@ -17,13 +18,25 @@ beforeEach(async () => {
 });
 afterEach(() => k.close());
 
-it("seeds the one access thing, and a Viewer reads its state", async () => {
-	const ann = await k.person("Ann");
+it("seeds the one access thing, and only an Admin sees or reads it: a Viewer, Participant or Editor gets no tick", async () => {
 	const access = await k.thingIn(k.pi);
 	assert.notEqual(access, undefined);
-	await k.role(k.pi, access, { kind: "person", person: ann.person }, "viewer");
-	await k.holding(ann, k.pi, access, async (ref, ctx) => {
-		assert.equal(ref.control, undefined);
+	// The state names this Pi's addresses and every device on the tailnet: no role below Admin gets a tick of the kind,
+	// so the thing is not listed for them (`#seesThing` asks for one) and nothing of it can be held or read.
+	for (const role of ["viewer", "participant", "editor"] as const) {
+		const guest = await k.person(`Guest ${role}`);
+		await k.role(k.pi, access, { kind: "person", person: guest.person }, role);
+		// No tick of the kind: nothing of the thing can be held (and a list, which asks for a tick, leaves it out).
+		await assert.rejects(async () => {
+			await k.holding(guest, k.pi, access, async () => {});
+		}, /nothing given here/);
+	}
+	const admin = await k.person("Admin");
+	await k.role(k.pi, access, { kind: "person", person: admin.person }, "admin");
+	const ticks = await k.granted(admin, k.pi, access);
+	assert.ok(ticks.includes("read"), "an Admin reads the state");
+	assert.ok(ticks.includes("control"), "an Admin controls it");
+	await k.holding(admin, k.pi, access, async (ref, ctx) => {
 		// The seeded row starts empty: the hostname is answered once something refreshes it.
 		await until(ref.hostname!, (hostname) => typeof hostname === "string", within("the hostname", ctx));
 	});
