@@ -387,8 +387,8 @@ joining are a machine-level change you make yourself, once:
 
    That is NetBird's own one-command script (their [Linux install
    guide](https://docs.netbird.io/get-started/install/linux) describes the apt/yum repository too).
-2. Mint a one-off setup key in the panel — **People & links tab** → **Links & QR**, where it opens: **NetBird**,
-   what it is: **Setup key** (**Mint setup key**) — or in the dashboard:
+2. Mint a one-off setup key in the panel — **Links & QR** page, where it opens: **NetBird**, what it is:
+   **Setup key** (**Mint setup key**) — or in the dashboard:
    **Settings → Setup Keys → Create Setup Key** (or **Peers → Add Peer → Generate Key**, which mints a one-off
    key that expires in 24 hours).
 3. Join:
@@ -412,8 +412,8 @@ joining are a machine-level change you make yourself, once:
    warning once per device: click through it (**Advanced → Proceed**) — the traffic itself rides the NetBird
    WireGuard tunnel. There is no NetBird config beyond this: the Pi joined, and in **Remote Access → NetBird**
    the state is ready (**Test** re-checks and opens or closes the door with the Pi's address).
-6. **Links over NetBird.** While the door is open, **People & links tab** → **Links & QR** → **Where it opens:
-   NetBird** makes a **Sign-in link** (one-time, 10 minutes, for the owner or a person) and **Invite someone
+6. **Links over NetBird.** While the door is open, **Links & QR** page → **Where it opens: NetBird** makes a
+   **Sign-in link** (one-time, 10 minutes, for the owner or a person) and **Invite someone
    new** at the door's address. While the door is not open (the Pi is not a peer), those link kinds are disabled
    with the reason; **Setup key** stays — it joins devices to the mesh, it doesn't travel through the door.
 
