@@ -41,6 +41,7 @@ import {
 	AccessKind,
 	AccessView,
 	type BridgeStateData,
+	type ControlServerData,
 	type InviteRole,
 	type LedgerEntryData,
 	type LinkData,
@@ -783,6 +784,20 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const action = useAction(held);
 	const bridgeRead = useAction(held);
 	const readBridge = bridgeRead.overlap;
+	const controlRead = useAction(held);
+	const readControlServer = controlRead.overlap;
+	// The control server the `tailscale` client is joined to (Tailscale or a self-hosted Headscale), read fresh: it
+	// lives in no stored row. Undefined until the read answers — the panel then behaves as plain Tailscale.
+	const [controlSrv, setControlSrv] = useState<ControlServerData | undefined>(undefined);
+	const isHeadscale = controlSrv?.server === "headscale";
+	const reloadControl = useCallback(async () => {
+		if (control === undefined) return;
+		const answer = await readControlServer((ctx) => control.controlServer({}, ctx));
+		if (answer.kind === "done") setControlSrv(answer.value);
+	}, [control, readControlServer]);
+	useEffect(() => {
+		if (control !== undefined) void reloadControl();
+	}, [control, reloadControl]);
 	const bridgeAction = useAction(held);
 	const bridgeRun = bridgeAction.overlap;
 	const tunnelRead = useAction(held);
@@ -1062,6 +1077,21 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<KeyValue.Value>
 										<code style={MONO}>{status.tailnet}</code>
 									</KeyValue.Value>
+									{controlSrv !== undefined && (
+										<>
+											<KeyValue.Key>{t("controlServer")}</KeyValue.Key>
+											<KeyValue.Value>
+												<Row gap={8}>
+													<span>
+														{controlSrv.server === "headscale"
+															? t("controlHeadscale")
+															: t("controlTailscale")}
+													</span>
+													{controlSrv.url !== "" && <code style={MONO}>{controlSrv.url}</code>}
+												</Row>
+											</KeyValue.Value>
+										</>
+									)}
 									{status.publicHost !== "" && (
 										<>
 											<KeyValue.Key>{t("publicHost")}</KeyValue.Key>
@@ -1082,6 +1112,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										pending={action.pending}
 										onClick={() => {
 											void action.run((ctx) => control.refresh({}, ctx));
+											void reloadControl();
 											void reloadBridge();
 											void reloadTunnel();
 											void checkNetbirdNow();
@@ -1125,54 +1156,63 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											</Button>
 										)}
 									</Row>
-									<Row gap={8} style={SURFACE} data-way="funnel">
-										<StateChip
-											on={status.funnelOn}
-											caution
-											label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")}
-										/>
-										<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-											<strong>{t("wayFunnel")}</strong>
-											<span style={MUTED}>
-												{" — "}
-												{status.funnelOn
-													? closesAt === ""
-														? t("wayFunnelOpen")
-														: t("wayFunnelOpenUntil").replace("{when}", closesAt)
-													: t("wayFunnelHint")}
+									{isHeadscale ? (
+										<Row gap={8} style={SURFACE} data-way="funnel">
+											<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+												<strong>{t("wayFunnel")}</strong>
+												<span style={MUTED}> — {t("funnelHeadscale")}</span>
 											</span>
-										</span>
-										{status.funnelOn ? (
-											<Button
-												hierarchy="secondary"
-												pending={action.pending}
-												onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}
-											>
-												{t("funnelOff")}
-											</Button>
-										) : (
-											<Row gap={6}>
+										</Row>
+									) : (
+										<Row gap={8} style={SURFACE} data-way="funnel">
+											<StateChip
+												on={status.funnelOn}
+												caution
+												label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")}
+											/>
+											<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+												<strong>{t("wayFunnel")}</strong>
+												<span style={MUTED}>
+													{" — "}
+													{status.funnelOn
+														? closesAt === ""
+															? t("wayFunnelOpen")
+															: t("wayFunnelOpenUntil").replace("{when}", closesAt)
+														: t("wayFunnelHint")}
+												</span>
+											</span>
+											{status.funnelOn ? (
 												<Button
 													hierarchy="secondary"
 													pending={action.pending}
-													onClick={() =>
-														void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))
-													}
+													onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}
 												>
-													{t("funnelOn")}
+													{t("funnelOff")}
 												</Button>
-												<Button
-													hierarchy="secondary"
-													pending={action.pending}
-													onClick={() =>
-														void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))
-													}
-												>
-													{t("funnelOnLong")}
-												</Button>
-											</Row>
-										)}
-									</Row>
+											) : (
+												<Row gap={6}>
+													<Button
+														hierarchy="secondary"
+														pending={action.pending}
+														onClick={() =>
+															void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))
+														}
+													>
+														{t("funnelOn")}
+													</Button>
+													<Button
+														hierarchy="secondary"
+														pending={action.pending}
+														onClick={() =>
+															void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))
+														}
+													>
+														{t("funnelOnLong")}
+													</Button>
+												</Row>
+											)}
+										</Row>
+									)}
 									{bridge?.on === true ? (
 										<>
 											<Row gap={8} style={SURFACE} data-way="bridge">
@@ -1278,6 +1318,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											{bridge?.error ?? bridgeError}
 										</Text>
 									)}
+									{isHeadscale && <Text style={MUTED}>{t("headscaleServeNote")}</Text>}
 								</Section>
 							)}
 							<Separator />

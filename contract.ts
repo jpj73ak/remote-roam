@@ -112,8 +112,19 @@ export const NetbirdPeer = obj({
 });
 export type NetbirdPeerData = Static<typeof NetbirdPeer>;
 
+/**
+ * The control server this Pi's `tailscale` client is joined to: `tailscale` (Tailscale's own control plane) or
+ * `headscale` (a self-hosted Headscale — or another custom control server) — with its URL (`tailscale debug prefs`'s
+ * `ControlURL`; the default Tailscale one when prefs keep none). Read fresh, never kept in a stored row.
+ */
+export const ControlServer = obj({
+	server: oneOf("tailscale", "headscale"),
+	url: str({ max: 400 }),
+});
+export type ControlServerData = Static<typeof ControlServer>;
+
 /** The whole state: what the panel and the tools read. The NetBird part is the last known check, never a fresh call. */
-export const Status = obj({ ...StatusFields, peers: Peers, netbird: opt(NetbirdStatus) });
+export const Status = obj({ ...StatusFields, peers: Peers, netbird: opt(NetbirdStatus), control: opt(ControlServer) });
 export type StatusData = Static<typeof Status>;
 
 /** What a link method answers: the URL as it should be opened, and its QR code as terminal text and SVG. */
@@ -318,6 +329,12 @@ export const AccessKind = roamPlugin.thing("access", {
 	methods: {
 		/** Asks `tailscale` again and answers the state. */
 		refresh: method(obj({}), Status),
+		/**
+		 * Which control server this Pi's `tailscale` client is joined to — `tailscale` (Tailscale's own) or `headscale` (a
+		 * self-hosted control server) — and its URL, read now from `tailscale debug prefs`. Funnel is Tailscale's hosted
+		 * service and is refused on Headscale; Serve's HTTPS needs Headscale 0.30+ with `dns.certificates`.
+		 */
+		controlServer: method(obj({}), ControlServer),
 		/** Serves Pi Roam on the tailnet (`tailscale serve --bg <port>`). */
 		serveStart: method(obj({}), Status),
 		/** Stops serving (which also ends the funnel). */
@@ -513,6 +530,7 @@ export const AccessKind = roamPlugin.thing("access", {
 				"publicHost",
 				"updatedAt",
 				"lastError",
+				"controlServer",
 				"netbirdCheck",
 				"netbirdPeers",
 			],

@@ -27,7 +27,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 - **The Remote Access page** (Settings → Remote Access): one Admin-only page with five tabs — **Tailscale** ·
   **OpenTunnel** · **NetBird** · **People** · **Links & QR**. The first three tabs are the ways in, and carry a
   state dot; the People and Links & QR tabs have no dot.
-  - **Tailscale tab** — your `.ts.net` address (copy button), MagicDNS name, tailnet and public address,
+  - **Tailscale tab** — your `.ts.net` address (copy button), MagicDNS name, tailnet, control server
+    (**Tailscale**, or **Headscale** with its URL — see [Headscale](#headscale)) and public address,
     *Checked … ago* with **Refresh** and the last problem, if any; Serve, the public funnel and the tailcat
     bridge; and the tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
   - **OpenTunnel tab** — the door line (open **30 min · 2 h · 8 h**, **+30m · +2h · +8h**, **New address**, **Stop**,
@@ -196,6 +197,23 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the panel's
   buttons from a session's agents, each resolving the one access thing itself.
 
+## Headscale
+
+[Headscale](https://github.com/juanfont/headscale) is the self-hosted implementation of Tailscale's control server:
+the same `tailscale` client, joined with `tailscale up --login-server https://<your-headscale>`. Remote Roam reads
+which control server the Pi's client is joined to (`tailscale debug prefs`'s `ControlURL`) and shows it on the
+**Tailscale** tab — **Tailscale** or **Headscale** with its URL. On Headscale:
+
+- **The tailnet, MagicDNS name, peers, sign-in links, invites and the tailcat bridge work as on Tailscale.**
+- **Funnel is not available** — it rides Tailscale's hosted ingress. The funnel row is replaced by a note pointing
+  to the OpenTunnel door or the NetBird door for guests, and `funnelStart` (panel, tools) refuses it.
+- **Serve over HTTPS** needs the Pi's certificate from Headscale: **Headscale 0.30 or newer**, with
+  `dns.certificates` enabled, `dns.base_domain` a public domain you control, and an ACME DNS-01 provider
+  configured (cloudflare, hetzner, ovh and others are built in). The tab notes this when on Headscale; on older
+  Headscale `tailscale serve` has no certificate to serve.
+
+Nothing Headscale-specific is installed or managed by the plugin: it only reads the client's own prefs.
+
 ## Secret scanning before GitHub
 
 The repository ships its own git hooks (`.githooks/`): a **pre-commit** scan of the working tree and a
@@ -288,7 +306,8 @@ still honoured.
 ## Requirements
 
 - Pi Roam 1.12 or newer, listening on loopback (the default).
-- Tailscale installed and logged in on the machine (`tailscale` on the server's PATH).
+- Tailscale installed and logged in on the machine (`tailscale` on the server's PATH) — to Tailscale's own
+  control server, or a self-hosted Headscale (see [Headscale](#headscale)).
 - For the tailcat bridge only: the `tailcat` binary — a static build from
   [tailscale/tailcat](https://github.com/tailscale/tailcat) releases — at `$TAILCAT_BIN`,
   `~/.cache/pi-remote-roam/tailcat`, or on `PATH`. Everything else works without it.
@@ -306,7 +325,8 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 
 0.1.0 (the first release as Remote Roam), experimental: tested on one Linux machine against Tailscale 1.106,
 tailcat 0.8.0 and opentunnel 0.7.0,
-with one tailnet. The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the
+with one tailnet. Headscale detection and the Funnel refusal are covered by tests with a stand-in `tailscale`
+CLI; they have not yet been run against a live Headscale server (0.30+ needed for Serve's HTTPS). The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the
 bridge's and the OpenTunnel door's) are the parts a second machine would test best. Issues and PRs welcome — see
 [CHANGELOG.md](CHANGELOG.md) for what changed.
 

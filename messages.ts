@@ -130,6 +130,13 @@ export const messages = roamPlugin.messages({
 		waysInTitle: "Ways in",
 		waysInLine:
 			"How this Pi is reachable over Tailscale: the tailnet (Serve), the public funnel, and the tailcat bridge for one person — doors that close themselves.",
+		controlServer: "Control server",
+		controlTailscale: "Tailscale",
+		controlHeadscale: "Headscale",
+		funnelHeadscale:
+			"runs on Tailscale's hosted service — not available on Headscale; use the OpenTunnel or NetBird door for guests",
+		headscaleServeNote:
+			"On Headscale, Serve's HTTPS certificate needs Headscale 0.30 or newer with dns.certificates and a public base domain.",
 		wayTailnet: "Tailnet",
 		wayTailnetHint: "your own devices only",
 		wayFunnel: "Public funnel",

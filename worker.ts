@@ -24,6 +24,7 @@ import {
 	ACCESS_KIND,
 	AccessKind,
 	BridgeState,
+	ControlServer,
 	Duration,
 	InviteRole,
 	LedgerEntry,
@@ -84,6 +85,7 @@ function statusOut(status: StatusData) {
 			return `${peer.name} (${peer.os || "unknown OS"}, ${path})`;
 		}),
 		netbird: netbirdOut(status),
+		...(status.control === undefined ? {} : { control: status.control }),
 		lastError: status.lastError,
 	};
 }
@@ -98,6 +100,8 @@ const STATUS_OUT = obj({
 	publicHost: str(),
 	peers: arr(str()),
 	netbird: obj(NetbirdStatusFields),
+	/** The control server the `tailscale` client is joined to (`tailscale` or `headscale`) and its URL. */
+	control: opt(ControlServer),
 	lastError: union([nul(), str()]),
 });
 
@@ -153,7 +157,8 @@ function status() {
 		name: "status",
 		description:
 			"Reads this Pi's remote access: asks `tailscale status` again, and answers the MagicDNS URL, whether Serve " +
-			"and Funnel are on, when the funnel closes, and the tailnet's peers with their path kinds. Answers `{ ...status }`.",
+			"and Funnel are on, when the funnel closes, the tailnet's peers with their path kinds, and which control " +
+			"server the client is joined to (`control`: Tailscale or a self-hosted Headscale). Answers `{ ...status }`.",
 		parameters: obj({}),
 		structuredOutputSchema: STATUS_OUT,
 		execute: async (_args, _api, context) =>
@@ -195,7 +200,8 @@ function funnel() {
 		description:
 			"Opens this Pi to the whole internet (outside the tailnet too) with `tailscale funnel --bg <port>`, closing " +
 			"of itself after `duration` (`30m`, `2h`, `8h`; default `1h`, at most `30d`); `on: false` closes it now. A " +
-			"timer and Pi Roam's shutdown both close it, so the port is never left public by accident. Answers `{ ...status }`.",
+			"timer and Pi Roam's shutdown both close it, so the port is never left public by accident. Funnel is " +
+			"Tailscale's hosted service: refused when the Pi's client is joined to Headscale. Answers `{ ...status }`.",
 		parameters: obj({ on: opt(bool()), duration: opt(Duration) }),
 		structuredOutputSchema: STATUS_OUT,
 		execute: async ({ on, duration }, _api, context) =>

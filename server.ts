@@ -34,6 +34,7 @@ import {
 	type AccessId,
 	AccessKind,
 	type BridgeStateData,
+	type ControlServerData,
 	type InviteRole,
 	type LedgerEntryData,
 	type LedgerRowData,
@@ -101,6 +102,7 @@ import {
 	markerRead,
 	markerWrite,
 	readTailscale,
+	readTailscaleControl,
 	rewriteLink,
 	tailscale,
 } from "./tailscale.ts";
@@ -217,6 +219,14 @@ async function refresh(access: AccessId, store: StoreOf, ctx: Context): Promise<
 	} catch (error) {
 		lastError = String((error as Error).message ?? error).slice(0, 300);
 	}
+	// The control server is read beside the status and never kept in the stored row (like NetBird's part): a
+	// failure to read it leaves it unknown rather than failing the status.
+	let control: ControlServerData | undefined;
+	try {
+		control = await readTailscaleControl();
+	} catch {
+		// Unknown: the panel simply shows no control server row; the status stands on its own.
+	}
 	const funnel = await funnelIsOn();
 	let funnelExpiresAt: number | null = null;
 	if (funnel === true) {
@@ -251,7 +261,7 @@ async function refresh(access: AccessId, store: StoreOf, ctx: Context): Promise<
 		lastError,
 	};
 	await store.put({ access, status }, ctx);
-	return status;
+	return control === undefined ? status : { ...status, control };
 }
 
 /** Whether `tailscale serve` has a proxy to this Pi for `hostname`. */
@@ -1622,8 +1632,8 @@ export default defineFacet((host) => {
 				row ??= read();
 				return row;
 			};
-			// The stored state's fields only: the NetBird part of a Status answer is kept in no row.
-			const field = <K extends Exclude<keyof StatusData, "netbird">>(name: K, empty: StatusData[K]) =>
+			// The stored state's fields only: the NetBird part and the control server are kept in no row.
+			const field = <K extends Exclude<keyof StatusData, "netbird" | "control">>(name: K, empty: StatusData[K]) =>
 				self.derive([theRow()], ([answer]) => answer?.rows[0]?.[name] ?? empty);
 			return {
 				hostname: () => field("hostname", ""),
@@ -1637,6 +1647,7 @@ export default defineFacet((host) => {
 				updatedAt: () => field("updatedAt", 0),
 				lastError: () => field("lastError", null),
 				refresh: (_input, ctx) => refresh(thing, store, ctx).then(withNetbird),
+				controlServer: async (_input, _ctx) => await readTailscaleControl(),
 				serveStart: async (_input, ctx) => {
 					await serveUp(port);
 					return withNetbird(await refresh(thing, store, ctx));
@@ -1648,6 +1659,12 @@ export default defineFacet((host) => {
 				funnelStart: async ({ duration }, ctx) => {
 					const ms = durationMs(duration);
 					if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+					// Funnel rides Tailscale's hosted ingress: a Headscale-joined client cannot offer it.
+					if ((await readTailscaleControl()).server === "headscale") {
+						throw new Error(
+							"Funnel runs on Tailscale's hosted service and is not available on Headscale — use the OpenTunnel door or the NetBird door for guests.",
+						);
+					}
 					await tailscale(["funnel", "--bg", String(port)]);
 					const until = Date.now() + ms;
 					markerWrite(until);

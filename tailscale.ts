@@ -32,6 +32,44 @@ export function tailscaleSync(args: readonly string[]): boolean {
 	}
 }
 
+/** The default Tailscale control server (what an empty `ControlURL` in the prefs means). */
+const TAILSCALE_CONTROL = "https://controlplane.tailscale.com";
+
+/** Which control server a Pi's `tailscale` client is joined to: Tailscale's own cloud, or a self-hosted one —
+ *  Headscale (or another custom control server) — with its URL (the default Tailscale one when prefs keep none). */
+export type TailscaleControl = { readonly server: "tailscale" | "headscale"; readonly url: string };
+
+/** Classifies a `ControlURL` from the client's prefs: `tailscale.com` hosts are Tailscale's own; anything else
+ *  (including an address that does not parse) is a self-hosted control server (Headscale). */
+export function classifyControl(raw: string): TailscaleControl {
+	const text = raw.trim();
+	if (text === "") return { server: "tailscale", url: TAILSCALE_CONTROL };
+	try {
+		const parsed = new URL(text);
+		const host = parsed.hostname.toLowerCase();
+		if (host === "tailscale.com" || host.endsWith(".tailscale.com")) {
+			return { server: "tailscale", url: parsed.origin };
+		}
+		return { server: "headscale", url: parsed.origin };
+	} catch {
+		// Not a URL: a custom control address written oddly — a self-hosted one, kept as given.
+		return { server: "headscale", url: text };
+	}
+}
+
+/** Reads which control server this Pi's `tailscale` client is joined to (`tailscale debug prefs` — the status
+ *  JSON does not carry it). Throws when the CLI or its JSON fails; callers that only want it when known catch. */
+export async function readTailscaleControl(): Promise<TailscaleControl> {
+	const raw = await tailscale(["debug", "prefs"]);
+	let json: { ControlURL?: unknown };
+	try {
+		json = JSON.parse(raw) as { ControlURL?: unknown };
+	} catch {
+		throw new Error("tailscale debug prefs did not answer JSON");
+	}
+	return classifyControl(typeof json.ControlURL === "string" ? json.ControlURL : "");
+}
+
 /** `tailscale status --json`'s answer, as the plugin reads it. */
 type TailscaleJson = {
 	BackendState?: string;

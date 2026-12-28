@@ -13,6 +13,14 @@
   use `~/.cache/pi-remote-roam`. The cache is set by `REMOTE_ROAM_CACHE`, with `TAILSCALE_ROAM_CACHE` still
   honoured. The access thing's old seed name "Tailscale access" becomes "Remote Access" on load (that part
   already shipped in the old 0.2.5 line, below).
+- **Headscale (Phase 1).** The plugin reads which control server the Pi's `tailscale` client is joined to
+  (`tailscale debug prefs`'s `ControlURL`): the **Tailscale** tab shows it — **Tailscale** or **Headscale** with
+  its URL — via the new `controlServer` method (also carried as `control` on `Status` and the `status` agent
+  tool). On a Headscale-joined Pi the **funnel** is not available (it rides Tailscale's hosted ingress): its row
+  is replaced by a note pointing to the OpenTunnel or NetBird door, `funnelStart` refuses with a plain sentence
+  before running any `tailscale funnel` command, and the tab notes that Serve's HTTPS needs Headscale 0.30+ with
+  `dns.certificates` and a public base domain. Everything else — MagicDNS name, peers, Serve, links, tailcat —
+  works as on Tailscale. 2 new tests (a stand-in `tailscale` CLI) — 59 in all.
 - **The Remote Access page has five tabs.** It keeps its name, **Remote Access**, and has five tabs —
   **Tailscale**, **OpenTunnel**, **NetBird**, **People** and **Links & QR**. The first three are the ways in.
   The **People** tab holds who's who (aliases and **Remove person…**), **Add a person** — a name, a role and
