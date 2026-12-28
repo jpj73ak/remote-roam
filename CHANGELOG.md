@@ -21,7 +21,10 @@
   invite rows of the ledger (an OpenTunnel invite carries **Revoke**; a tailnet or NetBird invite, Pi Roam's
   own, points to Share instead). **Links & QR** is now its own page (its own thing): the link
   maker — sign-in link, invite a new person, invite an existing URL from Share, and a NetBird setup key, each
-  with its door choice and its link and QR — and the **Link Ledger** (relabel, revoke, history and remove).
+  with its door choice and its link and QR — and the **Link Ledger** (relabel, revoke, history and remove). The
+  **Remote Access** tabs carry a state dot in place of the row of chips beside the heading: **Tailscale** green
+  while Serve, the funnel or the bridge is up; **OpenTunnel** green while the door is open (amber on a problem);
+  **NetBird** green when ready (amber when unreachable).
 
 ## Before: as Tailscale Roam (0.1.0 – 0.2.5)
 

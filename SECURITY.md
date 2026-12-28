@@ -17,7 +17,7 @@ tag / npm version) receives security fixes. Please update before reporting.
 Report it privately with GitHub's *Report a vulnerability* button on this repository's
 **Security → Advisories** page:
 
-<https://github.com/jpj73ak/tailscale-roam/security/advisories/new>
+<https://github.com/jpj73ak/remote-roam/security/advisories/new>
 
 Include what you can of: affected versions or commit, a minimal reproduction (steps, config,
 logs), your assessment of impact, and any suggested fix. You will get an acknowledgement,
@@ -25,7 +25,7 @@ typically within a few days.
 
 ## What matters most in this codebase
 
-tailscale-roam sits on a security-sensitive path — it is how a Pi Roam server is reached — so
+Remote Roam sits on a security-sensitive path — it is how a Pi Roam server is reached — so
 these areas deserve particular scrutiny:
 
 - **The Funnel's dead-man's switch** (`funnel` tool and its expiry logic). A funnel that outlives

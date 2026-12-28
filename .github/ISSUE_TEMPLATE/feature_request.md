@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea or improvement for tailscale-roam
+about: Suggest an idea or improvement for Remote Roam
 labels: enhancement
 ---
 
@@ -18,9 +18,10 @@ labels: enhancement
 
 ### Scope check
 
-tailscale-roam deliberately stays small: serve over the tailnet's MagicDNS hostname, a
-dead-man's-switch funnel for guests, peer status, and login/invite QR codes. Ideas that grow it a
-lot (new backends, mesh management, general VPN tooling) may fit better as their own plugin —
+Remote Roam deliberately stays the owner's way into their Pi Roam server: Serve and the funnel over
+Tailscale, the tailcat bridge, the OpenTunnel door, a self-hosted NetBird mesh (through its API — the
+plugin never installs or manages the stack), peer status, and login/invite links with QR codes. Ideas
+that grow it a lot (running a VPN stack, general VPN tooling) may fit better as their own plugin —
 saying why it belongs here helps.
 
 ### Anything else

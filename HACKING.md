@@ -1,4 +1,4 @@
-# Hacking on tailscale-roam
+# Hacking on Remote Roam
 
 ## Where `node_modules` comes from
 
@@ -47,14 +47,15 @@ says the same.
 - **The tailcat bridge is a child process that must never outlive its welcome** (`bridge.ts`). `startBridge`
   runs `tailcat serve --json --key=new --log <port>` — the ephemeral key is not optional (a saved default key
   would make the address long-lived), the address comes from stdout's `{"listenAddr":"tc…"}` and never goes
-  into a ledger row, its time is a timer, a marker file (`~/.cache/pi-tailscale-roam/bridge.json`) lets
+  into a ledger row, its time is a timer, a marker file (`~/.cache/pi-remote-roam/bridge.json`, or the old
+  `~/.cache/pi-tailscale-roam` where that is the cache dir — see `cache.ts`) lets
   `killStaleBridge` end a child left by a crash or a reload (pid + `/proc/<pid>/cmdline` checked first), and
   Pi Roam's shutdown hook stops it. Tests use a stand-in `tailcat` script through `$TAILCAT_BIN`
   (`test/bridge.test.ts`); for a live tryout the binary is looked for at `$TAILCAT_BIN`,
-  `~/.cache/pi-tailscale-roam/tailcat`, then `PATH`.
+  `~/.cache/pi-remote-roam/tailcat`, then `PATH`.
 - **The OpenTunnel door drives the `opentunnel` CLI in its own world** (`opentunnel.ts`). Every command runs
   with `XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_RUNTIME_DIR` under
-  `~/.cache/pi-tailscale-roam/opentunnel/` (0700 dirs, 0600 files) and a `PATH` naming one empty directory of
+  `~/.cache/pi-remote-roam/opentunnel/` (0700 dirs, 0600 files) and a `PATH` naming one empty directory of
   ours — the CLI then finds no `systemctl`/`launchctl`, so `up` runs a plain detached `serve` and never
   registers a login service. Routes go in the plugin's own `config/opentunnel/pi.toml` (sorted, 0600) and the
   daemon is reloaded over `run/opentunnel/pi.sock` (`{"command":"reload"}\n` — `status`/`stop` likewise). The
@@ -63,7 +64,7 @@ says the same.
   dead-man's switch is a timer + minute guard + `onLive` reconcile (adopt an open door, end an expired or
   service-less one) + the shutdown hook's `stopTunnelSync`. The binary is downloaded only with the release's
   `SHA256SUMS` checked first, pinned to a version. Tests use a stand-in CLI through `$OPENTUNNEL_BIN` and a
-  temp cache through `$TAILSCALE_ROAM_CACHE` (`test/opentunnel.test.ts`).
+  temp cache through `$REMOTE_ROAM_CACHE` — or `$TAILSCALE_ROAM_CACHE`, still honoured — (`test/opentunnel.test.ts`).
 
 ## Applying changes
 

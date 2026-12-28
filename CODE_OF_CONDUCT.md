@@ -51,7 +51,7 @@ as an appointed representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the
 community leaders responsible for enforcement at
-<https://github.com/jpj73ak/tailscale-roam/issues> (or privately through GitHub's contact
+<https://github.com/jpj73ak/remote-roam/issues> (or privately through GitHub's contact
 mechanism for the repository owner). All complaints will be reviewed and investigated promptly and
 fairly.
 

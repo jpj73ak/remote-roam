@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in tailscale-roam is broken or behaves unexpectedly
+about: Something in Remote Roam is broken or behaves unexpectedly
 labels: bug
 ---
 
@@ -22,7 +22,7 @@ labels: bug
 
 ### Area (if you know)
 
-<!-- ways in (serve / funnel / tailcat bridge / OpenTunnel) / people (who's who, sign-in link, remove) / links & QR / link ledger / peers / PWA & service worker / sign-in & invite links / other -->
+<!-- Remote Access: Tailscale (serve / funnel / tailcat bridge, peers), OpenTunnel (door, links), NetBird (setup, peers, door) / People (who's who, add a person, invited) / Links & QR (link maker, ledger) / PWA & service worker / sign-in & invite links / other -->
 
 ### Anything else
 

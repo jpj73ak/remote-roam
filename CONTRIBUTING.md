@@ -1,8 +1,9 @@
-# Contributing to tailscale-roam
+# Contributing to Remote Roam
 
-Thanks for your interest in improving tailscale-roam — Tailscale access for
-[Pi Roam](https://github.com/earendil-works): Serve over the tailnet's MagicDNS hostname, a
-dead-man's-switch Funnel for guests, peer status, and scannable login and invite QR codes.
+Thanks for your interest in improving Remote Roam — the ways into a
+[Pi Roam](https://github.com/earendil-works) server: Serve over the tailnet's MagicDNS hostname, a
+dead-man's-switch Funnel for guests, the OpenTunnel door, the self-hosted NetBird mesh and its door, peer
+status, and scannable login and invite QR codes.
 
 ## Getting started
 
@@ -57,4 +58,4 @@ two contracts any change must respect.
 ## Licensing
 
 By contributing, you agree that your contributions will be licensed under the repository's
-[MIT license](LICENSE) (© tailscale-roam contributors).
+[MIT license](LICENSE) (© Remote Roam contributors).
