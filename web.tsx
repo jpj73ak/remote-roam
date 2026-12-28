@@ -13,8 +13,14 @@ import {
 	Stack,
 	Text,
 } from "@earendil-works/elanor-react";
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { AllPeople, BACKGROUND_CONTEXT, defineFacet, PI_WORKSPACE, type PersonId, Translations } from "@earendil-works/pi-roam/v1";
+import {
+	AllPeople,
+	BACKGROUND_CONTEXT,
+	defineFacet,
+	type PersonId,
+	PI_WORKSPACE,
+	Translations,
+} from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	LanIcon,
@@ -26,7 +32,8 @@ import {
 	useThing,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { ShareParts, type SharePartProps } from "@earendil-works/pi-roam/v1/web/things";
+import { type SharePartProps, ShareParts } from "@earendil-works/pi-roam/v1/web/things";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
 import {
 	AccessKind,
 	AccessView,
@@ -85,10 +92,13 @@ function Row({
 	"aria-label"?: string;
 	children: ReactNode;
 }) {
+	const group = {
+		...(role === undefined ? {} : { role }),
+		...(ariaLabel === undefined ? {} : { "aria-label": ariaLabel }),
+	};
 	return (
 		<div
-			role={role}
-			aria-label={ariaLabel}
+			{...group}
 			style={{
 				display: "flex",
 				flexDirection: "row",
@@ -106,11 +116,23 @@ function Row({
 }
 
 /** One block of the panel: its heading, a line saying what it is for, and its content — the same look throughout. */
-function Section({ part, title, hint, children }: { readonly part: string; readonly title: string; readonly hint?: string; readonly children: ReactNode }) {
+function Section({
+	part,
+	title,
+	hint,
+	children,
+}: {
+	readonly part: string;
+	readonly title: string;
+	readonly hint?: string;
+	readonly children: ReactNode;
+}) {
 	return (
 		<section data-tailscale-part={part} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
 			<div>
-				<Heading level={3} size={5}>{title}</Heading>
+				<Heading level={3} size={5}>
+					{title}
+				</Heading>
 				{hint !== undefined && <Text style={MUTED}>{hint}</Text>}
 			</div>
 			{children}
@@ -141,7 +163,9 @@ export default defineFacet((_host, self) => {
 		icon: LanIcon,
 		// One in Pi, shaping how this Pi is reached: on the Settings face, not in "+ New".
 		configuration: true,
-		views: [{ id: AccessView, title: messages.message("view"), area: "main", component: AccessScreen, read: ACCESS_READ }],
+		views: [
+			{ id: AccessView, title: messages.message("view"), area: "main", component: AccessScreen, read: ACCESS_READ },
+		],
 	});
 	// The guest funnel, right in the Share dialog where a guest's link is made.
 	self.contribute(ShareParts, [{ slot: "share", part: "guest-funnel", order: 100, component: GuestFunnelPart }]);
@@ -155,7 +179,10 @@ const FUNNEL_READ = ["funnelOn", "funnelExpiresAt"] as const;
 function GuestFunnelPart(_props: SharePartProps) {
 	const { t } = useMessages(messages);
 	const list = useThings(PI_WORKSPACE, { kind: AccessKind.name });
-	const row = list.kind === "ready" ? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden) : undefined;
+	const row =
+		list.kind === "ready"
+			? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden)
+			: undefined;
 	const hold = useThing(AccessKind, PI_WORKSPACE, row?.thing, FUNNEL_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const control = held?.can.control;
@@ -163,23 +190,40 @@ function GuestFunnelPart(_props: SharePartProps) {
 	if (row === undefined || held === undefined || control === undefined) return null;
 	const open = held.data.funnelOn === true;
 	const closes = held.data.funnelExpiresAt ?? null;
-	const closesAt = closes === null ? "" : new Date(closes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	const closesAt =
+		closes === null ? "" : new Date(closes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	const run = (duration?: string) => () =>
-		void action.run((ctx) => (duration === undefined ? control.funnelStop({}, ctx) : control.funnelStart({ duration }, ctx)));
+		void action.run((ctx) =>
+			duration === undefined ? control.funnelStop({}, ctx) : control.funnelStart({ duration }, ctx),
+		);
 	return (
 		<Stack gap="small" data-share-part="guest-funnel">
 			<Text kind="title">{t("funnelTitle")}</Text>
 			<Text>
 				{t("funnelLine")}{" "}
-				{open ? (closesAt === "" ? t("funnelOpen") : `${t("funnelOpen")}, ${t("funnelUntil")} ${closesAt}`) : t("funnelClosed")}
+				{open
+					? closesAt === ""
+						? t("funnelOpen")
+						: `${t("funnelOpen")}, ${t("funnelUntil")} ${closesAt}`
+					: t("funnelClosed")}
 			</Text>
 			<Stack gap="small" direction="row">
-				<Button pending={action.pending} disabled={action.pending} onClick={run("15m")}>{t("funnel15m")}</Button>
-				<Button pending={action.pending} disabled={action.pending} onClick={run("1h")}>{t("funnel1h")}</Button>
-				<Button pending={action.pending} disabled={action.pending} onClick={run("8h")}>{t("funnel8h")}</Button>
-				<Button pending={action.pending} disabled={action.pending} onClick={run("24h")}>{t("funnel24h")}</Button>
+				<Button pending={action.pending} disabled={action.pending} onClick={run("15m")}>
+					{t("funnel15m")}
+				</Button>
+				<Button pending={action.pending} disabled={action.pending} onClick={run("1h")}>
+					{t("funnel1h")}
+				</Button>
+				<Button pending={action.pending} disabled={action.pending} onClick={run("8h")}>
+					{t("funnel8h")}
+				</Button>
+				<Button pending={action.pending} disabled={action.pending} onClick={run("24h")}>
+					{t("funnel24h")}
+				</Button>
 				{open && (
-					<Button pending={action.pending} disabled={action.pending} onClick={run()}>{t("funnelOff")}</Button>
+					<Button pending={action.pending} disabled={action.pending} onClick={run()}>
+						{t("funnelOff")}
+					</Button>
 				)}
 			</Stack>
 			<ErrorLine text={action.error} />
@@ -209,7 +253,8 @@ function PeerRow({ peer }: { readonly peer: StatusData["peers"][number] }) {
 				<Chip.Label>{how}</Chip.Label>
 			</Chip.Root>
 			<span style={{ ...MUTED, marginLeft: "auto", ...MONO }}>
-				↓{bytesOf(peer.rx)} · ↑{bytesOf(peer.tx)}{seen}
+				↓{bytesOf(peer.rx)} · ↑{bytesOf(peer.tx)}
+				{seen}
 			</span>
 		</Row>
 	);
@@ -220,7 +265,16 @@ function LinkShow({ answer }: { readonly answer: LinkData }) {
 	return (
 		<Stack gap="small" data-tailscale-qr>
 			<Row gap={8} between>
-				<code style={{ ...MONO, ...SURFACE, padding: "6px 10px", flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere" }}>
+				<code
+					style={{
+						...MONO,
+						...SURFACE,
+						padding: "6px 10px",
+						flex: "1 1 240px",
+						minWidth: 0,
+						overflowWrap: "anywhere",
+					}}
+				>
 					{answer.url}
 				</code>
 				<CopyButton value={answer.url} aria-label="Copy link" />
@@ -263,16 +317,18 @@ function whenOf(ms: number): string {
 /** One ledger row: who it is for (or Unnamed), what it is, the door it travels, when it was made, and where it stands. */
 function LedgerRow({
 	entry,
-	unnamed = false,
 	onRelabel,
 	onRevoke,
 	revoking = false,
+	onRemove,
+	removing = false,
 }: {
 	readonly entry: LedgerEntryData;
-	readonly unnamed?: boolean;
 	readonly onRelabel?: (link: LinkId, intendedFor: string) => Promise<boolean>;
 	readonly onRevoke?: (link: LinkId) => Promise<boolean>;
 	readonly revoking?: boolean;
+	readonly onRemove?: (link: LinkId) => Promise<boolean>;
+	readonly removing?: boolean;
 }) {
 	const { t } = useMessages(messages);
 	const [editing, setEditing] = useState(false);
@@ -280,12 +336,19 @@ function LedgerRow({
 	const [saving, setSaving] = useState(false);
 	const made = t("ledgerMade").replace("{when}", whenOf(entry.madeAt));
 	const ends = entry.expiresAt === null ? "" : ` · ${t("ledgerEnds").replace("{when}", whenOf(entry.expiresAt))}`;
+	// A door row with no owner-given name is the door itself (anyone holding its QR), not an unnamed link.
+	const shownName =
+		entry.intendedFor !== ""
+			? entry.intendedFor
+			: entry.purpose === "door"
+				? t("ledgerDoorName")
+				: t("ledgerUnnamed");
 	// What a live row can be revoked here: an OpenTunnel link route (not the door's own address), a tailnet/funnel
-	// recovery sign-in link, or the tailcat bridge. Others say where they are managed instead.
+	// sign-in link (recovery or owner login), or the tailcat bridge. Others say where they are managed instead.
 	const revocable =
 		entry.channel === "opentunnel"
 			? entry.purpose !== "door"
-			: entry.purpose === "recovery" || entry.purpose === "bridge";
+			: entry.purpose === "recovery" || entry.purpose === "owner-login" || entry.purpose === "bridge";
 	const note =
 		entry.state !== "live"
 			? ""
@@ -328,7 +391,7 @@ function LedgerRow({
 				</>
 			) : (
 				<>
-					<strong style={{ fontSize: "13.5px" }}>{unnamed ? t("ledgerUnnamed") : entry.intendedFor}</strong>
+					<strong style={{ fontSize: "13.5px" }}>{shownName}</strong>
 					{onRelabel !== undefined && (
 						<Button
 							hierarchy="secondary"
@@ -353,7 +416,10 @@ function LedgerRow({
 			>
 				<Chip.Label>{t(CHANNEL_WORDS[entry.channel])}</Chip.Label>
 			</Chip.Root>
-			<span style={MUTED}>{made}{ends}</span>
+			<span style={MUTED}>
+				{made}
+				{ends}
+			</span>
 			<Chip.Root variant="soft" density="compact" semantic={entry.state === "live" ? "positive" : "neutral"}>
 				<Chip.Label>{t(STATE_WORDS[entry.state])}</Chip.Label>
 			</Chip.Root>
@@ -368,63 +434,116 @@ function LedgerRow({
 					{t("ledgerRevoke")}
 				</Button>
 			)}
+			{entry.state !== "live" && onRemove !== undefined && (
+				<Button
+					hierarchy="secondary"
+					pending={removing}
+					disabled={removing}
+					onClick={() => void onRemove(entry.link)}
+				>
+					{t("ledgerRemove")}
+				</Button>
+			)}
 			{note !== "" && <span style={MUTED}>{note}</span>}
 		</Row>
 	);
 }
 
-/** The ledger: the named links in their order, then the unnamed ones apart, with the hint that they carry no name. */
+/** The ledger: live links first (named, then unnamed apart), then the History of expired, replaced and revoked ones. */
 function LedgerSection({
 	ledger,
 	onRelabel,
 	onRevoke,
 	revoking,
+	onRemove,
+	removing,
+	onClearHistory,
+	clearing = false,
 }: {
 	readonly ledger: readonly LedgerEntryData[] | undefined;
 	readonly onRelabel?: (link: LinkId, intendedFor: string) => Promise<boolean>;
 	readonly onRevoke?: (link: LinkId) => Promise<boolean>;
 	readonly revoking?: LinkId;
+	readonly onRemove?: (link: LinkId) => Promise<boolean>;
+	readonly removing?: LinkId;
+	readonly onClearHistory?: () => Promise<boolean>;
+	readonly clearing?: boolean;
 }) {
 	const { t } = useMessages(messages);
+	const [historyOpen, setHistoryOpen] = useState(false);
 	const entries = ledger ?? [];
-	const named = entries.filter((entry) => entry.intendedFor !== "");
-	const unnamed = entries.filter((entry) => entry.intendedFor === "");
+	const isNamed = (entry: LedgerEntryData) => entry.intendedFor !== "" || entry.purpose === "door";
+	const live = entries.filter((entry) => entry.state === "live");
+	const history = entries.filter((entry) => entry.state !== "live");
+	const liveNamed = live.filter(isNamed);
+	const liveUnnamed = live.filter((entry) => !isNamed(entry));
+	const rowOf = (entry: LedgerEntryData, fromHistory: boolean) => (
+		<LedgerRow
+			key={entry.link}
+			entry={entry}
+			onRelabel={onRelabel}
+			onRevoke={onRevoke}
+			revoking={revoking === entry.link}
+			onRemove={fromHistory ? onRemove : undefined}
+			removing={removing === entry.link}
+		/>
+	);
 	return (
 		<Section part="ledger" title={t("ledgerTitle")} hint={t("ledgerLine")}>
-			{ledger !== undefined &&
-				(entries.length === 0 ? (
-					<Text style={MUTED}>{t("ledgerEmpty")}</Text>
-				) : (
-					<Stack gap="small">
-						{named.map((entry) => (
-							<LedgerRow
-								key={entry.link}
-								entry={entry}
-								onRelabel={onRelabel}
-								onRevoke={onRevoke}
-								revoking={revoking === entry.link}
-							/>
-						))}
-						{unnamed.length > 0 && (
-							<>
-								<Row gap={8} between>
-									<span style={{ fontSize: "12.5px", fontWeight: 600 }}>{t("ledgerUnnamed")}</span>
-									<span style={MUTED}>{t("ledgerUnnamedHint")}</span>
-								</Row>
-								{unnamed.map((entry) => (
-									<LedgerRow
-										key={entry.link}
-										entry={entry}
-										unnamed
-										onRelabel={onRelabel}
-										onRevoke={onRevoke}
-										revoking={revoking === entry.link}
-									/>
-								))}
-							</>
-						)}
-					</Stack>
-				))}
+			{ledger !== undefined && (
+				<Stack gap="small">
+					{entries.length === 0 ? (
+						<Text style={MUTED}>{t("ledgerEmpty")}</Text>
+					) : (
+						<>
+							{live.length === 0 ? (
+								<Text style={MUTED}>{t("ledgerNoLive")}</Text>
+							) : (
+								<>
+									{liveNamed.map((entry) => rowOf(entry, false))}
+									{liveUnnamed.length > 0 && (
+										<>
+											<Row gap={8} between>
+												<span style={{ fontSize: "12.5px", fontWeight: 600 }}>{t("ledgerUnnamed")}</span>
+												<span style={MUTED}>{t("ledgerUnnamedHint")}</span>
+											</Row>
+											{liveUnnamed.map((entry) => rowOf(entry, false))}
+										</>
+									)}
+								</>
+							)}
+							{history.length > 0 && (
+								<>
+									<Row gap={8} between>
+										<Button
+											hierarchy="secondary"
+											aria-expanded={historyOpen}
+											onClick={() => setHistoryOpen((open) => !open)}
+										>
+											{(historyOpen ? t("ledgerHideHistory") : t("ledgerShowHistory")).replace(
+												"{count}",
+												String(history.length),
+											)}
+										</Button>
+										{historyOpen && onClearHistory !== undefined && (
+											<Button
+												hierarchy="secondary"
+												semantic="negative"
+												pending={clearing}
+												disabled={clearing}
+												onClick={() => void onClearHistory()}
+											>
+												{t("ledgerClearHistory")}
+											</Button>
+										)}
+									</Row>
+									{historyOpen && history.map((entry) => rowOf(entry, true))}
+								</>
+							)}
+						</>
+					)}
+				</Stack>
+			)}
 		</Section>
 	);
 }
@@ -568,6 +687,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const tunnelRun = tunnelAction.overlap;
 	const revokeAction = useAction(held);
 	const revokeRun = revokeAction.overlap;
+	const removeAction = useAction(held);
+	const removeRun = removeAction.overlap;
 	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
 	const [viaChoice, setViaChoice] = useState<LinkVia | undefined>(undefined);
 	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url">("signin");
@@ -579,6 +700,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [inviteNewRole, setInviteNewRole] = useState<InviteRole>("participant");
 	const [ledger, setLedger] = useState<readonly LedgerEntryData[] | undefined>(undefined);
 	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
+	const [removing, setRemoving] = useState<LinkId | undefined>(undefined);
+	const [clearing, setClearing] = useState(false);
 	const [who, setWho] = useState<readonly WhoRowData[] | undefined>(undefined);
 	const [bridge, setBridge] = useState<BridgeStateData | undefined>(undefined);
 	const [bridgeFor, setBridgeFor] = useState("");
@@ -697,16 +820,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const viaWord = (choice: LinkVia) => (choice === "opentunnel" ? t("viaOpenTunnel") : t("viaTailnet"));
 	const showMade = (what: string, who: string, data: LinkData) =>
 		setMade({
-			caption: t("madeFor")
-				.replace("{what}", what)
-				.replace("{who}", who)
-				.replace("{via}", viaWord(via)),
+			caption: t("madeFor").replace("{what}", what).replace("{who}", who).replace("{via}", viaWord(via)),
 			data,
 		});
 	const makeSignIn = async () => {
 		if (control === undefined) return;
 		const picked = signWho === "" ? undefined : people.find((row) => String(row.person) === signWho);
-		const who = picked === undefined ? t("signInOwner") : picked.alias === "" ? picked.name : `${picked.alias} (${picked.name})`;
+		const who =
+			picked === undefined
+				? t("signInOwner")
+				: picked.alias === ""
+					? picked.name
+					: `${picked.alias} (${picked.name})`;
 		const answer = await link.run((ctx) =>
 			control.signInLink({ via, ...(signWho === "" ? {} : { person: signWho as PersonId }) }, ctx),
 		);
@@ -719,7 +844,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const makeInviteNew = async () => {
 		if (control === undefined) return;
 		const named = inviteNewFor.trim();
-		const answer = await link.run((ctx) => control.inviteNewLink({ via, intendedFor: named, role: inviteNewRole }, ctx));
+		const answer = await link.run((ctx) =>
+			control.inviteNewLink({ via, intendedFor: named, role: inviteNewRole }, ctx),
+		);
 		if (answer.kind === "done") {
 			showMade(t("kindInviteNew"), named, answer.value);
 			setInviteNewFor("");
@@ -760,6 +887,37 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		},
 		[control, revokeRun, reloadTunnel, reloadBridge],
 	);
+	// Remove: history rows (expired, replaced, revoked) leave the ledger one at a time or all at once; live rows are
+	// refused by the server (revoke them first).
+	const removeAnyLink = useCallback(
+		async (linkId: LinkId): Promise<boolean> => {
+			if (control === undefined) return false;
+			setRemoving(linkId);
+			const answer = await removeRun((ctx) => control.removeLink({ link: linkId }, ctx));
+			setRemoving(undefined);
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.filter((row) => row.link !== linkId));
+			return true;
+		},
+		[control, removeRun],
+	);
+	const clearHistory = useCallback(async (): Promise<boolean> => {
+		if (control === undefined) return false;
+		const stale = (ledger ?? []).filter((row) => row.state !== "live").map((row) => row.link);
+		setClearing(true);
+		let ok = true;
+		for (const linkId of stale) {
+			const answer = await removeRun((ctx) => control.removeLink({ link: linkId }, ctx));
+			if (answer.kind !== "done") {
+				ok = false;
+				break;
+			}
+			setLedger((rows) => rows?.filter((row) => row.link !== linkId));
+		}
+		setClearing(false);
+		void reloadLedger();
+		return ok;
+	}, [control, ledger, removeRun, reloadLedger]);
 	const saveLabel = useCallback(
 		async (linkId: LinkId, intendedFor: string): Promise<boolean> => {
 			if (control === undefined) return false;
@@ -790,15 +948,21 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		<Card padded data-tailscale-panel>
 			<Stack gap="normal">
 				<Row between>
-					<Heading level={2} size={4}>{t("kindTitle")}</Heading>
+					<Heading level={2} size={4}>
+						{t("kindTitle")}
+					</Heading>
 					<Row gap={6}>
 						<StateChip on={status.serveOn} label={status.serveOn ? t("chipServeOn") : t("chipServeOff")} />
 						<StateChip
 							on={status.funnelOn}
 							caution
-							label={status.funnelOn ? `${t("chipFunnelOn")}${closesAt === "" ? "" : ` · ${closesAt}`}` : t("chipFunnelOff")}
+							label={
+								status.funnelOn
+									? `${t("chipFunnelOn")}${closesAt === "" ? "" : ` · ${closesAt}`}`
+									: t("chipFunnelOff")
+							}
 						/>
-						{tunnel !== undefined && tunnel.on && (
+						{tunnel?.on === true && (
 							<StateChip
 								on
 								caution
@@ -829,13 +993,19 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							</Row>
 						</KeyValue.Value>
 						<KeyValue.Key>{t("hostname")}</KeyValue.Key>
-						<KeyValue.Value><code style={MONO}>{status.hostname}</code></KeyValue.Value>
+						<KeyValue.Value>
+							<code style={MONO}>{status.hostname}</code>
+						</KeyValue.Value>
 						<KeyValue.Key>{t("tailnet")}</KeyValue.Key>
-						<KeyValue.Value><code style={MONO}>{status.tailnet}</code></KeyValue.Value>
+						<KeyValue.Value>
+							<code style={MONO}>{status.tailnet}</code>
+						</KeyValue.Value>
 						{status.publicHost !== "" && (
 							<>
 								<KeyValue.Key>{t("publicHost")}</KeyValue.Key>
-								<KeyValue.Value><code style={MONO}>{status.publicHost}</code></KeyValue.Value>
+								<KeyValue.Value>
+									<code style={MONO}>{status.publicHost}</code>
+								</KeyValue.Value>
 							</>
 						)}
 					</KeyValue.Grid>
@@ -861,7 +1031,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 					)}
 				</Row>
 				{known && status.lastError !== null && (
-					<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{t("lastError")}: {status.lastError}</Text>
+					<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+						{t("lastError")}: {status.lastError}
+					</Text>
 				)}
 				{control !== undefined && (
 					<Section part="ways-in" title={t("waysInTitle")} hint={t("waysInLine")}>
@@ -872,17 +1044,29 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								<span style={MUTED}> — {t("wayTailnetHint")}</span>
 							</span>
 							{status.serveOn ? (
-								<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.serveStop({}, ctx))}>
+								<Button
+									hierarchy="secondary"
+									pending={action.pending}
+									onClick={() => void action.run((ctx) => control.serveStop({}, ctx))}
+								>
 									{t("serveOff")}
 								</Button>
 							) : (
-								<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.serveStart({}, ctx))}>
+								<Button
+									hierarchy="secondary"
+									pending={action.pending}
+									onClick={() => void action.run((ctx) => control.serveStart({}, ctx))}
+								>
 									{t("serveOn")}
 								</Button>
 							)}
 						</Row>
 						<Row gap={8} style={SURFACE} data-way="funnel">
-							<StateChip on={status.funnelOn} caution label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")} />
+							<StateChip
+								on={status.funnelOn}
+								caution
+								label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")}
+							/>
 							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
 								<strong>{t("wayFunnel")}</strong>
 								<span style={MUTED}>
@@ -895,15 +1079,27 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								</span>
 							</span>
 							{status.funnelOn ? (
-								<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}>
+								<Button
+									hierarchy="secondary"
+									pending={action.pending}
+									onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}
+								>
 									{t("funnelOff")}
 								</Button>
 							) : (
 								<Row gap={6}>
-									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))}>
+									<Button
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))}
+									>
 										{t("funnelOn")}
 									</Button>
-									<Button hierarchy="secondary" pending={action.pending} onClick={() => void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))}>
+									<Button
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))}
+									>
 										{t("funnelOnLong")}
 									</Button>
 								</Row>
@@ -921,11 +1117,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												? t("wayBridgeOpenNoTime")
 												: t("wayBridgeOpen").replace(
 														"{when}",
-														new Date(bridge.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+														new Date(bridge.expiresAt).toLocaleTimeString([], {
+															hour: "2-digit",
+															minute: "2-digit",
+														}),
 													)}
 										</span>
 									</span>
-									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void stopBridgeNow()}>
+									<Button
+										hierarchy="secondary"
+										pending={bridgeAction.pending}
+										onClick={() => void stopBridgeNow()}
+									>
 										{t("bridgeStop")}
 									</Button>
 								</Row>
@@ -942,7 +1145,13 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.command}</code>
 									<span
 										data-tailscale-bridge-qr
-										style={{ background: "#fff", padding: 10, borderRadius: 10, alignSelf: "flex-start", lineHeight: 0 }}
+										style={{
+											background: "#fff",
+											padding: 10,
+											borderRadius: 10,
+											alignSelf: "flex-start",
+											lineHeight: 0,
+										}}
 										dangerouslySetInnerHTML={{ __html: bridge.svg }}
 									/>
 									<span style={MUTED}>{t("bridgeLog")}</span>
@@ -950,7 +1159,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										<span style={MUTED}>{t("bridgeLogEmpty")}</span>
 									) : (
 										bridge.log.map((line, index) => (
-											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>{line}</code>
+											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
+												{line}
+											</code>
 										))
 									)}
 								</Stack>
@@ -970,20 +1181,34 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									style={{ ...FIELD, flex: "1 1 120px" }}
 								/>
 								<Row gap={6}>
-									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void startBridgeNow("30m")}>
+									<Button
+										hierarchy="secondary"
+										pending={bridgeAction.pending}
+										onClick={() => void startBridgeNow("30m")}
+									>
 										{t("bridge30m")}
 									</Button>
-									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void startBridgeNow("2h")}>
+									<Button
+										hierarchy="secondary"
+										pending={bridgeAction.pending}
+										onClick={() => void startBridgeNow("2h")}
+									>
 										{t("bridge2h")}
 									</Button>
-									<Button hierarchy="secondary" pending={bridgeAction.pending} onClick={() => void startBridgeNow("8h")}>
+									<Button
+										hierarchy="secondary"
+										pending={bridgeAction.pending}
+										onClick={() => void startBridgeNow("8h")}
+									>
 										{t("bridge8h")}
 									</Button>
 								</Row>
 							</Row>
 						)}
 						{(bridge?.error ?? bridgeError) !== null && (
-							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{bridge?.error ?? bridgeError}</Text>
+							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+								{bridge?.error ?? bridgeError}
+							</Text>
 						)}
 						{tunnel?.on === true ? (
 							<>
@@ -997,14 +1222,25 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												? t("wayTunnelProvisioning")
 												: t("wayTunnelOpen").replace(
 														"{when}",
-														new Date(tunnel.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+														new Date(tunnel.expiresAt).toLocaleTimeString([], {
+															hour: "2-digit",
+															minute: "2-digit",
+														}),
 													)}
 										</span>
 									</span>
-									<Button hierarchy="secondary" pending={tunnelAction.pending} onClick={() => void rotateTunnelNow()}>
+									<Button
+										hierarchy="secondary"
+										pending={tunnelAction.pending}
+										onClick={() => void rotateTunnelNow()}
+									>
 										{t("tunnelRotate")}
 									</Button>
-									<Button hierarchy="secondary" pending={tunnelAction.pending} onClick={() => void stopTunnelNow()}>
+									<Button
+										hierarchy="secondary"
+										pending={tunnelAction.pending}
+										onClick={() => void stopTunnelNow()}
+									>
 										{t("tunnelStop")}
 									</Button>
 								</Row>
@@ -1016,7 +1252,13 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{tunnel.url}</code>
 									<span
 										data-tailscale-tunnel-qr
-										style={{ background: "#fff", padding: 10, borderRadius: 10, alignSelf: "flex-start", lineHeight: 0 }}
+										style={{
+											background: "#fff",
+											padding: 10,
+											borderRadius: 10,
+											alignSelf: "flex-start",
+											lineHeight: 0,
+										}}
 										dangerouslySetInnerHTML={{ __html: tunnel.svg }}
 									/>
 									<span style={MUTED}>{t("tunnelNote")}</span>
@@ -1030,7 +1272,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												<strong style={{ fontSize: "13px" }}>
 													{link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor}
 												</strong>
-												<code style={{ ...MONO, overflowWrap: "anywhere", flex: "1 1 200px" }}>{link.url}</code>
+												<code style={{ ...MONO, overflowWrap: "anywhere", flex: "1 1 200px" }}>
+													{link.url}
+												</code>
 												<CopyButton value={link.url} aria-label="Copy link" />
 												<Button
 													hierarchy="secondary"
@@ -1047,7 +1291,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<Row gap={8}>
 										<span style={MUTED}>{t("tunnelVisits")}</span>
 										{tunnel.connections > 0 && (
-											<span style={MUTED}>{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}</span>
+											<span style={MUTED}>
+												{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}
+											</span>
 										)}
 									</Row>
 									{tunnel.visits.length === 0 ? (
@@ -1055,9 +1301,17 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									) : (
 										tunnel.visits.map((visit, index) => (
 											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
-												{new Date(visit.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}{" "}
-												{visit.door ? t("tunnelVisitDoor") : visit.label === "" ? t("ledgerUnnamed") : visit.label} ·{" "}
-												{visit.peer !== "" ? visit.peer : "—"} ·{" "}
+												{new Date(visit.at).toLocaleTimeString([], {
+													hour: "2-digit",
+													minute: "2-digit",
+													second: "2-digit",
+												})}{" "}
+												{visit.door
+													? t("tunnelVisitDoor")
+													: visit.label === ""
+														? t("ledgerUnnamed")
+														: visit.label}{" "}
+												· {visit.peer !== "" ? visit.peer : "—"} ·{" "}
 												{visit.event === "open" ? t("tunnelVisitOpen") : t("tunnelVisitClose")}
 											</code>
 										))
@@ -1153,7 +1407,15 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 							{/* Where the link opens: its door, with the address spelled out. */}
 							<span style={MUTED}>{t("viaTitle")}</span>
 							<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
-								<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px", opacity: tailnetOn ? 1 : 0.6 }}>
+								<label
+									style={{
+										display: "flex",
+										gap: 6,
+										alignItems: "center",
+										fontSize: "13px",
+										opacity: tailnetOn ? 1 : 0.6,
+									}}
+								>
 									<input
 										type="radio"
 										name="tailscale-roam-via"
@@ -1167,7 +1429,15 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									<strong>{t("viaTailnet")}</strong>
 									<span style={MUTED}>{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}</span>
 								</label>
-								<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px", opacity: tunnelOn ? 1 : 0.6 }}>
+								<label
+									style={{
+										display: "flex",
+										gap: 6,
+										alignItems: "center",
+										fontSize: "13px",
+										opacity: tunnelOn ? 1 : 0.6,
+									}}
+								>
 									<input
 										type="radio"
 										name="tailscale-roam-via"
@@ -1179,7 +1449,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										}}
 									/>
 									<strong>{t("viaOpenTunnel")}</strong>
-									<span style={MUTED}>{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}</span>
+									<span style={MUTED}>
+										{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}
+									</span>
 								</label>
 							</Row>
 							{/* What it is. */}
@@ -1192,7 +1464,10 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										["invite-url", "kindInviteUrl"],
 									] as const
 								).map(([value, key]) => (
-									<label key={value} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}>
+									<label
+										key={value}
+										style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}
+									>
 										<input
 											type="radio"
 											name="tailscale-roam-kind"
@@ -1223,7 +1498,12 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												</option>
 											))}
 									</select>
-									<Button hierarchy="secondary" pending={link.pending} disabled={!viaOn} onClick={() => void makeSignIn()}>
+									<Button
+										hierarchy="secondary"
+										pending={link.pending}
+										disabled={!viaOn}
+										onClick={() => void makeSignIn()}
+									>
 										{t("signInMake")}
 									</Button>
 									<span style={MUTED}>{t("signInHint")}</span>
@@ -1321,13 +1601,24 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						</Section>
 
 						<Separator />
-						<LedgerSection ledger={ledger} onRelabel={saveLabel} onRevoke={revokeAnyLink} revoking={revoking} />
+						<LedgerSection
+							ledger={ledger}
+							onRelabel={saveLabel}
+							onRevoke={revokeAnyLink}
+							revoking={revoking}
+							onRemove={removeAnyLink}
+							removing={removing}
+							onClearHistory={clearHistory}
+							clearing={clearing}
+						/>
 					</>
 				)}
 
 				<Separator />
 				<Row between>
-					<Heading level={3} size={5}>{t("peers")}</Heading>
+					<Heading level={3} size={5}>
+						{t("peers")}
+					</Heading>
 					<span style={MUTED}>{status.peers.length}</span>
 				</Row>
 				{status.peers.length === 0 ? (
@@ -1339,7 +1630,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						))}
 					</Stack>
 				)}
-				{known && <ErrorLine text={action.error ?? link.error ?? revokeAction.error} />}
+				{known && <ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />}
 			</Stack>
 		</Card>
 	);

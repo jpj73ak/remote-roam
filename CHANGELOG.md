@@ -115,6 +115,14 @@
 
 ### Fixed
 
+- **The ledger's door row is never "unnamed", and old rows can be cleared.** A door started without a name is now
+  recorded (and shown, for older blank rows too) as **Anyone with the door link** — the door has no single person it
+  is for, so it no longer sits under *Unnamed links* (rotating keeps the name, or the same default). The ledger is
+  split into **live links** and **History** (expired, replaced and revoked rows, behind a *Show history (N)* /
+  *Hide history (N)* toggle): each history row has **Remove** and the list has **Clear history**, leaving live rows
+  only. A live row is refused by the server (*revoke it first, or wait until it ends on its own*); removing a row
+  never un-revokes anything (Pi's device links and the door's revocation list are untouched). New ledger store
+  `remove`, control-tick `removeLink({ link }) -> null` and agent tool `remove-link`.
 - **One builder for links & QR — the door is chosen, not implied.** **Links & QR** is now one builder: first
   **Where it opens** (two radio choices with the address spelled out — **Tailnet** `https://<hostname>` or
   **OpenTunnel** `https://<route>.<id>`; one is disabled with its reason while that door is off), then **What it

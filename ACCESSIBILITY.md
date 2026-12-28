@@ -20,7 +20,8 @@ conventions of the platform's built-in panels.
   **Stop OpenTunnel**, **Revoke** per link — the **People** fields and buttons, **Links & QR**'s radio
   groups for **Where it opens** (Tailnet / OpenTunnel, each labelled with its address) and **What it is**
   (Sign-in link / Invite someone new / Invite link from Share) with their person, name and role fields,
-  the ledger's **Edit who it is for** and **Revoke**, **Refresh**) is reachable and activatable by
+  the ledger's **Edit who it is for**, **Revoke**, the **Show history / Hide history** toggle (with
+  `aria-expanded`), **Remove** on history rows and **Clear history**, **Refresh**) is reachable and activatable by
   keyboard, in a logical order — every radio group and text field has an accessible name.
 - **Screen-reader friendliness.** Controls are real interactive elements with accessible names;
   status information (funnel closing time, peer connection kind, QR-code actions) is exposed as

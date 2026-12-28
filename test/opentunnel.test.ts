@@ -57,7 +57,7 @@ writeFileSync(
 		"  let text = '';",
 		"  try { text = readFileSync(paths.config, 'utf8'); } catch { return out; }",
 		"  for (const line of text.split('\\n')) {",
-		"    const found = /^([a-z0-9@-]+) = \"(.+)\"$/.exec(line.trim());",
+		'    const found = /^([a-z0-9@-]+) = "(.+)"$/.exec(line.trim());',
 		"    if (found !== null && found[1] !== 'routes') out[found[1]] = found[2];",
 		"  }",
 		"  return out;",
@@ -136,7 +136,9 @@ writeFileSync(
 	].join("\n"),
 	{ mode: 0o644 },
 );
-writeFileSync(FAKE_CLI, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_JS)} "$@"\n`, { mode: 0o755 });
+writeFileSync(FAKE_CLI, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_JS)} "$@"\n`, {
+	mode: 0o755,
+});
 
 const previousBin = process.env.OPENTUNNEL_BIN;
 const previousCache = process.env.TAILSCALE_ROAM_CACHE;
@@ -187,12 +189,18 @@ async function accessOf(server: Awaited<ReturnType<typeof testServer>>) {
 	listed.start(async () => {});
 	let row: { thing: string; hidden: boolean } | undefined;
 	for (let i = 0; i < 100 && row === undefined; i++) {
-		row = (listed.value as { rows: { thing: string; hidden: boolean }[] }).rows.find((candidate) => !candidate.hidden);
+		row = (listed.value as { rows: { thing: string; hidden: boolean }[] }).rows.find(
+			(candidate) => !candidate.hidden,
+		);
 		if (row === undefined) await sleep(50);
 	}
 	await listed.stop();
 	assert.notEqual(row, undefined, "the seeded access thing is in Pi");
-	return await ownerClient.get(AccessKind.contract, { workspace: PI_WORKSPACE, thing: row!.thing as ThingId }, context);
+	return await ownerClient.get(
+		AccessKind.contract,
+		{ workspace: PI_WORKSPACE, thing: row!.thing as ThingId },
+		context,
+	);
 }
 
 const routeOf = (url: string) => new URL(url).hostname.split(".")[0];
@@ -208,7 +216,10 @@ it("opens the door on a random address with its QR and a ledger `door` row; the 
 		assert.equal(before.url, "");
 		assert.equal(before.error, null);
 
-		const started = (await access.tunnelStart!({ duration: "30m", intendedFor: "Real Name (Member)" }, context)) as TunnelStateData;
+		const started = (await access.tunnelStart!(
+			{ duration: "30m", intendedFor: "Real Name (Member)" },
+			context,
+		)) as TunnelStateData;
 		assert.equal(started.on, true);
 		assert.equal(started.phase, "on");
 		assert.equal(started.hostname, FAKE_HOST);
@@ -231,7 +242,10 @@ it("opens the door on a random address with its QR and a ledger `door` row; the 
 		assert.equal(entries[0].origin, `https://${FAKE_HOST}`);
 		assert.equal(entries[0].state, "live");
 		assert.equal(entries[0].expiresAt, started.expiresAt);
-		assert.ok(!JSON.stringify(entries[0]).includes(route), "the random route is a secret and is never kept in the ledger");
+		assert.ok(
+			!JSON.stringify(entries[0]).includes(route),
+			"the random route is a secret and is never kept in the ledger",
+		);
 
 		// A second start while open is refused (stop or rotate instead).
 		await assert.rejects(access.tunnelStart!({ duration: "30m" }, context), /already open/);
@@ -271,7 +285,11 @@ it("a link on its own OpenTunnel route: rewritten onto it, recorded as invite (o
 		assert.notEqual(route, doorRoute, "a link gets a route of its own");
 		assert.equal(path.hostname, `${route}.${FAKE_HOST}`);
 		assert.equal(made.hostname, `${route}.${FAKE_HOST}`, "the hostname answers the host the link opens at");
-		assert.equal(`${path.pathname}${path.search}${path.hash}`, "/_pi-roam/invite/abc?x=1#frag", "the link's path is kept");
+		assert.equal(
+			`${path.pathname}${path.search}${path.hash}`,
+			"/_pi-roam/invite/abc?x=1#frag",
+			"the link's path is kept",
+		);
 		assert.ok(made.svg.includes("<svg"));
 		// Both routes are served at this Pi's port.
 		const toml = readFileSync(routesFile(), "utf8");
@@ -378,7 +396,34 @@ it("stopping the door closes it now: the service stops, the routes go, and its l
 
 		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
 		assert.equal(rows.length, 2);
-		assert.ok(rows.every((entry) => entry.state === "revoked"), "the door and its link are revoked in the ledger");
+		assert.ok(
+			rows.every((entry) => entry.state === "revoked"),
+			"the door and its link are revoked in the ledger",
+		);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("a door started without a name reads 'Anyone with the door link' (not Unnamed), and history rows can be removed while a live row is refused", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		await access.tunnelStart!({ duration: "30m" }, context);
+		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.length, 1);
+		assert.equal(rows[0].purpose, "door");
+		assert.equal(rows[0].intendedFor, "Anyone with the door link", "a door with no name is named by default");
+		assert.equal(rows[0].state, "live");
+		await assert.rejects(access.removeLink!({ link: rows[0].link }, context), /still live/, "a live row stays");
+		await access.tunnelStop!({}, context);
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows[0].state, "revoked");
+		const link: LinkId = rows[0].link;
+		assert.equal(await access.removeLink!({ link }, context), null);
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.length, 0, "the revoked row is gone from the ledger");
+		await assert.rejects(access.removeLink!({ link }, context), /not in the ledger/);
 	} finally {
 		await server.close(context);
 	}
@@ -434,11 +479,20 @@ it("a sign-in link at the door for the owner (or a person) redeems as them, and 
 		const ownerPrincipal = await owner(server, context);
 
 		// The owner by default: a device link at the door's own address.
-		const mine = (await access.tunnelSignIn!({}, context)) as { url: string; hostname: string; qr: string; svg: string };
+		const mine = (await access.tunnelSignIn!({}, context)) as {
+			url: string;
+			hostname: string;
+			qr: string;
+			svg: string;
+		};
 		const parsed = new URL(mine.url);
 		const token = parsed.hash.slice(1);
 		assert.equal(parsed.protocol, "https:");
-		assert.equal(parsed.hostname, `${doorRoute}.${FAKE_HOST}`, "the link opens at the door's own address (same origin as the door)");
+		assert.equal(
+			parsed.hostname,
+			`${doorRoute}.${FAKE_HOST}`,
+			"the link opens at the door's own address (same origin as the door)",
+		);
 		assert.equal(parsed.pathname, "/_pi-roam/sign-in/link/");
 		assert.ok(token.startsWith(`${ownerPrincipal.person}.`), "the device link bears the owner's person");
 		assert.equal(mine.hostname, `${doorRoute}.${FAKE_HOST}`);
@@ -476,7 +530,10 @@ it("a sign-in link at the door for the owner (or a person) redeems as them, and 
 		// The recovery remote, asked for an origin at the door, also records the opentunnel door and the host only.
 		const ownerClient = await server.client(ownerPrincipal, context);
 		const recovery = await ownerClient.get(SignInRecovery, {}, context);
-		const atDoor = (await recovery.makeLink({ person: member.person, origin: new URL(started.url).origin }, context)) as {
+		const atDoor = (await recovery.makeLink(
+			{ person: member.person, origin: new URL(started.url).origin },
+			context,
+		)) as {
 			url: string;
 		};
 		assert.ok(atDoor.url.startsWith(`${new URL(started.url).origin}/_pi-roam/sign-in/link/#`));
@@ -570,7 +627,10 @@ it("signInLink on the tailnet: owner-login and recovery at https://<hostname>, e
 		if (status.hostname === "") {
 			// No Tailscale on this machine: the tailnet door refuses with its reason rather than making a broken link.
 			await assert.rejects(access.signInLink!({ via: "tailnet" }, context), /tailnet hostname/);
-			await assert.rejects(access.inviteNewLink!({ via: "tailnet", intendedFor: "Guest" }, context), /tailnet hostname/);
+			await assert.rejects(
+				access.inviteNewLink!({ via: "tailnet", intendedFor: "Guest" }, context),
+				/tailnet hostname/,
+			);
 			return;
 		}
 		const origin = `https://${status.hostname}`;

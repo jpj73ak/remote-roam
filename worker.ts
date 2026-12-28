@@ -1,7 +1,22 @@
 // The access thing as the session's agents act on it: the tools behind code mode, each resolving the one seeded
 // access thing itself (no id to pass) and opening it with the tick its call needs.
 
-import { defineFacet, arr, bool, int, nul, obj, opt, PI_WORKSPACE, PersonId, str, ThingsList, union, type Ctx, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	type Ctx,
+	defineFacet,
+	int,
+	nul,
+	obj,
+	opt,
+	PersonId,
+	PI_WORKSPACE,
+	type PiRoamPrincipal,
+	str,
+	ThingsList,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, getThingWith, thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
@@ -41,7 +56,13 @@ function statusOut(status: StatusData) {
 		funnelExpiresAt: status.funnelExpiresAt,
 		publicHost: status.publicHost,
 		peers: status.peers.map((peer) => {
-			const path = peer.online ? (peer.direct ? "direct WireGuard" : peer.relay === "" ? "relay" : `DERP relay ${peer.relay}`) : "offline";
+			const path = peer.online
+				? peer.direct
+					? "direct WireGuard"
+					: peer.relay === ""
+						? "relay"
+						: `DERP relay ${peer.relay}`
+				: "offline";
 			return `${peer.name} (${peer.os || "unknown OS"}, ${path})`;
 		}),
 		lastError: status.lastError,
@@ -87,6 +108,7 @@ export default defineFacet((_host, self) => {
 			signInLink(),
 			inviteNew(),
 			revokeLink(),
+			removeLink(),
 		],
 	});
 });
@@ -148,7 +170,9 @@ function funnel() {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					return statusOut(
-						on === false ? await ref.funnelStop!({}, ctx) : await ref.funnelStart!({ duration: duration ?? "1h" }, ctx),
+						on === false
+							? await ref.funnelStop!({}, ctx)
+							: await ref.funnelStart!({ duration: duration ?? "1h" }, ctx),
 					);
 				}, context),
 			),
@@ -184,7 +208,7 @@ function inviteLink() {
 		description:
 			"Rewrites a multiplayer invite link (or any link made for `http://localhost:3000` or `127.0.0.1`) to this " +
 			"Pi's `https://<hostname>.ts.net` address, keeping its path and hash, and answers it with a scannable QR " +
-			"code. Records it in the link ledger: `intendedFor` is who it is for (a name, e.g. \"Real Name (Member)\"; left " +
+			'code. Records it in the link ledger: `intendedFor` is who it is for (a name, e.g. "Real Name (Member)"; left ' +
 			"out, it is kept as an unnamed link) and `person` binds it to someone already in this Pi (their name stands " +
 			"in for an empty `intendedFor`). Answers `{ url, hostname, qr, svg }`.",
 		parameters: obj({
@@ -217,7 +241,7 @@ function ledger() {
 		name: "ledger",
 		description:
 			"Lists the link ledger, newest first: every login, invite or recovery link and QR made here — its purpose, " +
-			"who it was made for (`intendedFor`, the owner's name for them; `\"\"` when unnamed, and the `person` it is " +
+			'who it was made for (`intendedFor`, the owner\'s name for them; `""` when unnamed, and the `person` it is ' +
 			"bound to), the door it was made to travel (`channel`: tailnet, funnel, bridge or opentunnel), the origin " +
 			"it opens at (for an OpenTunnel link, the tunnel's own host — never its random route), when it was made " +
 			"(`madeAt`), when it stops working of itself (`expiresAt`), and where it stands (`state`: live, expired, " +
@@ -235,15 +259,14 @@ function ledger() {
 	});
 }
 
-
 /** tailscale__roam__access__relabel-link: puts the owner's words for who a link is for on a ledger row. */
 function relabel() {
 	return defineTool({
 		name: "relabel-link",
 		description:
 			"Puts the owner's words for who a link is for on one ledger row (`link` from `ledger`): the claim is the " +
-			"owner's to change as they learn who they were speaking to (e.g. a link made for \"Member\" becomes " +
-			"\"Real Name (Member)\"; `\"\"` sets it back to unnamed). The person the link is bound to never changes. Answers " +
+			'owner\'s to change as they learn who they were speaking to (e.g. a link made for "Member" becomes ' +
+			'"Real Name (Member)"; `""` sets it back to unnamed). The person the link is bound to never changes. Answers ' +
 			"the row as it now stands.",
 		parameters: obj({ link: LinkId, intendedFor: str({ max: 300 }) }),
 		structuredOutputSchema: LedgerEntry,
@@ -258,14 +281,13 @@ function relabel() {
 	});
 }
 
-
 /** tailscale__roam__access__who: Who's who — the people here and the owner's words for who they really are. */
 function who() {
 	return defineTool({
 		name: "who",
 		description:
 			"Lists Who's who: every person of this Pi with their own `name` and the owner's `alias` for who they " +
-			"really are (\"Member\" → \"Real Name\"; `\"\"` while none), by name.",
+			'really are ("Member" → "Real Name"; `""` while none), by name.',
 		parameters: obj({}),
 		structuredOutputSchema: arr(WhoRow),
 		execute: async (_args, _api, context) =>
@@ -284,7 +306,7 @@ function aliasPerson() {
 	return defineTool({
 		name: "alias-person",
 		description:
-			"Puts the owner's words for who `person` really is: \"Member is Real Name\". Sets `alias` (`\"\"` clears it). " +
+			'Puts the owner\'s words for who `person` really is: "Member is Real Name". Sets `alias` (`""` clears it). ' +
 			"The person's own name in Pi never changes. Answers the row: `{ person, name, alias }`.",
 		parameters: obj({ person: PersonId, alias: str({ max: 200 }) }),
 		structuredOutputSchema: WhoRow,
@@ -298,7 +320,6 @@ function aliasPerson() {
 			),
 	});
 }
-
 
 /** tailscale__roam__access__tailcat-bridge: the tailcat bridge — this Pi's port behind one ephemeral address. */
 function bridge() {
@@ -460,7 +481,7 @@ function openTunnelInvite() {
 		description:
 			"Invites a NEW person (not in this Pi yet) through the open OpenTunnel door: Pi Roam's own one-use invite " +
 			"link to this Pi, with `role` at this Pi (`viewer`, `participant` default, `editor` or `admin` — admin " +
-			"reaches private places too), made for `intendedFor` (who it is for, e.g. \"Guest\": the invite's note and " +
+			'reaches private places too), made for `intendedFor` (who it is for, e.g. "Guest": the invite\'s note and ' +
 			"the ledger's name), put on a fresh random OpenTunnel route and expiring when the door closes. Whoever opens " +
 			"it gives their name, joins with the role and is signed in at that address. Recorded in the ledger as " +
 			"`invite` on the `opentunnel` door (origin the tunnel's host only, never the route). Answers " +
@@ -472,10 +493,7 @@ function openTunnelInvite() {
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
-					return await ref.tunnelInvite!(
-						{ intendedFor, ...(role === undefined ? {} : { role }) },
-						ctx,
-					);
+					return await ref.tunnelInvite!({ intendedFor, ...(role === undefined ? {} : { role }) }, ctx);
 				}, context),
 			),
 	});
@@ -536,9 +554,9 @@ function revokeLink() {
 		description:
 			"Revokes a live link by its ledger row (`link` from `ledger`): an OpenTunnel link route (its route dies at " +
 			"once), a tailnet/funnel recovery sign-in link (the person's unused device link is forgotten), or a tailcat " +
-			"bridge row (the bridge stops). Answers the row as it now stands (`revoked`). Not the open door's own " +
-			"address (rotate or stop the door with `opentunnel`), not an owner sign-in link (10 minutes; make a new " +
-			"one to replace it), and not a Share invite (revoke it in Share).",
+			"bridge row (the bridge stops); a sign-in link for the owner included. Answers the row as it now stands " +
+			"(`revoked`). Not the open door's own address (rotate or stop the door with `opentunnel`) and not a Share " +
+			"invite (revoke it in Share).",
 		parameters: obj({ link: LinkId }),
 		structuredOutputSchema: LedgerEntry,
 		execute: async ({ link }, _api, context) =>
@@ -547,6 +565,27 @@ function revokeLink() {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					return await ref.revokeLink!({ link }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__remove-link: takes a non-live ledger row out of the ledger (clears history). */
+function removeLink() {
+	return defineTool({
+		name: "remove-link",
+		description:
+			"Takes one row out of the ledger (`link` from `ledger`) when it is no longer live — `expired`, `replaced` " +
+			"or `revoked` — so old links do not pile up. A live row is refused: revoke it first (`revoke-link`). " +
+			"Answers null.",
+		parameters: obj({ link: LinkId }),
+		structuredOutputSchema: nul(),
+		execute: async ({ link }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.removeLink!({ link }, ctx);
 				}, context),
 			),
 	});

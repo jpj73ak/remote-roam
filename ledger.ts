@@ -6,8 +6,8 @@ import {
 	and,
 	arr,
 	EpochMs,
-	eq,
 	epochNow,
+	eq,
 	type FacetHost,
 	int,
 	isNull,
@@ -15,15 +15,15 @@ import {
 	nul,
 	obj,
 	opt,
-	type PiRoamPrincipal,
 	PersonId,
+	type PiRoamPrincipal,
 	query,
-	str,
 	type Static,
+	str,
 	union,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { type LedgerRowData, LedgerRow, LinkChannel, LinkId, LinkPurpose } from "./contract.ts";
+import { LedgerRow, type LedgerRowData, LinkChannel, LinkId, LinkPurpose } from "./contract.ts";
 import { roamPlugin } from "./plugin.ts";
 
 /** A link as it is logged: everything of a ledger row but its id and its replacement, which the store decides. */
@@ -70,6 +70,8 @@ export const LedgerStore = roamPlugin.local("ledger", {
 		recent: method(obj({ limit: opt(int()) }), arr(LedgerRow, { max: 200 })),
 		/** Puts the owner's words for who link `link` is for on its row (again); answers the row as it now stands. */
 		relabel: method(obj({ link: LinkId, intendedFor: str({ max: 300 }) }), LedgerRow),
+		/** Takes one row out of the ledger (history the owner cleared); answers null. */
+		remove: method(obj({ link: LinkId }), nul()),
 	},
 });
 
@@ -149,6 +151,11 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 					if (row === undefined) throw new Error("That link is no longer in the ledger.");
 					tx.update(links, { link }, { intendedFor });
 					return toRow({ ...row, intendedFor });
+				}, ctx),
+			remove: ({ link }, ctx) =>
+				self.tx(async (tx) => {
+					tx.deleteWhere(links, (row) => eq(row.link, link));
+					return null;
 				}, ctx),
 		};
 	});

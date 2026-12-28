@@ -18,8 +18,8 @@ import {
 	opt,
 	PersonId,
 	Server,
-	str,
 	type Static,
+	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
@@ -354,7 +354,10 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * with the role and is signed in there. Recorded in the ledger as `invite` on that door (for OpenTunnel: the
 		 * tunnel's host only, never the route).
 		 */
-		inviteNewLink: method(obj({ via: LinkVia, intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }), LinkAnswer),
+		inviteNewLink: method(
+			obj({ via: LinkVia, intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }),
+			LinkAnswer,
+		),
 		/**
 		 * Revokes a live link by its ledger row and answers the row as it now stands (`revoked`): an OpenTunnel link
 		 * route (its route dies at once), a tailnet/funnel recovery sign-in link (the person's unused device link is
@@ -362,6 +365,11 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * Ways in), not an owner sign-in link (10 minutes; a new one replaces it), not a Share invite (revoke it in Share).
 		 */
 		revokeLink: method(obj({ link: LinkId }), LedgerEntry),
+		/**
+		 * Takes one row out of the ledger when it is no longer live (`expired`, `replaced` or `revoked`): history the
+		 * owner clears. A live row is refused — revoke it, or wait for it to end. Answers null.
+		 */
+		removeLink: method(obj({ link: LinkId }), nul()),
 		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
 		tunnelInstall: method(obj({}), TunnelState),
 	},
@@ -370,7 +378,18 @@ export const AccessKind = roamPlugin.thing("access", {
 		// thing is not theirs to see in a list (`#seesThing` asks for a tick of the kind) nor to read.
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["hostname", "tailnet", "url", "serveOn", "funnelOn", "funnelExpiresAt", "peers", "publicHost", "updatedAt", "lastError"],
+			gives: [
+				"hostname",
+				"tailnet",
+				"url",
+				"serveOn",
+				"funnelOn",
+				"funnelExpiresAt",
+				"peers",
+				"publicHost",
+				"updatedAt",
+				"lastError",
+			],
 		},
 		// No rung: Admin's (the machine's owner and their agents).
 		control: {

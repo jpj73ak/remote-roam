@@ -7,13 +7,14 @@ import {
 	type Ctx,
 	defineFacet,
 	epochOf,
-	PI_WORKSPACE,
 	type PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import {
 	admitOwner,
+	type Context,
 	Http,
 	PageHeadScripts,
 	People,
@@ -21,11 +22,12 @@ import {
 	RolePersons,
 	ServerRuntime,
 	thingServer,
-	type Context,
 } from "@earendil-works/pi-roam/v1/server";
+import QRCode from "qrcode";
 import { ICONS } from "./assets.ts";
+import { killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
 import {
-	AccessId,
+	type AccessId,
 	AccessKind,
 	type BridgeStateData,
 	type InviteRole,
@@ -33,9 +35,9 @@ import {
 	type LedgerRowData,
 	type LinkChannel,
 	type LinkData,
-	type LinkVia,
 	type LinkId,
 	type LinkState,
+	type LinkVia,
 	type RecoveryData,
 	SignInRecovery,
 	type StatusData,
@@ -44,13 +46,7 @@ import {
 	type TunnelVisitData,
 	type WhoRowData,
 } from "./contract.ts";
-import { roamPlugin } from "./plugin.ts";
-import { DeviceLinks, deviceLinkUrl } from "./own.server.ts";
-import QRCode from "qrcode";
-import { killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
 import { LedgerStore, type NewLinkData, serveLedger } from "./ledger.ts";
-import { serveWho, WhoStore } from "./who.ts";
-import { serveStore, AccessStore } from "./store.ts";
 import {
 	daemonStatus,
 	downloadOpenTunnel,
@@ -65,11 +61,14 @@ import {
 	runUp,
 	serveTunnelStore,
 	stopTunnelSync,
-	TunnelStore,
 	type TunnelDoorData,
 	type TunnelRevocationData,
+	TunnelStore,
 	writeRoutes,
 } from "./opentunnel.ts";
+import { DeviceLinks, deviceLinkUrl } from "./own.server.ts";
+import { roamPlugin } from "./plugin.ts";
+import { AccessStore, serveStore } from "./store.ts";
 import {
 	durationMs,
 	funnelIsOn,
@@ -83,6 +82,7 @@ import {
 	rewriteLink,
 	tailscale,
 } from "./tailscale.ts";
+import { serveWho, WhoStore } from "./who.ts";
 
 // --- The dead-man's switch -------------------------------------------------
 
@@ -135,10 +135,13 @@ async function closeFunnel(): Promise<void> {
 function armFunnelExpiry(until: number): void {
 	armedUntil = until;
 	if (armedTimer !== undefined) clearTimeout(armedTimer);
-	armedTimer = setTimeout(() => {
-		armedTimer = undefined;
-		void closeFunnel().catch(() => {});
-	}, Math.max(1_000, until - Date.now()));
+	armedTimer = setTimeout(
+		() => {
+			armedTimer = undefined;
+			void closeFunnel().catch(() => {});
+		},
+		Math.max(1_000, until - Date.now()),
+	);
 	if (guardTimer === undefined) {
 		guardTimer = setInterval(() => {
 			if (armedUntil !== 0 && Date.now() >= armedUntil) void closeFunnel().catch(() => {});
@@ -407,7 +410,8 @@ async function tunnelAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData>
 	} else if (state.error !== "") {
 		error = state.error;
 	}
-	const url = active && hostname !== "" && state.doorRoute !== "" ? `https://${routeHost(state.doorRoute, hostname)}` : "";
+	const url =
+		active && hostname !== "" && state.doorRoute !== "" ? `https://${routeHost(state.doorRoute, hostname)}` : "";
 	const codes = url === "" ? { qr: "", svg: "" } : await qrOf(url);
 	const rows = active ? await io.recent(ctx) : [];
 	const byLink = new Map(rows.map((row) => [String(row.link), row]));
@@ -431,7 +435,8 @@ async function tunnelAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData>
 		known.set(entry.route, { door: false, label: byLink.get(String(entry.link))?.intendedFor ?? "" });
 	}
 	for (const entry of state.revoked) {
-		if (!known.has(entry.route)) known.set(entry.route, { door: false, label: byLink.get(String(entry.link))?.intendedFor ?? "" });
+		if (!known.has(entry.route))
+			known.set(entry.route, { door: false, label: byLink.get(String(entry.link))?.intendedFor ?? "" });
 	}
 	// This session's visits only: the daemon's log goes on across sessions, and an older session's routes are not ours to name.
 	const visits: TunnelVisitData[] = active
@@ -440,7 +445,13 @@ async function tunnelAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData>
 				.slice(-40)
 				.map((visit) => {
 					const route = known.get(visit.route);
-					return { at: visit.at, event: visit.event, peer: visit.peer, door: route?.door === true, label: route?.label ?? "" };
+					return {
+						at: visit.at,
+						event: visit.event,
+						peer: visit.peer,
+						door: route?.door === true,
+						label: route?.label ?? "",
+					};
 				})
 		: [];
 	return {
@@ -533,7 +544,8 @@ async function reconcileTunnelOnLoad(ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 		}
 		const revoked = [...state.revoked];
 		const at = Date.now();
-		if (state.doorLink !== null && state.doorRoute !== "") addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], at);
+		if (state.doorLink !== null && state.doorRoute !== "")
+			addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], at);
 		for (const link of state.links) addRevoked(revoked, [{ link: link.link, route: link.route }], at);
 		await io.write(
 			{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], revoked, error: "" },
@@ -596,7 +608,7 @@ async function tunnelStartNow(
 		{
 			purpose: "door",
 			person: null,
-			intendedFor: (intendedFor ?? "").trim(),
+			intendedFor: (intendedFor ?? "").trim() || DOOR_NAME,
 			channel: "opentunnel",
 			origin: `https://${hostname}`,
 			expiresAt: epochOf(expiresAt),
@@ -604,7 +616,16 @@ async function tunnelStartNow(
 		ctx,
 	);
 	await io.write(
-		{ hostname, doorRoute: route, doorLink: link, startedAt, expiresAt, links: [], revoked: state.revoked, error: "" },
+		{
+			hostname,
+			doorRoute: route,
+			doorLink: link,
+			startedAt,
+			expiresAt,
+			links: [],
+			revoked: state.revoked,
+			error: "",
+		},
 		ctx,
 	);
 	armTunnelExpiry(expiresAt);
@@ -625,7 +646,8 @@ async function tunnelStopNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData
 	}
 	const revoked = [...state.revoked];
 	const at = Date.now();
-	if (state.doorLink !== null && state.doorRoute !== "") addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], at);
+	if (state.doorLink !== null && state.doorRoute !== "")
+		addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], at);
 	for (const link of state.links) addRevoked(revoked, [{ link: link.link, route: link.route }], at);
 	await io.write(
 		{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], revoked, error: "" },
@@ -655,7 +677,7 @@ async function tunnelRotateNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateDa
 		{
 			purpose: "door",
 			person: null,
-			intendedFor: old?.intendedFor ?? "",
+			intendedFor: (old?.intendedFor ?? "").trim() || DOOR_NAME,
 			channel: "opentunnel",
 			origin: `https://${state.hostname}`,
 			expiresAt: epochOf(state.expiresAt),
@@ -720,7 +742,9 @@ async function tunnelRevokeNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise
 	const entry = state.links.find((row) => String(row.link) === String(link));
 	if (entry === undefined) {
 		if (state.doorLink !== null && String(state.doorLink) === String(link)) {
-			throw new Error("That is the open door's own address: rotate the door (a fresh address) or stop OpenTunnel instead.");
+			throw new Error(
+				"That is the open door's own address: rotate the door (a fresh address) or stop OpenTunnel instead.",
+			);
 		}
 		throw new Error("That link has no OpenTunnel address now.");
 	}
@@ -846,6 +870,9 @@ async function tunnelInviteNow(
 	return await inviteNewAtVia("opentunnel", input.intendedFor, input.role, ctx);
 }
 
+/** What the ledger calls the door's own row when the owner gave it no name: the door is for anyone holding its QR. */
+const DOOR_NAME = "Anyone with the door link";
+
 /** A NEW person's invite at the door `via` (see `tunnelInviteNow`). */
 async function inviteNewAtVia(
 	via: LinkVia,
@@ -860,7 +887,8 @@ async function inviteNewAtVia(
 	const named = intendedFor.trim();
 	if (named === "") throw new Error("Say who the invite is for (e.g. Guest).");
 	// On OpenTunnel the invite lasts as long as the door; on the tailnet, Pi Roam's own default (7 days).
-	const expires = door.tunnel !== undefined ? Math.max(60_000, door.tunnel.expiresAt - Date.now()) : 7 * 24 * 60 * 60_000;
+	const expires =
+		door.tunnel !== undefined ? Math.max(60_000, door.tunnel.expiresAt - Date.now()) : 7 * 24 * 60 * 60_000;
 	const space = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
 	if (space.invite === undefined) throw new Error("This Pi does not let this caller invite people.");
 	const made = await space.invite(
@@ -873,7 +901,10 @@ async function inviteNewAtVia(
 		ctx,
 	);
 	const path = linkPathOf(made.url);
-	const route = door.tunnel === undefined ? "" : randomRoute(new Set([door.tunnel.doorRoute, ...door.tunnel.links.map((link) => link.route)]));
+	const route =
+		door.tunnel === undefined
+			? ""
+			: randomRoute(new Set([door.tunnel.doorRoute, ...door.tunnel.links.map((link) => link.route)]));
 	const rewritten =
 		door.tunnel === undefined ? `${door.origin}${path}` : `https://${routeHost(route, door.tunnel.hostname)}${path}`;
 	const codes = await qrOf(rewritten);
@@ -923,7 +954,9 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 			return withState(row, now, now);
 		}
 		if (state.doorLink !== null && String(state.doorLink) === String(link)) {
-			throw new Error("That is the open door's own address: rotate the door (a fresh address) or stop OpenTunnel instead.");
+			throw new Error(
+				"That is the open door's own address: rotate the door (a fresh address) or stop OpenTunnel instead.",
+			);
 		}
 		// Else it is a sign-in link at the door's own address (a device link): forgotten below, like any recovery link.
 	}
@@ -946,9 +979,29 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 		return withState(row, now, now);
 	}
 	if (row.purpose === "invite") {
-		throw new Error("That invite link is Pi Roam's own: revoke it in the Share dialog it was made in (its row here lasts until its own expiry).");
+		throw new Error(
+			"That invite link is Pi Roam's own: revoke it in the Share dialog it was made in (its row here lasts until its own expiry).",
+		);
 	}
 	throw new Error("That link cannot be revoked here.");
+}
+
+/**
+ * Takes one row out of the ledger when it is no longer live (`expired`, `replaced` or `revoked`): history the owner
+ * clears. A live row is refused — it is revoked first, or left to end on its own. Nothing is un-revoked: the
+ * OpenTunnel door's revocation list and Pi's device links are untouched.
+ */
+async function removeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	const ledgerNow = await ctx.get(LedgerStore, {});
+	const rows = await ledgerNow.recent({ limit: 200 }, ctx);
+	const row = rows.find((candidate) => String(candidate.link) === String(link));
+	if (row === undefined) throw new Error("That link is not in the ledger.");
+	const revoked = await revokedLinks(ctx);
+	const state = withState(row, Date.now(), revoked.get(String(link))).state;
+	if (state === "live") {
+		throw new Error("That link is still live: revoke it first, or wait until it ends on its own.");
+	}
+	await ledgerNow.remove({ link }, ctx);
 }
 
 // --- The link ledger -------------------------------------------------------
@@ -1077,42 +1130,36 @@ export default defineFacet((host) => {
 	serveTunnelStore(host);
 	// The OpenTunnel door's reach: references for its helpers, the host names Pi Roam's HTTP admission follows while
 	// the door is open (a Host neither loopback nor contributed is refused), and the load-time reconcile.
-	host.serve(
-		roamPlugin.local("opentunnel-io", { version: 1, params: {}, members: {} }),
-		(_params, self) => {
-			const tunnelStore = self.get(TunnelStore, {});
-			const ledgerRef = self.get(LedgerStore, {});
-			tunnelIo = {
-				read: (ctx) => tunnelStore.get({}, ctx),
-				write: (state, ctx) => tunnelStore.set({ state }, ctx).then(() => undefined),
-				log: (link, ctx) => ledgerRef.log({ link }, ctx),
-				recent: (ctx) => ledgerRef.recent({ limit: 100 }, ctx),
-			};
-			// Pi Roam refuses a Host name no plugin admits: the door's live routes are admitted while it is open.
-			self.contribute(
-				Http,
-				self.derive([tunnelStore.hosts], ([hosts]) => ({ hosts })),
-			);
-			self.onLive(async (ctx) => {
-				try {
-					await reconcileTunnelOnLoad(ctx);
-				} catch {
-					// The stored state is reconciled again on the next load; nothing here may fail the access thing.
-				}
-			});
-			return {};
-		},
-	);
+	host.serve(roamPlugin.local("opentunnel-io", { version: 1, params: {}, members: {} }), (_params, self) => {
+		const tunnelStore = self.get(TunnelStore, {});
+		const ledgerRef = self.get(LedgerStore, {});
+		tunnelIo = {
+			read: (ctx) => tunnelStore.get({}, ctx),
+			write: (state, ctx) => tunnelStore.set({ state }, ctx).then(() => undefined),
+			log: (link, ctx) => ledgerRef.log({ link }, ctx),
+			recent: (ctx) => ledgerRef.recent({ limit: 100 }, ctx),
+		};
+		// Pi Roam refuses a Host name no plugin admits: the door's live routes are admitted while it is open.
+		self.contribute(
+			Http,
+			self.derive([tunnelStore.hosts], ([hosts]) => ({ hosts })),
+		);
+		self.onLive(async (ctx) => {
+			try {
+				await reconcileTunnelOnLoad(ctx);
+			} catch {
+				// The stored state is reconciled again on the next load; nothing here may fail the access thing.
+			}
+		});
+		return {};
+	});
 	// A bridge left by an earlier generation or a crashed run ends here, before anything new is offered.
 	killStaleBridge();
 	// The base's runtime, for the live-server check and the port a close puts back.
-	host.serve(
-		roamPlugin.local("runtime", { version: 1, params: {}, members: {} }),
-		(_params, self) => {
-			runtimeRef = self.registry(ServerRuntime);
-			return {};
-		},
-	);
+	host.serve(roamPlugin.local("runtime", { version: 1, params: {}, members: {} }), (_params, self) => {
+		runtimeRef = self.registry(ServerRuntime);
+		return {};
+	});
 	// The owner's recovery links: Pi Roam's native device sign-in for an EXISTING person's row, for the moment every
 	// browser they signed in with is gone (stock Pi Roam mints a person's device link only from one of that person's
 	// own signed-in browsers). Owner only (`admitOwner`); deliberately never an agent tool, so a guest session's
@@ -1354,7 +1401,12 @@ export default defineFacet((host) => {
 					const trimmed = alias.trim();
 					await whoStore.set({ person, alias: trimmed }, ctx);
 					const owner = await people.owner({}, ctx);
-					return { person, name: known.name, alias: trimmed, owner: String(known.person) === String(owner.person) };
+					return {
+						person,
+						name: known.name,
+						alias: trimmed,
+						owner: String(known.person) === String(owner.person),
+					};
 				},
 				bridge: async (_input, _ctx) => bridgeAnswer(),
 				bridgeStart: async ({ duration, intendedFor }, ctx) => {
@@ -1402,6 +1454,10 @@ export default defineFacet((host) => {
 				signInLink: async ({ via, person }, ctx) => signInAtVia(via, person, ctx),
 				inviteNewLink: async ({ via, intendedFor, role }, ctx) => inviteNewAtVia(via, intendedFor, role, ctx),
 				revokeLink: async ({ link }, ctx) => revokeLinkNow(link, ctx),
+				removeLink: async ({ link }, ctx) => {
+					await removeLinkNow(link, ctx);
+					return null;
+				},
 				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
 			};
 		},
@@ -1411,24 +1467,21 @@ export default defineFacet((host) => {
 		},
 	});
 	// The PWA: the manifest, the icons, the worker, and the head script that links them into every page.
-	host.serve(
-		roamPlugin.local("pwa", { version: 1, params: {}, members: {} }),
-		(_params, self) => {
-			self.contribute(Http, {
-				routes: {
-					"GET /_tailscale-roam/manifest.webmanifest": {
-						public: true,
-						handler: async () => ({ kind: "json" as const, value: MANIFEST }),
-					},
-					"GET /_tailscale-roam/sw.js": swRoute(),
-					"GET /_tailscale-roam/icon-192.png": iconRoute(192),
-					"GET /_tailscale-roam/icon-512.png": iconRoute(512),
+	host.serve(roamPlugin.local("pwa", { version: 1, params: {}, members: {} }), (_params, self) => {
+		self.contribute(Http, {
+			routes: {
+				"GET /_tailscale-roam/manifest.webmanifest": {
+					public: true,
+					handler: async () => ({ kind: "json" as const, value: MANIFEST }),
 				},
-			});
-			self.contribute(PageHeadScripts, { source: HEAD_SCRIPT, when: "always" });
-			return {};
-		},
-	);
+				"GET /_tailscale-roam/sw.js": swRoute(),
+				"GET /_tailscale-roam/icon-192.png": iconRoute(192),
+				"GET /_tailscale-roam/icon-512.png": iconRoute(512),
+			},
+		});
+		self.contribute(PageHeadScripts, { source: HEAD_SCRIPT, when: "always" });
+		return {};
+	});
 });
 
 /**

@@ -102,7 +102,10 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `replaced` by a newer link of its kind — a fresh owner login, a newer recovery link for the same person — or
   `revoked`: an OpenTunnel address taken away before its time by a revoke, a rotation or a stop). A link made
   without a name is kept, listed apart under **Unnamed links**, so it is never lost and never mistaken for a named
-  one. Who you thought a link was for stays editable — **Edit who it is for** on any ledger row, through
+  one (a door started without a name is not an unnamed link: its row reads **Anyone with the door link**). The
+  ledger shows **live links** first, then a collapsed **History** of expired, replaced and revoked rows
+  (*Show history (N)*): every history row has **Remove** and the list has **Clear history**; a live row cannot be
+  removed (revoke it first), and removing a row never un-revokes anything. Who you thought a link was for stays editable — **Edit who it is for** on any ledger row, through
   `relabel` / `relabel-link` too; only that claim changes.
 - **Revoking.** Every live link that can be ended here has a **Revoke** button on its ledger row (through
   `revokeLink` / `revoke-link`): an OpenTunnel link route (the route stops being served at once), a tailnet or
@@ -118,9 +121,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
   `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person),
   `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
-  sign-in link, `via` tailnet or opentunnel), `invite-new` (the builder's invite, `via` chosen) and `revoke-link`
-  (revoke a live link by its ledger row) — the panel's buttons from a session's agents, each resolving the one
-  access thing itself.
+  sign-in link, `via` tailnet or opentunnel), `invite-new` (the builder's invite, `via` chosen), `revoke-link`
+  (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the panel's
+  buttons from a session's agents, each resolving the one access thing itself.
 
 ## Secret scanning before GitHub
 
