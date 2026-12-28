@@ -2,11 +2,41 @@
 
 [![Buy me a beer](https://img.shields.io/badge/🍺-Buy_me_a_beer-FF5E5B?logo=ko-fi&logoColor=white&labelColor=555555)](https://ko-fi.com/jpj73ak)
 
-Remote access for [Pi Roam](https://pi.dev), in place of Radius Roaming: Pi Roam stays bound to loopback (its
-DNS-rebinding guard intact) while Tailscale Serve answers for it at your machine's MagicDNS HTTPS address —
-`https://<your-host>.ts.net` — for your tailnet, or the whole internet through a **self-expiring funnel**.
+Remote access for [Pi Roam](https://pi.dev), in place of Radius Roaming. Pi Roam stays bound to loopback (its
+DNS-rebinding guard intact) and Remote Roam opens the doors you choose:
 
-Install it, and your Pi is a QR code away from any device you own — and one link away from any guest you invite.
+- **Tailscale** — Serve at your machine's MagicDNS HTTPS address (`https://<your-host>.ts.net`) for your own
+  devices, and a **self-expiring public funnel** for guests: a dead-man's switch (a timer, Pi Roam's shutdown,
+  and a marker file after a restart close it) — never a port left public by accident.
+- **Headscale** — the same over your own self-hosted control server: Serve with HTTPS (Headscale 0.30+),
+  MagicDNS, peers, device approval and removal, and one-off **join keys** — with Funnel hidden and refused
+  (it is Tailscale's hosted service).
+- **Tailcat bridge** — one person, no account, no public door: a single-use `tc…` address from a `tailcat serve`
+  child that closes at its time and dies with Pi Roam.
+- **OpenTunnel** — a public HTTPS **blind-TLS door** with random per-link routes, a live access log, extension,
+  rotation, and a dead-man's switch — no Tailscale account and no guest software.
+- **NetBird** — your own self-hosted WireGuard mesh: the panel manages its peers and **setup keys**, and when
+  the Pi is a peer it answers over the mesh at `https://<100.x address>:<port>` behind its own self-signed TLS
+  door.
+
+And the invites and credentials that travel those doors — each a link and a QR code:
+
+- **Sign-in links** — one-time, 10 minutes, for **you** (owner login) or any existing person (a recovery link
+  when they are locked out), at the tailnet address, the OpenTunnel door, or the NetBird door: opening it signs
+  that browser in as them, with all their roles (no new person is ever made).
+- **Invite links for a new person** — with a role (**Participant**, **Viewer**, **Editor** or **Admin**) and a
+  door: a fresh random OpenTunnel route, the tailnet address, or the NetBird door; the person appears under
+  **People** once they open it and sign in.
+- **Share invites rewritten onto a door** — a pasted Pi Roam Share invite opened on an OpenTunnel route, the
+  tailnet, or the NetBird door.
+- **Device onboarding keys** — a one-off NetBird **setup key** or Headscale **join key**, shown once with its
+  command (the ledger keeps only the key's id; revoking kills the key).
+- **The link ledger** — every link and QR made here: what it is, who it is for, the door it travels, when it
+  ends, and **Revoke** — plus **People** (who's who, aliases, **Add a person**, and **Invited — not yet
+  joined**).
+
+All of it behind one Admin-only **Remote Access** page with five tabs — **Tailscale** · **OpenTunnel** ·
+**NetBird** · **People** · **Links & QR** — and the same actions as agent tools.
 
 ## Where it fits
 
@@ -17,7 +47,9 @@ Pi Roam names two unrelated things "Radius", and this plugin replaces neither on
   provider you already use — this plugin is model-agnostic.
 - **Radius Roaming** is Pi Roam's built-in sign-in flow (`pi-roam login --radius`), which turns on remote access
   through Earendil's service. **This is the piece the plugin replaces**: same capability — reach your Pi from
-  anywhere, bring guests in — but the door is your own Tailscale tailnet, not someone else's service.
+  anywhere, bring guests in — but the doors are your own (a Tailscale or self-hosted Headscale tailnet, the
+  OpenTunnel relay, your self-hosted NetBird mesh, or a one-off tailcat bridge), not someone else's bundled
+  service.
 
 The two compose: a Pi signed in to a model provider of any kind keeps its models; this plugin only changes where
 the browser goes. Nothing here installs, configures or replaces a model provider.
@@ -186,7 +218,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   (*revoke it in Share*). `tunnelRevoke` /
   `opentunnel-revoke` remain for one OpenTunnel route.
 - **The PWA.** Every page's head gets a web app manifest, icons, a theme color and a service worker:
-  "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
+  "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at whichever door address you
+  reached it on.
 - **The tools** (`api("remote__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
   `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `extend` / `install`),
