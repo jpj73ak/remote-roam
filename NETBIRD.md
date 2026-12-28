@@ -79,7 +79,8 @@ its own user) keeps 80 and 443; NetBird sits behind it like any other site you f
   | 80 | TCP | Caddy (already) | Yes — Caddy's redirects and its ACME fallback, as today |
   | 443 | UDP | Caddy (already, HTTP/3) | No change — see the QUIC note below |
   | 3478 | UDP | the NetBird stack | Yes — STUN/TURN; **cannot ride through an HTTP proxy** (NetBird's docs are explicit: STUN requires direct UDP) |
-  | 8080, 8081 | TCP | the NetBird stack | No — bound to 127.0.0.1 on the host, for Caddy to reach |
+  | 8080, 8081 | TCP | the NetBird stack | No — bound to a host-local service address (see Install), for
+  your proxy to reach |
 
   Peers themselves need no inbound ports anywhere — they dial out.
 
@@ -182,7 +183,9 @@ The questions it asks on this path (verified against the script itself):
   server) on the host's loopback, plus `3478:3478/udp` publicly — those publish lines are literally what the
   script generates, and NetBird's external-proxy guide recommends the 127.0.0.1 binding whenever the proxy runs on
   the same host. Loopback shields the ports from the network; know that it does not shield them from *other
-  accounts on this machine* — that is fine here, because reaching them is exactly Caddy's job.
+  accounts on this machine* — that is fine here, because reaching them is exactly Caddy's job. The adaptation
+  below then moves that binding from `127.0.0.1` to the host's **service address** — the one address a proxy
+  running *in a container* can actually reach.
 
 The script then prints its Caddyfile snippet (`caddyfile-netbird.txt`, also written to the directory) and pauses
 with *Press Enter when your reverse proxy is configured*. The snippet, as NetBird generates it:
@@ -213,22 +216,58 @@ connection to a bidirectional tunnel" (its own docs), and it imposes no stream t
 NetBird's long-lived connections (their Nginx templates set one-day timeouts; Caddy's default is *no* timeout).
 
 **The one adaptation you must make: the upstream addresses.** `127.0.0.1` in the snippet means "the proxy runs on
-the host itself" — but your Caddy runs *inside* a rootless podman container, where 127.0.0.1 is the container's
-own loopback. The address that reaches the host's loopback from inside a pasta-networked container is its
-**default gateway**: pasta translates the guest's default-gateway address to the host (its man page,
-`--map-host-loopback`: "Default is to translate the guest's default gateway address … packets from the guest to
-addr will be redirected to the host"). So find the gateway as Caddy sees it —
+the host itself" — but your Caddy runs *inside* a container, and `127.0.0.1` is per network-world: inside the
+container it means the container, not the host. Two things that look like answers are not. A compose-created
+network is a **bridge**, and on a bridge the default gateway is just the bridge's own address, with nothing
+listening on it — connecting to it answers "connection refused" (this guide once recommended the gateway for
+pasta-mode containers; a real setup proved a bridge does no such mapping, and the advice is retired).
+`host.containers.internal` does not reach the host's loopback on a bridge either — connections simply hang.
+
+The address that works, and leans on no container nicety, is one you give the **host** itself: an extra, private
+address on the host's loopback **interface** — a service address that means *this machine* rather than *myself*,
+so every network-world on the host can route to it, and nothing outside can (any RFC1918 address does;
+`10.200.0.1` here). No firewall is needed, and a tiny systemd unit brings it back at boot:
 
 ```sh
-podman exec <caddy-container> ip route | grep default   # "default via 192.0.2.1 …"
+sudo ip addr replace 10.200.0.1/32 dev lo      # 'replace', not 'add': no error when it already exists
+sudo tee /etc/systemd/system/netbird-loopback.service <<'UNIT'
+[Unit]
+Description=Local service address for the NetBird stack (NETBIRD.md)
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ip addr replace 10.200.0.1/32 dev lo
+ExecStop=/usr/sbin/ip addr del 10.200.0.1/32 dev lo
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload && sudo systemctl enable --now netbird-loopback.service
+ip addr show lo | grep 10.200                  # -> inet 10.200.0.1/32 scope global lo
 ```
 
-— and use that address in place of `127.0.0.1` for both upstreams (if your Caddyfile already fronts other services
-on this host, you already have this address in it — copy the pattern). If your Caddy's podman uses different
-networking than pasta's defaults, or you would rather not lean on the gateway mapping, the fallback is to answer
-*n* to the bind question so the NetBird ports bind the host's LAN address instead, and point Caddy there — simpler
-to reason about, at the cost of 8080/8081 being reachable from your LAN. This addressing, not the routing, is the
-part to verify first on your setup; we could not test it from here.
+Then point the stack's published ports at it instead of `127.0.0.1` — in the `docker-compose.yml` the script
+wrote, change `'127.0.0.1:8080:80'` and `'127.0.0.1:8081:80'` to `'10.200.0.1:8080:80'` and
+`'10.200.0.1:8081:80'`, and `podman compose up -d` to recreate both containers (the database volume is kept).
+If the re-create trips over an old container (`rootless netns: kill network process: permission denied` — a
+known rootless quirk while a container is running), stop and remove it by hand first
+(`podman stop <name> && podman rm <name>`); if even that refuses, `sudo loginctl terminate-user netbird` clears
+every stuck process in the account — re-enter, and `up -d` recreates the containers from storage, volumes
+untouched.
+
+Prove the route from inside your proxy's container before touching its config:
+
+```sh
+podman exec <caddy-container> wget -S -qO- http://10.200.0.1:8080 2>&1 | head -8
+```
+
+`HTTP/1.1 200` and the dashboard's HTML means it works — then use `10.200.0.1` in place of `127.0.0.1` for all
+three upstreams in the snippet. If your machine already owns a private address you would rather use (a LAN address
+on a real interface, or a VPN interface that is *not* a product you might one day remove), the same recipe works
+with it — but never the public internet address (that offers the unencrypted management port to everyone), and
+never an interface owned by a mesh you are running NetBird to replace.
 
 One more setting NetBird's script itself flags on external-proxy paths: if `NETBIRD_TRUSTED_PEERS` is unset, the
 server trusts forwarded client-IP headers from *any* source. Caddy's connections arrive through podman's port
@@ -402,10 +441,10 @@ say, to reach other machines on your NetBird network from here — that is a mac
 - **Caddy answers the hostname but the dashboard or clients fail.** Work down the route table: the gRPC matcher
   (`@grpc header Content-Type application/grpc*`) must proxy to `h2c://<upstream>:8081` — plain `http://` there
   breaks the clients' gRPC (signal, management); `/relay*`, `/ws-proxy/*`, `/api/*`, `/oauth2/*` must reach
-  `<upstream>:8081`; everything else the dashboard on `<upstream>:8080`. `<upstream>` is the gateway address from
-  inside Caddy's container, not 127.0.0.1 — test it from there:
-  `podman exec <caddy-container> curl -fsS http://<upstream>:8081/api/peers` should answer (unauthenticated, but it
-  should *answer*). WebSockets need no extra Caddy directives — if relay connections drop, check that nothing in
+  `<upstream>:8081`; everything else the dashboard on `<upstream>:8080`. `<upstream>` is the host's **service
+  address** from Install (an extra private address on the host's loopback — not `127.0.0.1`, and not the network
+  bridge's gateway). Test it from inside the proxy's container:
+  `podman exec <caddy-container> wget -S -qO- http://<upstream>:8080` should answer the dashboard's HTML. WebSockets need no extra Caddy directives — if relay connections drop, check that nothing in
   your Caddyfile imposes a stream timeout (`stream_timeout` is none by default), and know that **reloading Caddy
   closes open WebSocket streams by default** — Caddy's docs describe `stream_close_delay` to soften that on
   reloads. Finally `podman compose logs --tail=50 netbird-server` names what actually failed.
