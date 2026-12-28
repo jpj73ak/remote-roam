@@ -4,6 +4,9 @@
 through a control plane and then connect peer-to-peer, hole-punching where they can and falling back to a relay where
 they can't — no inbound port on any client. NetBird offers a managed cloud, but this plugin supports **self-hosted
 only**: your own NetBird stack, in containers, on this same server. A NetBird Cloud account will not work here.
+(The rest of this guide stands up that stack; the plugin itself doesn't care which hosting you chose — a Pi that
+hosts the stack on this machine and a Pi that is just a client of someone else's NetBird network reach the door
+the same way, in "Join this Pi to the network" below.)
 
 This is the owner's guide to standing that stack up and pointing the plugin at it. The bright line: **the stack is
 yours to run; the plugin only talks to its management API.** The plugin never installs, starts, updates or manages
@@ -13,6 +16,8 @@ door you own, it doesn't build the house. Concretely, the plugin:
 - **Reads** — the NetBird stack's status and its peers (their names, NetBird addresses, connection state).
 - **Controls** — mints and revokes one-off setup keys (a key's plain text is shown exactly once, at mint time, to
   copy — never stored), and removes a peer.
+- **Opens the NetBird door** — when this Pi itself is a peer on the network, a TLS listener on the Pi's NetBird
+  address (see "Join this Pi to the network", below).
 - **Configures** — the management URL and a service-user token you paste in once, from the panel.
 
 All of it is Admin-only, like the rest of the access panel.
@@ -25,9 +30,10 @@ The walkthrough, in order:
    host's loopback.
 4. **Your Caddy** — adapt the generated snippet's upstream addresses, add it to your proxy's config, reload.
 5. **First sign-in** — create the first admin in the dashboard, then a service user and its access token.
-6. **Connect the plugin** — **Ways in** → **NetBird** → **Set up**: paste the management URL and the token,
-   Save (it checks at once); Test re-checks.
-7. **Aftermath** — the trusted-proxy address, a start-at-boot unit, and optionally joining this Pi itself.
+6. **Connect the plugin** — **Remote Access** panel → **NetBird tab** → **Set up**: paste the management URL
+   and the token, Save (it checks at once); **Test** re-checks (and opens or closes the door, below).
+7. **Aftermath** — the trusted-proxy address, a start-at-boot unit, and joining this Pi itself — that is what
+   opens the NetBird door.
 
 ## Why a different user account
 
@@ -355,40 +361,63 @@ verified in NetBird's docs):
 
 ## Connecting the plugin
 
-In Pi Roam's access panel — **Ways in**, the **NetBird** line, **Set up** — paste the **management URL**
-(`https://netbird.example.com`, the dashboard's own address; the management API answers under `/api` on the same
-host) and the token, then **Save**: the plugin writes them and calls the management API at once, flipping the line
-to what it found (**N peers**, or the problem in a sentence). **Test** re-checks any time; **Forget** removes the
-URL and token (the stack itself keeps running).
+In Pi Roam's **Remote Access** panel — **NetBird tab**, the **NetBird** line, **Set up** — paste the
+**management URL** (`https://netbird.example.com`, the dashboard's own address; the management API answers under
+`/api` on the same host) and the token, then **Save**: the plugin writes them and calls the management API at
+once, flipping the line to what it found (**N peers**, or the problem in a sentence). **Test** re-checks any
+time — and opens or closes the NetBird door with this Pi's address, below; **Forget** removes the URL and token
+(the stack itself keeps running).
 
 Where the token lives after that: a **local file, mode 0600**, in this plugin's own directories under the account
 Pi Roam runs as. It is never written to the ledger, never rendered in the panel after saving, never logged. If you
 need to change it, paste a new one; the old file is replaced. Minting a setup key from the panel shows the key's
 plain text exactly once, copy-only — it is never stored anywhere.
 
-## Optional: join this Pi to the network
+## Join this Pi to the network (this is what opens the door)
 
-The plugin manages the NetBird network; it does not join this Pi to it. If you want the Pi itself to be a peer —
-say, to reach other machines on your NetBird network from here — that is a machine-level change you make yourself:
+Joining this Pi is no longer merely optional — it is what turns the NetBird door on. The plugin manages the
+NetBird network and opens the door by itself, but it does not join this Pi to it: installing the client and
+joining are a machine-level change you make yourself, once:
 
-1. Install the NetBird client on this machine by NetBird's [Linux install
-   guide](https://docs.netbird.io/get-started/install/linux) — the one-command script is
-   `curl -fsSL https://pkgs.netbird.io/install.sh | sh`, or use the apt/yum repository the guide describes.
-2. Mint a one-off setup key in the panel — **Links & QR**, where it opens: **NetBird**, what it is: **Setup
-   key** — or in the dashboard:
+1. Install the official NetBird client on this machine:
+
+   ```sh
+   curl -fsSL https://pkgs.netbird.io/install.sh | sh
+   ```
+
+   That is NetBird's own one-command script (their [Linux install
+   guide](https://docs.netbird.io/get-started/install/linux) describes the apt/yum repository too).
+2. Mint a one-off setup key in the panel — **People & links tab** → **Links & QR**, where it opens: **NetBird**,
+   what it is: **Setup key** (**Mint setup key**) — or in the dashboard:
    **Settings → Setup Keys → Create Setup Key** (or **Peers → Add Peer → Generate Key**, which mints a one-off
    key that expires in 24 hours).
 3. Join:
 
    ```sh
-   sudo netbird up --setup-key <KEY>
+   sudo netbird up --management-url https://<your-netbird-host> --setup-key '<key minted in the panel>'
    ```
 
    The client needs root (run it with `sudo`) because it creates its tunnel device (`wt0`) and the firewall rules
    for it. Check with `sudo netbird status`.
 
-4. The panel then shows this Pi among the peers: its NetBird address (peers get addresses in NetBird's own range,
-   `100.64.0.0/10` by default), its name, whether its connections are direct or relayed, and every other peer.
+4. The panel then shows this Pi among the peers — and, in the **NetBird tab**, "This Pi is on the network as
+   <name> at <100.x address>" (peers get addresses in NetBird's own range, `100.64.0.0/10` by default): its name,
+   its NetBird address, whether its connections are direct or relayed, and every other peer.
+5. **The door opens by itself.** The plugin starts a TLS listener on the Pi's NetBird address, on the same port
+   number as Pi Roam's own loopback port, behind a **self-signed** certificate it makes for that address with
+   `openssl` (kept in the plugin's cache, the key 0600). The door's address — `https://<100.x address>:<port>` —
+   appears in the NetBird area with a **Copy** button (and a QR code). Your browsers show the certificate's
+   warning once per device: click through it (**Advanced → Proceed**) — the traffic itself rides the NetBird
+   WireGuard tunnel. There is no NetBird config beyond this: the Pi joined, and in **Remote Access → NetBird**
+   the state is ready (**Test** re-checks and opens or closes the door with the Pi's address).
+6. **Links over NetBird.** While the door is open, **People & links tab** → **Links & QR** → **Where it opens:
+   NetBird** makes a **Sign-in link** (one-time, 10 minutes, for the owner or a person) and **Invite someone
+   new** at the door's address. While the door is not open (the Pi is not a peer), those link kinds are disabled
+   with the reason; **Setup key** stays — it joins devices to the mesh, it doesn't travel through the door.
+
+None of this cares where the NetBird stack lives: the Pi can host the stack itself, on this same machine (the
+rest of this guide), or be just a client of someone else's NetBird network. The panel, the door and the links
+work the same either way — the plugin doesn't care which.
 
 ## Keeping it up
 
@@ -451,7 +480,7 @@ say, to reach other machines on your NetBird network from here — that is a mac
 - **The panel's Test says 401.** The token is wrong, expired, or revoked — the plugin sends it as
   `Authorization: Bearer nbp_…` (NetBird's API accepts the `Token` spelling too), so a 401 is the token, not the
   URL. Mint a fresh access token for the service user (its **Access Tokens** section), revoke the old one, and
-  paste the new one into **Ways in** → **NetBird** → **Set up**.
+  paste the new one into **Remote Access** → **NetBird tab** → **Set up**.
 - **The management URL doesn't answer at all.** Check, in order: the DNS record resolves from this server
   (`dig +short netbird.example.com`); Caddy is up and its certificate for the hostname is valid; the containers
   are up (`podman compose ps`) and their loopback ports are listening on the host (`ss -tlnp | grep -E '8080|8081'`);

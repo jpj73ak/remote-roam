@@ -45,13 +45,22 @@ async function seededThing(ctx: Ctx<PiRoamPrincipal>): Promise<string> {
 	const listed = await things.list.watch(ctx);
 	const row = listed.value.rows.find((candidate) => !candidate.hidden);
 	await listed.stop();
-	if (row === undefined) throw new Error("The Tailscale access thing is not in Pi (yet)");
+	if (row === undefined) throw new Error("The Remote access thing is not in Pi (yet)");
 	return row.thing;
 }
 
 /** The NetBird part of a status answer, as a tool answers it (never absent: unset is a state too). */
 function netbirdOut(status: StatusData): NetbirdStatusData {
-	return status.netbird ?? { state: "unset", url: "", error: "", peers: 0, self: null };
+	return (
+		status.netbird ?? {
+			state: "unset",
+			url: "",
+			error: "",
+			peers: 0,
+			self: null,
+			door: { open: false, origin: "", error: "" },
+		}
+	);
 }
 
 /** The status, as a tool answers it: the peers as the lines a person reads, and NetBird's last known check. */
@@ -143,7 +152,7 @@ function status() {
 	return defineTool({
 		name: "status",
 		description:
-			"Reads this Pi's Tailscale access: asks `tailscale status` again, and answers the MagicDNS URL, whether Serve " +
+			"Reads this Pi's remote access: asks `tailscale status` again, and answers the MagicDNS URL, whether Serve " +
 			"and Funnel are on, when the funnel closes, and the tailnet's peers with their path kinds. Answers `{ ...status }`.",
 		parameters: obj({}),
 		structuredOutputSchema: STATUS_OUT,
@@ -607,14 +616,17 @@ function netbird() {
 			"This Pi's NetBird network (self-hosted WireGuard). Without options: checks the management server now " +
 			"and answers the state (`state`: `unset`, `unchecked`, `unreachable` or `ready`; `url` the management " +
 			"server; `error` a plain sentence when the last check failed; `peers` the count; `self` this machine's own " +
-			"peer when found) with the peers themselves under `list` when configured. `configure: {url, token}` saves " +
+			"peer when found; `door` the NetBird door: `open` while this Pi answers on its own NetBird address at " +
+			"`origin` (`https://<NetBird IP>:<port>` — the address people reach this Pi on over the mesh), `error` a plain " +
+			"sentence when the door could not open) with the peers themselves under `list` when configured. " +
+			"`configure: {url, token}` saves " +
 			"the management URL and the service-user token (the token is never answered, logged or kept beyond its own " +
 			"private file) and checks it at once. `clear: true` forgets the configuration. `setup-key: true` mints a " +
 			"one-off setup key for `for` (who it is for, e.g. Guest) lasting `days` (1 to 365, 7 by default — one day " +
 			"is NetBird's own floor): the answer carries the PLAIN key once, under `key` with its `label`, its ledger " +
 			"row `link` and its `expiresAt` — hand it to the joining device's `netbird up --setup-key <key>`; it is " +
 			"kept nowhere after. `remove-peer` takes a peer's id or a name that matches exactly one peer. Answers " +
-			"`{ state, url, error, peers, self, list }`.",
+			"`{ state, url, error, peers, self, door, list }`.",
 		parameters: obj({
 			configure: opt(obj({ url: str({ min: 1, max: 300 }), token: str({ min: 10, max: 500 }) })),
 			clear: opt(bool()),

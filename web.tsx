@@ -11,6 +11,7 @@ import {
 	KeyValue,
 	Separator,
 	Stack,
+	Tabs,
 	Text,
 } from "@earendil-works/elanor-react";
 import {
@@ -33,6 +34,7 @@ import {
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { type SharePartProps, ShareParts } from "@earendil-works/pi-roam/v1/web/things";
+import QRCode from "qrcode";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
 import {
 	AccessKind,
@@ -306,6 +308,43 @@ function NetbirdPeerRow({
 				{armed ? t("netbirdRemoveSure").replace("{name}", peer.name) : t("netbirdRemove")}
 			</Button>
 		</Row>
+	);
+}
+
+/** A QR code as SVG, made here for an address the server gave no code for. */
+async function qrSvgOf(text: string): Promise<string> {
+	return await QRCode.toString(text, { type: "svg", margin: 1, width: 240 });
+}
+
+/** The NetBird door address as a QR code, made here (the server gives the door no code of its own). */
+function NetbirdDoorQr({ origin }: { readonly origin: string }) {
+	const [svg, setSvg] = useState("");
+	useEffect(() => {
+		let live = true;
+		void qrSvgOf(origin)
+			.then((made) => {
+				if (live) setSvg(made);
+			})
+			.catch(() => {
+				if (live) setSvg("");
+			});
+		return () => {
+			live = false;
+		};
+	}, [origin]);
+	if (svg === "") return null;
+	return (
+		<span
+			data-tailscale-netbird-door-qr
+			style={{
+				background: "#fff",
+				padding: 10,
+				borderRadius: 10,
+				alignSelf: "flex-start",
+				lineHeight: 0,
+			}}
+			dangerouslySetInnerHTML={{ __html: svg }}
+		/>
 	);
 }
 
@@ -718,7 +757,7 @@ function PeopleSection({
 	);
 }
 
-/** The access panel: the address, the ways in, the people, links and QR codes, the ledger, and the peers. */
+/** The access panel (Remote Access): four tabs — Tailscale (the address, Ways in, the tailnet peers), OpenTunnel (its door line and door), NetBird (its line and section), and People & links (the people, links and QR codes, the ledger). */
 function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>) {
 	const { t } = useMessages(messages);
 	const status = held.data as StatusData;
@@ -756,7 +795,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const revokeRun = revokeAction.overlap;
 	const removeAction = useAction(held);
 	const removeRun = removeAction.overlap;
+	const [tab, setTab] = useState("tailscale");
 	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
+	const [makeError, setMakeError] = useState<string | null>(null);
 	const [viaChoice, setViaChoice] = useState<LinkVia | "netbird" | undefined>(undefined);
 	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url" | "setup-key">("signin");
 	const [signWho, setSignWho] = useState("");
@@ -968,19 +1009,31 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	// radio groups with their addresses, and the caption above the result names both.
 	const tailnetOn = status.hostname !== "" && (status.serveOn || status.funnelOn);
 	const tunnelOn = tunnel?.on === true;
-	// NetBird counts as a door of its own once configured; a setup key is the only thing that travels it.
+	// NetBird counts as a door of its own once configured, and through its door once this Pi is a peer on the
+	// network (nb.door): then sign-in links and invites open on the door's own address, not only setup keys.
 	const netbirdOn = nb !== undefined && nb.state !== "unset";
+	const netbirdDoorOpen = nb?.door.open === true;
+	const netbirdDoorOrigin = nb?.door.origin ?? "";
 	const viaIsNetbird = viaChoice === "netbird" && netbirdOn;
-	const via: LinkVia =
-		viaChoice === "tailnet" && tailnetOn
+	const via: LinkVia = viaIsNetbird
+		? "netbird"
+		: viaChoice === "tailnet" && tailnetOn
 			? "tailnet"
 			: viaChoice === "opentunnel" && tunnelOn
 				? "opentunnel"
 				: tunnelOn
 					? "opentunnel"
 					: "tailnet";
-	const viaOn = viaIsNetbird ? nb?.state === "ready" : via === "opentunnel" ? tunnelOn : tailnetOn;
-	const viaWord = (choice: LinkVia) => (choice === "opentunnel" ? t("viaOpenTunnel") : t("viaTailnet"));
+	// A setup key still needs a check that reached NetBird; a link through the door needs the door open.
+	const viaOn = viaIsNetbird
+		? kind === "setup-key"
+			? nb?.state === "ready"
+			: netbirdDoorOpen
+		: via === "opentunnel"
+			? tunnelOn
+			: tailnetOn;
+	const viaWord = (choice: LinkVia) =>
+		choice === "opentunnel" ? t("viaOpenTunnel") : choice === "netbird" ? t("netbirdVia") : t("viaTailnet");
 	const showMade = (what: string, who: string, data: LinkData) =>
 		setMade({
 			caption: t("madeFor").replace("{what}", what).replace("{who}", who).replace("{via}", viaWord(via)),
@@ -1019,6 +1072,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	};
 	const makeInviteUrl = async () => {
 		if (control === undefined) return;
+		setMakeError(null);
 		const named = inviteFor.trim();
 		const body = {
 			url: inviteUrl.trim(),
@@ -1026,7 +1080,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
 		};
 		const answer = await link.run((ctx) =>
-			via === "opentunnel" ? control.tunnelLink(body, ctx) : control.inviteLink(body, ctx),
+			via === "opentunnel"
+				? control.tunnelLink(body, ctx)
+				: control.inviteLink(via === "netbird" ? { ...body, via: "netbird" as const } : body, ctx),
 		);
 		if (answer.kind === "done") {
 			showMade(t("kindInviteUrl"), named === "" ? t("ledgerUnnamed") : named, answer.value);
@@ -1158,948 +1214,1047 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						{tunnel?.phase === "error" && <StateChip on={false} label={t("chipTunnelError")} />}
 					</Row>
 				</Row>
-				{!known && (
-					<Text>
-						{t("asking")}
-						{status.lastError !== null ? ` — ${status.lastError}` : ""}
-					</Text>
-				)}
-				{known && (
-					<KeyValue.Grid>
-						<KeyValue.Key>{t("url")}</KeyValue.Key>
-						<KeyValue.Value>
-							<Row gap={8}>
-								<code style={MONO}>{status.url !== "" ? status.url : `https://${status.hostname}`}</code>
-								{status.url !== "" && <CopyButton value={status.url} aria-label="Copy address" />}
-								{status.url === "" && <span style={MUTED}>({t("serveOff")})</span>}
-							</Row>
-						</KeyValue.Value>
-						<KeyValue.Key>{t("hostname")}</KeyValue.Key>
-						<KeyValue.Value>
-							<code style={MONO}>{status.hostname}</code>
-						</KeyValue.Value>
-						<KeyValue.Key>{t("tailnet")}</KeyValue.Key>
-						<KeyValue.Value>
-							<code style={MONO}>{status.tailnet}</code>
-						</KeyValue.Value>
-						{status.publicHost !== "" && (
-							<>
-								<KeyValue.Key>{t("publicHost")}</KeyValue.Key>
-								<KeyValue.Value>
-									<code style={MONO}>{status.publicHost}</code>
-								</KeyValue.Value>
-							</>
-						)}
-					</KeyValue.Grid>
-				)}
-				<Row gap={8} between>
-					<Text style={MUTED}>
-						{status.updatedAt > 0 ? `${t("updatedAt")}: ${agoOf(Date.now() - status.updatedAt)}` : ""}
-					</Text>
-					{control !== undefined && (
-						<Button
-							hierarchy="secondary"
-							pending={action.pending}
-							onClick={() => {
-								void action.run((ctx) => control.refresh({}, ctx));
-								void reloadLedger();
-								void reloadWho();
-								void reloadBridge();
-								void reloadTunnel();
-								void checkNetbirdNow();
-							}}
-						>
-							{t("refresh")}
-						</Button>
-					)}
-				</Row>
-				{known && status.lastError !== null && (
-					<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
-						{t("lastError")}: {status.lastError}
-					</Text>
-				)}
-				{control !== undefined && (
-					<Section part="ways-in" title={t("waysInTitle")} hint={t("waysInLine")}>
-						<Row gap={8} style={SURFACE} data-way="tailnet">
-							<StateChip on={status.serveOn} label={status.serveOn ? t("chipServeOn") : t("chipServeOff")} />
-							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-								<strong>{t("wayTailnet")}</strong>
-								<span style={MUTED}> — {t("wayTailnetHint")}</span>
-							</span>
-							{status.serveOn ? (
-								<Button
-									hierarchy="secondary"
-									pending={action.pending}
-									onClick={() => void action.run((ctx) => control.serveStop({}, ctx))}
-								>
-									{t("serveOff")}
-								</Button>
-							) : (
-								<Button
-									hierarchy="secondary"
-									pending={action.pending}
-									onClick={() => void action.run((ctx) => control.serveStart({}, ctx))}
-								>
-									{t("serveOn")}
-								</Button>
+				<Tabs.Root
+					value={tab}
+					onValueChange={(next) => {
+						if (next !== null) setTab(next);
+					}}
+				>
+					<Tabs.List aria-label={t("tabsLabel")}>
+						<Tabs.Tab value="tailscale">{t("tabTailscale")}</Tabs.Tab>
+						<Tabs.Tab value="opentunnel">{t("tabOpenTunnel")}</Tabs.Tab>
+						<Tabs.Tab value="netbird">{t("tabNetBird")}</Tabs.Tab>
+						<Tabs.Tab value="people">{t("tabPeopleLinks")}</Tabs.Tab>
+						<Tabs.Indicator />
+					</Tabs.List>
+					<Tabs.Panel value="tailscale">
+						<Stack gap="small">
+							{!known && (
+								<Text>
+									{t("asking")}
+									{status.lastError !== null ? ` — ${status.lastError}` : ""}
+								</Text>
 							)}
-						</Row>
-						<Row gap={8} style={SURFACE} data-way="funnel">
-							<StateChip
-								on={status.funnelOn}
-								caution
-								label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")}
-							/>
-							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-								<strong>{t("wayFunnel")}</strong>
-								<span style={MUTED}>
-									{" — "}
-									{status.funnelOn
-										? closesAt === ""
-											? t("wayFunnelOpen")
-											: t("wayFunnelOpenUntil").replace("{when}", closesAt)
-										: t("wayFunnelHint")}
-								</span>
-							</span>
-							{status.funnelOn ? (
-								<Button
-									hierarchy="secondary"
-									pending={action.pending}
-									onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}
-								>
-									{t("funnelOff")}
-								</Button>
-							) : (
-								<Row gap={6}>
-									<Button
-										hierarchy="secondary"
-										pending={action.pending}
-										onClick={() => void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))}
-									>
-										{t("funnelOn")}
-									</Button>
-									<Button
-										hierarchy="secondary"
-										pending={action.pending}
-										onClick={() => void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))}
-									>
-										{t("funnelOnLong")}
-									</Button>
-								</Row>
-							)}
-						</Row>
-						{bridge?.on === true ? (
-							<>
-								<Row gap={8} style={SURFACE} data-way="bridge">
-									<StateChip on label={t("chipBridgeOn")} />
-									<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-										<strong>{t("wayBridge")}</strong>
-										<span style={MUTED}>
-											{" — "}
-											{bridge.expiresAt === null
-												? t("wayBridgeOpenNoTime")
-												: t("wayBridgeOpen").replace(
-														"{when}",
-														new Date(bridge.expiresAt).toLocaleTimeString([], {
-															hour: "2-digit",
-															minute: "2-digit",
-														}),
-													)}
-										</span>
-									</span>
-									<Button
-										hierarchy="secondary"
-										pending={bridgeAction.pending}
-										onClick={() => void stopBridgeNow()}
-									>
-										{t("bridgeStop")}
-									</Button>
-								</Row>
-								<Stack gap="small" style={SURFACE} data-tailscale-bridge>
-									<Row gap={8} between>
-										<span style={MUTED}>{t("bridgeAddress")}</span>
-										<CopyButton value={bridge.address} aria-label="Copy tailcat address" />
-									</Row>
-									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.address}</code>
-									<Row gap={8} between>
-										<span style={MUTED}>{t("bridgeGuest")}</span>
-										<CopyButton value={bridge.command} aria-label="Copy guest command" />
-									</Row>
-									<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.command}</code>
-									<span
-										data-tailscale-bridge-qr
-										style={{
-											background: "#fff",
-											padding: 10,
-											borderRadius: 10,
-											alignSelf: "flex-start",
-											lineHeight: 0,
-										}}
-										dangerouslySetInnerHTML={{ __html: bridge.svg }}
-									/>
-									<span style={MUTED}>{t("bridgeLog")}</span>
-									{bridge.log.length === 0 ? (
-										<span style={MUTED}>{t("bridgeLogEmpty")}</span>
-									) : (
-										bridge.log.map((line, index) => (
-											<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
-												{line}
+							{known && (
+								<KeyValue.Grid>
+									<KeyValue.Key>{t("url")}</KeyValue.Key>
+									<KeyValue.Value>
+										<Row gap={8}>
+											<code style={MONO}>
+												{status.url !== "" ? status.url : `https://${status.hostname}`}
 											</code>
-										))
-									)}
-								</Stack>
-							</>
-						) : (
-							<Row gap={8} style={SURFACE} data-way="bridge">
-								<StateChip on={false} label={t("chipBridgeOff")} />
-								<span style={{ flex: "1 1 150px", fontSize: "13px" }}>
-									<strong>{t("wayBridge")}</strong>
-									<span style={MUTED}> — {t("wayBridgeHint")}</span>
-								</span>
-								<input
-									value={bridgeFor}
-									onChange={(event) => setBridgeFor(event.target.value)}
-									placeholder={t("inviteForPlaceholder")}
-									aria-label={t("inviteFor")}
-									style={{ ...FIELD, flex: "1 1 120px" }}
-								/>
-								<Row gap={6}>
-									<Button
-										hierarchy="secondary"
-										pending={bridgeAction.pending}
-										onClick={() => void startBridgeNow("30m")}
-									>
-										{t("bridge30m")}
-									</Button>
-									<Button
-										hierarchy="secondary"
-										pending={bridgeAction.pending}
-										onClick={() => void startBridgeNow("2h")}
-									>
-										{t("bridge2h")}
-									</Button>
-									<Button
-										hierarchy="secondary"
-										pending={bridgeAction.pending}
-										onClick={() => void startBridgeNow("8h")}
-									>
-										{t("bridge8h")}
-									</Button>
-								</Row>
-							</Row>
-						)}
-						{(bridge?.error ?? bridgeError) !== null && (
-							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
-								{bridge?.error ?? bridgeError}
-							</Text>
-						)}
-						{tunnel?.on === true ? (
-							<Row gap={8} style={SURFACE} data-way="tunnel">
-								<StateChip on caution label={t("chipTunnelOn")} />
-								<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-									<strong>{t("wayTunnel")}</strong>
-									<span style={MUTED}>
-										{" — "}
-										{tunnel.expiresAt === null
-											? t("wayTunnelProvisioning")
-											: t("wayTunnelOpen").replace(
-													"{when}",
-													new Date(tunnel.expiresAt).toLocaleTimeString([], {
-														hour: "2-digit",
-														minute: "2-digit",
-													}),
-												)}
-									</span>
-								</span>
-								<Button
-									hierarchy="secondary"
-									pending={tunnelAction.pending}
-									onClick={() => void rotateTunnelNow()}
-								>
-									{t("tunnelRotate")}
-								</Button>
-								<Button
-									hierarchy="secondary"
-									pending={tunnelAction.pending}
-									onClick={() => void extendTunnelNow("30m")}
-									aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore30m"))}
-								>
-									{t("tunnelMore30m")}
-								</Button>
-								<Button
-									hierarchy="secondary"
-									pending={tunnelAction.pending}
-									onClick={() => void extendTunnelNow("2h")}
-									aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore2h"))}
-								>
-									{t("tunnelMore2h")}
-								</Button>
-								<Button
-									hierarchy="secondary"
-									pending={tunnelAction.pending}
-									onClick={() => void extendTunnelNow("8h")}
-									aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore8h"))}
-								>
-									{t("tunnelMore8h")}
-								</Button>
-								<Button
-									hierarchy="secondary"
-									pending={tunnelAction.pending}
-									onClick={() => void stopTunnelNow()}
-								>
-									{t("tunnelStop")}
-								</Button>
-							</Row>
-						) : (
-							<Row gap={8} style={SURFACE} data-way="tunnel">
-								<StateChip
-									on={false}
-									label={tunnel?.phase === "error" ? t("chipTunnelError") : t("chipTunnelOff")}
-								/>
-								<span style={{ flex: "1 1 150px", fontSize: "13px" }}>
-									<strong>{t("wayTunnel")}</strong>
-									<span style={MUTED}>
-										{" — "}
-										{tunnel?.phase === "provisioning"
-											? t("wayTunnelProvisioning")
-											: tunnel?.phase === "error"
-												? `${t("wayTunnelError")}${tunnel.error === null ? "" : `: ${tunnel.error}`}`
-												: t("wayTunnelHint")}
-									</span>
-								</span>
-								{tunnel?.installed === false ? (
-									<>
-										<span style={MUTED}>{t("tunnelMissing")}</span>
-										<Button
-											hierarchy="secondary"
-											pending={tunnelAction.pending}
-											onClick={() => void installTunnelNow()}
-										>
-											{t("tunnelDownload")}
-										</Button>
-									</>
-								) : (
-									<>
-										<input
-											value={tunnelFor}
-											onChange={(event) => setTunnelFor(event.target.value)}
-											placeholder={t("inviteForPlaceholder")}
-											aria-label={t("inviteFor")}
-											style={{ ...FIELD, flex: "1 1 120px" }}
-										/>
-										<Row gap={6}>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void startTunnelNow("30m")}
-											>
-												{t("tunnel30m")}
-											</Button>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void startTunnelNow("2h")}
-											>
-												{t("tunnel2h")}
-											</Button>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void startTunnelNow("8h")}
-											>
-												{t("tunnel8h")}
-											</Button>
+											{status.url !== "" && <CopyButton value={status.url} aria-label="Copy address" />}
+											{status.url === "" && <span style={MUTED}>({t("serveOff")})</span>}
 										</Row>
-									</>
+									</KeyValue.Value>
+									<KeyValue.Key>{t("hostname")}</KeyValue.Key>
+									<KeyValue.Value>
+										<code style={MONO}>{status.hostname}</code>
+									</KeyValue.Value>
+									<KeyValue.Key>{t("tailnet")}</KeyValue.Key>
+									<KeyValue.Value>
+										<code style={MONO}>{status.tailnet}</code>
+									</KeyValue.Value>
+									{status.publicHost !== "" && (
+										<>
+											<KeyValue.Key>{t("publicHost")}</KeyValue.Key>
+											<KeyValue.Value>
+												<code style={MONO}>{status.publicHost}</code>
+											</KeyValue.Value>
+										</>
+									)}
+								</KeyValue.Grid>
+							)}
+							<Row gap={8} between>
+								<Text style={MUTED}>
+									{status.updatedAt > 0 ? `${t("updatedAt")}: ${agoOf(Date.now() - status.updatedAt)}` : ""}
+								</Text>
+								{control !== undefined && (
+									<Button
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => {
+											void action.run((ctx) => control.refresh({}, ctx));
+											void reloadLedger();
+											void reloadWho();
+											void reloadBridge();
+											void reloadTunnel();
+											void checkNetbirdNow();
+										}}
+									>
+										{t("refresh")}
+									</Button>
 								)}
 							</Row>
-						)}
-						{(tunnel?.error ?? tunnelError) !== null && (tunnel?.error ?? tunnelError) !== "" && (
-							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
-								{tunnel?.error ?? tunnelError}
-							</Text>
-						)}
-						<Row gap={8} style={SURFACE} data-way="netbird">
-							<StateChip
-								on={nb?.state === "ready"}
-								caution={nb?.state === "unreachable"}
-								label={nb === undefined ? t("netbirdChipPending") : netbirdChipOf(nb)}
-							/>
-							<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
-								<strong>{t("netbirdWay")}</strong>
-								<span style={MUTED}> — {t("netbirdWayHint")}</span>
-							</span>
-							{nb === undefined || nb.state === "unset" ? (
-								<Button
-									hierarchy="secondary"
-									disabled={nb === undefined || netbirdRead.pending}
-									onClick={() => {
-										setNbSettingUp(true);
-										setNbForgetting(false);
-									}}
-								>
-									{t("netbirdSetUp")}
-								</Button>
-							) : (
-								<>
-									<Button
-										hierarchy="secondary"
-										pending={netbirdRead.pending}
-										disabled={netbirdRead.pending}
-										onClick={() => void checkNetbirdNow()}
-									>
-										{t("netbirdTest")}
-									</Button>
-									<Button
-										hierarchy="secondary"
-										semantic="negative"
-										pending={netbirdClearAction.pending}
-										disabled={netbirdClearAction.pending}
-										onClick={() => (nbForgetting ? void forgetNetbirdNow() : setNbForgetting(true))}
-									>
-										{nbForgetting ? t("netbirdForgetSure") : t("netbirdForget")}
-									</Button>
-								</>
+							{known && status.lastError !== null && (
+								<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+									{t("lastError")}: {status.lastError}
+								</Text>
 							)}
-						</Row>
-						{nbSettingUp && (
-							<Stack gap="small" style={SURFACE} data-tailscale-netbird-setup>
-								<input
-									value={nbUrl}
-									onChange={(event) => setNbUrl(event.target.value)}
-									placeholder={t("netbirdUrlPlaceholder")}
-									aria-label={t("netbirdUrl")}
-									style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
-								/>
-								<input
-									type="password"
-									value={nbToken}
-									onChange={(event) => setNbToken(event.target.value)}
-									placeholder="nbp_…"
-									aria-label={t("netbirdToken")}
-									style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
-								/>
-								<span style={MUTED}>{t("netbirdTokenHint")}</span>
-								<Row gap={8}>
-									<Button
-										hierarchy="secondary"
-										pending={netbirdSaveAction.pending}
-										disabled={netbirdSaveAction.pending || nbUrl.trim() === "" || nbToken.length < 10}
-										onClick={() => void saveNetbirdNow()}
-									>
-										{t("netbirdSave")}
-									</Button>
-									<Button
-										hierarchy="secondary"
-										disabled={netbirdSaveAction.pending}
-										onClick={() => {
-											setNbSettingUp(false);
-											setNbUrl("");
-											setNbToken("");
-										}}
-									>
-										{t("netbirdCancel")}
-									</Button>
-								</Row>
-							</Stack>
-						)}
-						{nbForgetting && <Text style={MUTED}>{t("netbirdForgetLine")}</Text>}
-						{nbError !== null && (nb === undefined || nb.state === "unset") && (
-							<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{nbError}</Text>
-						)}
-					</Section>
-				)}
-
-				{control !== undefined && (
-					<>
-						<Separator />
-						<PeopleSection
-							who={who}
-							onAlias={saveAlias}
-							onChanged={() => {
-								void reloadWho();
-								void reloadLedger();
-							}}
-						/>
-
-						<Separator />
-						<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
-							{/* Where the link opens: its door, with the address spelled out. */}
-							<span style={MUTED}>{t("viaTitle")}</span>
-							<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
-								<label
-									style={{
-										display: "flex",
-										gap: 6,
-										alignItems: "center",
-										fontSize: "13px",
-										opacity: tailnetOn ? 1 : 0.6,
-									}}
-								>
-									<input
-										type="radio"
-										name="tailscale-roam-via"
-										checked={!viaIsNetbird && via === "tailnet"}
-										disabled={!tailnetOn}
-										onChange={() => {
-											setViaChoice("tailnet");
-											setMade(undefined);
-											setNbKey(undefined);
-											setKind((value) => (value === "setup-key" ? "signin" : value));
-										}}
-									/>
-									<strong>{t("viaTailnet")}</strong>
-									<span style={MUTED}>{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}</span>
-								</label>
-								<label
-									style={{
-										display: "flex",
-										gap: 6,
-										alignItems: "center",
-										fontSize: "13px",
-										opacity: tunnelOn ? 1 : 0.6,
-									}}
-								>
-									<input
-										type="radio"
-										name="tailscale-roam-via"
-										checked={!viaIsNetbird && via === "opentunnel"}
-										disabled={!tunnelOn}
-										onChange={() => {
-											setViaChoice("opentunnel");
-											setMade(undefined);
-											setNbKey(undefined);
-											setKind((value) => (value === "setup-key" ? "signin" : value));
-										}}
-									/>
-									<strong>{t("viaOpenTunnel")}</strong>
-									<span style={MUTED}>
-										{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}
-									</span>
-								</label>
-								<label
-									style={{
-										display: "flex",
-										gap: 6,
-										alignItems: "center",
-										fontSize: "13px",
-										opacity: netbirdOn ? 1 : 0.6,
-									}}
-								>
-									<input
-										type="radio"
-										name="tailscale-roam-via"
-										checked={viaIsNetbird}
-										disabled={!netbirdOn}
-										onChange={() => {
-											setViaChoice("netbird");
-											setMade(undefined);
-											setNbKey(undefined);
-											setKind("setup-key");
-										}}
-									/>
-									<strong>{t("netbirdVia")}</strong>
-									<span style={MUTED}>{netbirdOn && nb !== undefined ? nb.url : t("netbirdViaOff")}</span>
-								</label>
-							</Row>
-							{/* What it is. On NetBird, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
-							<span style={MUTED}>{t("whatTitle")}</span>
-							<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
-								{(
-									[
-										["signin", "kindSignIn", viaIsNetbird ? t("netbirdKindOnly") : ""],
-										["invite-new", "kindInviteNew", viaIsNetbird ? t("netbirdKindOnly") : ""],
-										["invite-url", "kindInviteUrl", viaIsNetbird ? t("netbirdKindOnly") : ""],
-										["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
-									] as const
-								).map(([value, key, why]) => (
-									<label
-										key={value}
-										style={{
-											display: "flex",
-											gap: 6,
-											alignItems: "center",
-											fontSize: "13px",
-											opacity: why === "" ? 1 : 0.6,
-										}}
-									>
-										<input
-											type="radio"
-											name="tailscale-roam-kind"
-											checked={kind === value}
-											disabled={why !== ""}
-											onChange={() => {
-												setKind(value);
-												setMade(undefined);
-												setNbKey(undefined);
-											}}
+							{control !== undefined && (
+								<Section part="ways-in" title={t("waysInTitle")} hint={t("waysInLine")}>
+									<Row gap={8} style={SURFACE} data-way="tailnet">
+										<StateChip
+											on={status.serveOn}
+											label={status.serveOn ? t("chipServeOn") : t("chipServeOff")}
 										/>
-										<strong>{t(key)}</strong>
-										{why !== "" && <span style={MUTED}>{why}</span>}
-									</label>
-								))}
-							</Row>
-							{kind === "signin" && (
-								<Row gap={8}>
-									<select
-										value={signWho}
-										onChange={(event) => setSignWho(event.target.value)}
-										aria-label={t("signInWho")}
-										style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
-									>
-										<option value="">{t("signInOwner")}</option>
-										{people
-											.filter((row) => !row.owner)
-											.map((row) => (
-												<option key={row.person} value={row.person}>
-													{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
-												</option>
-											))}
-									</select>
-									<Button
-										hierarchy="secondary"
-										pending={link.pending}
-										disabled={!viaOn}
-										onClick={() => void makeSignIn()}
-									>
-										{t("signInMake")}
-									</Button>
-									<span style={MUTED}>{t("signInHint")}</span>
-								</Row>
-							)}
-							{kind === "invite-new" && (
-								<Row gap={8}>
-									<input
-										value={inviteNewFor}
-										onChange={(event) => setInviteNewFor(event.target.value)}
-										placeholder={t("inviteNewFor")}
-										aria-label={t("inviteNewFor")}
-										style={{ ...FIELD, flex: "1 1 160px" }}
-									/>
-									<select
-										value={inviteNewRole}
-										onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
-										aria-label={t("tunnelInviteRole")}
-										style={{ ...SURFACE, minWidth: 0 }}
-									>
-										<option value="participant">{t("roleParticipant")}</option>
-										<option value="viewer">{t("roleViewer")}</option>
-										<option value="editor">{t("roleEditor")}</option>
-										<option value="admin">{t("roleAdmin")}</option>
-									</select>
-									<Button
-										hierarchy="secondary"
-										pending={link.pending}
-										disabled={inviteNewFor.trim() === "" || !viaOn}
-										onClick={() => void makeInviteNew()}
-									>
-										{t("inviteNewMake")}
-									</Button>
-									<span style={MUTED}>{t("inviteNewHint")}</span>
-								</Row>
-							)}
-							{kind === "invite-url" && (
-								<>
-									<Row gap={8}>
-										<input
-											value={inviteFor}
-											onChange={(event) => setInviteFor(event.target.value)}
-											placeholder={t("inviteForPlaceholder")}
-											aria-label={t("inviteFor")}
-											style={{ ...FIELD, flex: "1 1 150px" }}
-										/>
-										<select
-											value={invitePerson}
-											onChange={(event) => {
-												const id = event.target.value;
-												setInvitePerson(id);
-												// Picking a person fills their name in, when nothing was typed yet.
-												if (id !== "" && inviteFor.trim() === "") {
-													const picked = people.find((row) => String(row.person) === id);
-													if (picked !== undefined) setInviteFor(picked.name);
-												}
-											}}
-											aria-label={t("inviteForPerson")}
-											style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
-										>
-											<option value="">{t("inviteForNew")}</option>
-											{people.map((row) => (
-												<option key={row.person} value={row.person}>
-													{row.name}
-												</option>
-											))}
-										</select>
-									</Row>
-									<Row gap={8}>
-										<input
-											value={inviteUrl}
-											onChange={(event) => setInviteUrl(event.target.value)}
-											placeholder={t("invitePlaceholder")}
-											aria-label={t("invitePlaceholder")}
-											style={{ ...FIELD, flex: "1 1 220px" }}
-										/>
-										<Button
-											hierarchy="secondary"
-											pending={link.pending}
-											disabled={inviteUrl.trim() === "" || !viaOn}
-											onClick={() => void makeInviteUrl()}
-										>
-											{t("inviteUrlMake")}
-										</Button>
-										<span style={MUTED}>{t("inviteUrlHint")}</span>
-									</Row>
-								</>
-							)}
-							{kind === "setup-key" && (
-								<Row gap={8}>
-									<input
-										value={nbKeyFor}
-										onChange={(event) => setNbKeyFor(event.target.value)}
-										placeholder={t("netbirdForPlaceholder")}
-										aria-label={t("netbirdFor")}
-										style={{ ...FIELD, flex: "1 1 160px" }}
-									/>
-									<Button
-										hierarchy="secondary"
-										pending={link.pending}
-										disabled={nbKeyFor.trim() === "" || !viaOn}
-										onClick={() => void makeNetbirdKey()}
-									>
-										{t("netbirdMake")}
-									</Button>
-									<span style={MUTED}>{t("netbirdMakeHint")}</span>
-								</Row>
-							)}
-							{made !== undefined && (
-								<Stack gap="small" data-tailscale-made>
-									<Text>{made.caption}</Text>
-									<LinkShow answer={made.data} />
-								</Stack>
-							)}
-							{nbKey !== undefined && (
-								<Stack gap="small" data-tailscale-netbird-key>
-									<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
-									<Row gap={8} between>
-										<code
-											style={{
-												...MONO,
-												...SURFACE,
-												padding: "6px 10px",
-												flex: "1 1 240px",
-												minWidth: 0,
-												overflowWrap: "anywhere",
-											}}
-										>
-											{nbKey.data.key}
-										</code>
-										<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
-									</Row>
-									<Text>
-										<strong>{t("netbirdKeyOnce")}</strong>
-									</Text>
-									<span style={MUTED}>
-										{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}
-									</span>
-									<span style={MUTED}>{t("netbirdKeyHint")}</span>
-								</Stack>
-							)}
-						</Section>
-
-						<Separator />
-						<LedgerSection
-							ledger={ledger}
-							onRelabel={saveLabel}
-							onRevoke={revokeAnyLink}
-							revoking={revoking}
-							onRemove={removeAnyLink}
-							removing={removing}
-							onClearHistory={clearHistory}
-							clearing={clearing}
-						/>
-
-						{tunnel?.on === true && (
-							<>
-								<Separator />
-								<Section part="tunnel-door" title={t("tunnelBoxTitle")} hint={t("tunnelBoxLine")}>
-									<Stack gap="small" style={SURFACE} data-tailscale-tunnel>
-										<Row gap={8} between>
-											<span style={MUTED}>{t("tunnelAddress")}</span>
-											<CopyButton value={tunnel.url} aria-label="Copy OpenTunnel address" />
-										</Row>
-										<code style={{ ...MONO, overflowWrap: "anywhere" }}>{tunnel.url}</code>
-										<span
-											data-tailscale-tunnel-qr
-											style={{
-												background: "#fff",
-												padding: 10,
-												borderRadius: 10,
-												alignSelf: "flex-start",
-												lineHeight: 0,
-											}}
-											dangerouslySetInnerHTML={{ __html: tunnel.svg }}
-										/>
-										<span style={MUTED}>{t("tunnelNote")}</span>
-										<span style={MUTED}>{t("tunnelMakeInLinks")}</span>
-										<span style={MUTED}>{t("tunnelLinks")}</span>
-										<span style={MUTED}>{t("tunnelLinksNote")}</span>
-										{tunnel.links.length === 0 ? (
-											<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
+										<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+											<strong>{t("wayTailnet")}</strong>
+											<span style={MUTED}> — {t("wayTailnetHint")}</span>
+										</span>
+										{status.serveOn ? (
+											<Button
+												hierarchy="secondary"
+												pending={action.pending}
+												onClick={() => void action.run((ctx) => control.serveStop({}, ctx))}
+											>
+												{t("serveOff")}
+											</Button>
 										) : (
-											tunnel.links.map((link) => {
-												const who = link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor;
-												return (
-													<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
-														<strong style={{ fontSize: "13px" }}>{who}</strong>
-														<span style={MUTED}>{t("tunnelLinkOwn")}</span>
-														<CopyButton
-															value={link.url}
-															aria-label={t("tunnelLinkCopy").replace("{who}", who)}
-														/>
+											<Button
+												hierarchy="secondary"
+												pending={action.pending}
+												onClick={() => void action.run((ctx) => control.serveStart({}, ctx))}
+											>
+												{t("serveOn")}
+											</Button>
+										)}
+									</Row>
+									<Row gap={8} style={SURFACE} data-way="funnel">
+										<StateChip
+											on={status.funnelOn}
+											caution
+											label={status.funnelOn ? t("chipFunnelOn") : t("chipFunnelOff")}
+										/>
+										<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+											<strong>{t("wayFunnel")}</strong>
+											<span style={MUTED}>
+												{" — "}
+												{status.funnelOn
+													? closesAt === ""
+														? t("wayFunnelOpen")
+														: t("wayFunnelOpenUntil").replace("{when}", closesAt)
+													: t("wayFunnelHint")}
+											</span>
+										</span>
+										{status.funnelOn ? (
+											<Button
+												hierarchy="secondary"
+												pending={action.pending}
+												onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}
+											>
+												{t("funnelOff")}
+											</Button>
+										) : (
+											<Row gap={6}>
+												<Button
+													hierarchy="secondary"
+													pending={action.pending}
+													onClick={() =>
+														void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))
+													}
+												>
+													{t("funnelOn")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													pending={action.pending}
+													onClick={() =>
+														void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))
+													}
+												>
+													{t("funnelOnLong")}
+												</Button>
+											</Row>
+										)}
+									</Row>
+									{bridge?.on === true ? (
+										<>
+											<Row gap={8} style={SURFACE} data-way="bridge">
+												<StateChip on label={t("chipBridgeOn")} />
+												<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+													<strong>{t("wayBridge")}</strong>
+													<span style={MUTED}>
+														{" — "}
+														{bridge.expiresAt === null
+															? t("wayBridgeOpenNoTime")
+															: t("wayBridgeOpen").replace(
+																	"{when}",
+																	new Date(bridge.expiresAt).toLocaleTimeString([], {
+																		hour: "2-digit",
+																		minute: "2-digit",
+																	}),
+																)}
+													</span>
+												</span>
+												<Button
+													hierarchy="secondary"
+													pending={bridgeAction.pending}
+													onClick={() => void stopBridgeNow()}
+												>
+													{t("bridgeStop")}
+												</Button>
+											</Row>
+											<Stack gap="small" style={SURFACE} data-tailscale-bridge>
+												<Row gap={8} between>
+													<span style={MUTED}>{t("bridgeAddress")}</span>
+													<CopyButton value={bridge.address} aria-label="Copy tailcat address" />
+												</Row>
+												<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.address}</code>
+												<Row gap={8} between>
+													<span style={MUTED}>{t("bridgeGuest")}</span>
+													<CopyButton value={bridge.command} aria-label="Copy guest command" />
+												</Row>
+												<code style={{ ...MONO, overflowWrap: "anywhere" }}>{bridge.command}</code>
+												<span
+													data-tailscale-bridge-qr
+													style={{
+														background: "#fff",
+														padding: 10,
+														borderRadius: 10,
+														alignSelf: "flex-start",
+														lineHeight: 0,
+													}}
+													dangerouslySetInnerHTML={{ __html: bridge.svg }}
+												/>
+												<span style={MUTED}>{t("bridgeLog")}</span>
+												{bridge.log.length === 0 ? (
+													<span style={MUTED}>{t("bridgeLogEmpty")}</span>
+												) : (
+													bridge.log.map((line, index) => (
+														<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
+															{line}
+														</code>
+													))
+												)}
+											</Stack>
+										</>
+									) : (
+										<Row gap={8} style={SURFACE} data-way="bridge">
+											<StateChip on={false} label={t("chipBridgeOff")} />
+											<span style={{ flex: "1 1 150px", fontSize: "13px" }}>
+												<strong>{t("wayBridge")}</strong>
+												<span style={MUTED}> — {t("wayBridgeHint")}</span>
+											</span>
+											<input
+												value={bridgeFor}
+												onChange={(event) => setBridgeFor(event.target.value)}
+												placeholder={t("inviteForPlaceholder")}
+												aria-label={t("inviteFor")}
+												style={{ ...FIELD, flex: "1 1 120px" }}
+											/>
+											<Row gap={6}>
+												<Button
+													hierarchy="secondary"
+													pending={bridgeAction.pending}
+													onClick={() => void startBridgeNow("30m")}
+												>
+													{t("bridge30m")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													pending={bridgeAction.pending}
+													onClick={() => void startBridgeNow("2h")}
+												>
+													{t("bridge2h")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													pending={bridgeAction.pending}
+													onClick={() => void startBridgeNow("8h")}
+												>
+													{t("bridge8h")}
+												</Button>
+											</Row>
+										</Row>
+									)}
+									{(bridge?.error ?? bridgeError) !== null && (
+										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+											{bridge?.error ?? bridgeError}
+										</Text>
+									)}
+								</Section>
+							)}
+							<Separator />
+							<Row between>
+								<Heading level={3} size={5}>
+									{t("peers")}
+								</Heading>
+								<span style={MUTED}>{status.peers.length}</span>
+							</Row>
+							{status.peers.length === 0 ? (
+								<Text style={MUTED}>{t("none")}</Text>
+							) : (
+								<Stack gap="small">
+									{status.peers.map((peer) => (
+										<PeerRow key={peer.id} peer={peer} />
+									))}
+								</Stack>
+							)}
+							{known && (
+								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
+							)}
+						</Stack>
+					</Tabs.Panel>
+					<Tabs.Panel value="opentunnel">
+						<Stack gap="small">
+							{control !== undefined && (
+								<>
+									{tunnel?.on === true ? (
+										<Row gap={8} style={SURFACE} data-way="tunnel">
+											<StateChip on caution label={t("chipTunnelOn")} />
+											<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+												<strong>{t("wayTunnel")}</strong>
+												<span style={MUTED}>
+													{" — "}
+													{tunnel.expiresAt === null
+														? t("wayTunnelProvisioning")
+														: t("wayTunnelOpen").replace(
+																"{when}",
+																new Date(tunnel.expiresAt).toLocaleTimeString([], {
+																	hour: "2-digit",
+																	minute: "2-digit",
+																}),
+															)}
+												</span>
+											</span>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void rotateTunnelNow()}
+											>
+												{t("tunnelRotate")}
+											</Button>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void extendTunnelNow("30m")}
+												aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore30m"))}
+											>
+												{t("tunnelMore30m")}
+											</Button>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void extendTunnelNow("2h")}
+												aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore2h"))}
+											>
+												{t("tunnelMore2h")}
+											</Button>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void extendTunnelNow("8h")}
+												aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore8h"))}
+											>
+												{t("tunnelMore8h")}
+											</Button>
+											<Button
+												hierarchy="secondary"
+												pending={tunnelAction.pending}
+												onClick={() => void stopTunnelNow()}
+											>
+												{t("tunnelStop")}
+											</Button>
+										</Row>
+									) : (
+										<Row gap={8} style={SURFACE} data-way="tunnel">
+											<StateChip
+												on={false}
+												label={tunnel?.phase === "error" ? t("chipTunnelError") : t("chipTunnelOff")}
+											/>
+											<span style={{ flex: "1 1 150px", fontSize: "13px" }}>
+												<strong>{t("wayTunnel")}</strong>
+												<span style={MUTED}>
+													{" — "}
+													{tunnel?.phase === "provisioning"
+														? t("wayTunnelProvisioning")
+														: tunnel?.phase === "error"
+															? `${t("wayTunnelError")}${tunnel.error === null ? "" : `: ${tunnel.error}`}`
+															: t("wayTunnelHint")}
+												</span>
+											</span>
+											{tunnel?.installed === false ? (
+												<>
+													<span style={MUTED}>{t("tunnelMissing")}</span>
+													<Button
+														hierarchy="secondary"
+														pending={tunnelAction.pending}
+														onClick={() => void installTunnelNow()}
+													>
+														{t("tunnelDownload")}
+													</Button>
+												</>
+											) : (
+												<>
+													<input
+														value={tunnelFor}
+														onChange={(event) => setTunnelFor(event.target.value)}
+														placeholder={t("inviteForPlaceholder")}
+														aria-label={t("inviteFor")}
+														style={{ ...FIELD, flex: "1 1 120px" }}
+													/>
+													<Row gap={6}>
 														<Button
 															hierarchy="secondary"
-															semantic="negative"
-															pending={revoking === link.link}
-															disabled={revoking === link.link}
-															onClick={() => void revokeAnyLink(link.link)}
+															pending={tunnelAction.pending}
+															onClick={() => void startTunnelNow("30m")}
 														>
-															{t("tunnelRevoke")}
+															{t("tunnel30m")}
+														</Button>
+														<Button
+															hierarchy="secondary"
+															pending={tunnelAction.pending}
+															onClick={() => void startTunnelNow("2h")}
+														>
+															{t("tunnel2h")}
+														</Button>
+														<Button
+															hierarchy="secondary"
+															pending={tunnelAction.pending}
+															onClick={() => void startTunnelNow("8h")}
+														>
+															{t("tunnel8h")}
 														</Button>
 													</Row>
-												);
-											})
-										)}
-										<Row gap={8}>
-											<span style={MUTED}>{t("tunnelVisits")}</span>
-											{tunnel.connections > 0 && (
-												<span style={MUTED}>
-													{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}
-												</span>
+												</>
 											)}
 										</Row>
-										{tunnel.visits.length === 0 ? (
-											<span style={MUTED}>{t("tunnelVisitsEmpty")}</span>
-										) : (
-											tunnel.visits.map((visit, index) => (
-												<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
-													{new Date(visit.at).toLocaleTimeString([], {
-														hour: "2-digit",
-														minute: "2-digit",
-														second: "2-digit",
-													})}{" "}
-													{visit.door
-														? t("tunnelVisitDoor")
-														: visit.label === ""
-															? t("ledgerUnnamed")
-															: visit.label}{" "}
-													· {visit.peer !== "" ? visit.peer : "—"} ·{" "}
-													{visit.event === "open" ? t("tunnelVisitOpen") : t("tunnelVisitClose")}
-												</code>
-											))
-										)}
-									</Stack>
-								</Section>
-							</>
-						)}
-						{netbirdOn && nb !== undefined && (
-							<>
-								<Separator />
-								<Section part="netbird" title={t("netbirdTitle")} hint={t("netbirdLine")}>
-									<Row gap={8} between>
-										<Row gap={8}>
-											<StateChip
-												on={nb.state === "ready"}
-												caution={nb.state === "unreachable"}
-												label={netbirdChipOf(nb)}
-											/>
-											<code style={MONO}>{nb.url}</code>
-										</Row>
-										<Button
-											hierarchy="secondary"
-											pending={netbirdRead.pending}
-											disabled={netbirdRead.pending}
-											onClick={() => void checkNetbirdNow()}
-										>
-											{t("netbirdTest")}
-										</Button>
-									</Row>
-									{nb.state === "unreachable" && nb.error !== "" && (
+									)}
+									{(tunnel?.error ?? tunnelError) !== null && (tunnel?.error ?? tunnelError) !== "" && (
 										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
-											{nb.error}
+											{tunnel?.error ?? tunnelError}
 										</Text>
 									)}
-									{nb.self !== null ? (
-										<Text>
-											{t("netbirdSelfOn")
-												.replace("{name}", nb.self.name)
-												.replace("{address}", nb.self.address)}
-										</Text>
-									) : (
-										<Stack gap="small">
-											<Text>{t("netbirdSelfOff")}</Text>
-											<span style={MUTED}>{t("netbirdSelfOffHint")}</span>
-										</Stack>
+									{tunnel?.on === true && (
+										<>
+											<Separator />
+											<Section part="tunnel-door" title={t("tunnelBoxTitle")} hint={t("tunnelBoxLine")}>
+												<Stack gap="small" style={SURFACE} data-tailscale-tunnel>
+													<Row gap={8} between>
+														<span style={MUTED}>{t("tunnelAddress")}</span>
+														<CopyButton value={tunnel.url} aria-label="Copy OpenTunnel address" />
+													</Row>
+													<code style={{ ...MONO, overflowWrap: "anywhere" }}>{tunnel.url}</code>
+													<span
+														data-tailscale-tunnel-qr
+														style={{
+															background: "#fff",
+															padding: 10,
+															borderRadius: 10,
+															alignSelf: "flex-start",
+															lineHeight: 0,
+														}}
+														dangerouslySetInnerHTML={{ __html: tunnel.svg }}
+													/>
+													<span style={MUTED}>{t("tunnelNote")}</span>
+													<span style={MUTED}>{t("tunnelMakeInLinks")}</span>
+													<span style={MUTED}>{t("tunnelLinks")}</span>
+													<span style={MUTED}>{t("tunnelLinksNote")}</span>
+													{tunnel.links.length === 0 ? (
+														<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
+													) : (
+														tunnel.links.map((link) => {
+															const who =
+																link.intendedFor === "" ? t("ledgerUnnamed") : link.intendedFor;
+															return (
+																<Row key={link.link} gap={8} data-tunnel-link={link.link} between>
+																	<strong style={{ fontSize: "13px" }}>{who}</strong>
+																	<span style={MUTED}>{t("tunnelLinkOwn")}</span>
+																	<CopyButton
+																		value={link.url}
+																		aria-label={t("tunnelLinkCopy").replace("{who}", who)}
+																	/>
+																	<Button
+																		hierarchy="secondary"
+																		semantic="negative"
+																		pending={revoking === link.link}
+																		disabled={revoking === link.link}
+																		onClick={() => void revokeAnyLink(link.link)}
+																	>
+																		{t("tunnelRevoke")}
+																	</Button>
+																</Row>
+															);
+														})
+													)}
+													<Row gap={8}>
+														<span style={MUTED}>{t("tunnelVisits")}</span>
+														{tunnel.connections > 0 && (
+															<span style={MUTED}>
+																{t("tunnelVisitIn").replace("{n}", String(tunnel.connections))}
+															</span>
+														)}
+													</Row>
+													{tunnel.visits.length === 0 ? (
+														<span style={MUTED}>{t("tunnelVisitsEmpty")}</span>
+													) : (
+														tunnel.visits.map((visit, index) => (
+															<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
+																{new Date(visit.at).toLocaleTimeString([], {
+																	hour: "2-digit",
+																	minute: "2-digit",
+																	second: "2-digit",
+																})}{" "}
+																{visit.door
+																	? t("tunnelVisitDoor")
+																	: visit.label === ""
+																		? t("ledgerUnnamed")
+																		: visit.label}{" "}
+																· {visit.peer !== "" ? visit.peer : "—"} ·{" "}
+																{visit.event === "open" ? t("tunnelVisitOpen") : t("tunnelVisitClose")}
+															</code>
+														))
+													)}
+												</Stack>
+											</Section>
+										</>
 									)}
-									<Row gap={8} between>
-										<span style={{ fontSize: "12.5px", fontWeight: 600 }}>{t("netbirdPeersTitle")}</span>
-										<span style={MUTED}>{nb.peers}</span>
+								</>
+							)}
+							{known && (
+								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
+							)}
+						</Stack>
+					</Tabs.Panel>
+					<Tabs.Panel value="netbird">
+						<Stack gap="small">
+							{control !== undefined && (
+								<>
+									<Row gap={8} style={SURFACE} data-way="netbird">
+										<StateChip
+											on={nb?.state === "ready"}
+											caution={nb?.state === "unreachable"}
+											label={nb === undefined ? t("netbirdChipPending") : netbirdChipOf(nb)}
+										/>
+										<span style={{ flex: "1 1 160px", fontSize: "13px" }}>
+											<strong>{t("netbirdWay")}</strong>
+											<span style={MUTED}> — {t("netbirdWayHint")}</span>
+										</span>
+										{nb === undefined || nb.state === "unset" ? (
+											<Button
+												hierarchy="secondary"
+												disabled={nb === undefined || netbirdRead.pending}
+												onClick={() => {
+													setNbSettingUp(true);
+													setNbForgetting(false);
+												}}
+											>
+												{t("netbirdSetUp")}
+											</Button>
+										) : (
+											<>
+												<Button
+													hierarchy="secondary"
+													pending={netbirdRead.pending}
+													disabled={netbirdRead.pending}
+													onClick={() => void checkNetbirdNow()}
+												>
+													{t("netbirdTest")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													semantic="negative"
+													pending={netbirdClearAction.pending}
+													disabled={netbirdClearAction.pending}
+													onClick={() => (nbForgetting ? void forgetNetbirdNow() : setNbForgetting(true))}
+												>
+													{nbForgetting ? t("netbirdForgetSure") : t("netbirdForget")}
+												</Button>
+											</>
+										)}
 									</Row>
-									{nb.state !== "ready" ? (
-										<Text style={MUTED}>{t("netbirdPeersNotReady")}</Text>
-									) : nbPeers === undefined ? (
-										<Text style={MUTED}>{t("netbirdPeersPending")}</Text>
-									) : nbPeers.length === 0 ? (
-										<Text style={MUTED}>{t("netbirdPeersEmpty")}</Text>
-									) : (
-										<Stack gap="small">
-											{nbPeers.map((peer) => (
-												<NetbirdPeerRow
-													key={peer.id}
-													peer={peer}
-													armed={nbArmed === peer.id}
-													removing={nbRemoving === peer.id}
-													onRemove={
-														nbArmed === peer.id
-															? () => void removeNetbirdPeerNow(peer)
-															: () => setNbArmed(peer.id)
+									{nbSettingUp && (
+										<Stack gap="small" style={SURFACE} data-tailscale-netbird-setup>
+											<input
+												value={nbUrl}
+												onChange={(event) => setNbUrl(event.target.value)}
+												placeholder={t("netbirdUrlPlaceholder")}
+												aria-label={t("netbirdUrl")}
+												style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
+											/>
+											<input
+												type="password"
+												value={nbToken}
+												onChange={(event) => setNbToken(event.target.value)}
+												placeholder="nbp_…"
+												aria-label={t("netbirdToken")}
+												style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
+											/>
+											<span style={MUTED}>{t("netbirdTokenHint")}</span>
+											<Row gap={8}>
+												<Button
+													hierarchy="secondary"
+													pending={netbirdSaveAction.pending}
+													disabled={
+														netbirdSaveAction.pending || nbUrl.trim() === "" || nbToken.length < 10
 													}
-												/>
-											))}
+													onClick={() => void saveNetbirdNow()}
+												>
+													{t("netbirdSave")}
+												</Button>
+												<Button
+													hierarchy="secondary"
+													disabled={netbirdSaveAction.pending}
+													onClick={() => {
+														setNbSettingUp(false);
+														setNbUrl("");
+														setNbToken("");
+													}}
+												>
+													{t("netbirdCancel")}
+												</Button>
+											</Row>
 										</Stack>
 									)}
-									{nbArmed !== undefined && nbPeers !== undefined && (
-										<Text style={MUTED}>
-											{t("netbirdRemoveLine").replace(
-												"{name}",
-												nbPeers.find((row) => row.id === nbArmed)?.name ?? "",
-											)}
-										</Text>
-									)}
-									{nbError !== null && (
+									{nbForgetting && <Text style={MUTED}>{t("netbirdForgetLine")}</Text>}
+									{nbError !== null && (nb === undefined || nb.state === "unset") && (
 										<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>{nbError}</Text>
 									)}
-								</Section>
-							</>
-						)}
-					</>
-				)}
-
-				<Separator />
-				<Row between>
-					<Heading level={3} size={5}>
-						{t("peers")}
-					</Heading>
-					<span style={MUTED}>{status.peers.length}</span>
-				</Row>
-				{status.peers.length === 0 ? (
-					<Text style={MUTED}>{t("none")}</Text>
-				) : (
-					<Stack gap="small">
-						{status.peers.map((peer) => (
-							<PeerRow key={peer.id} peer={peer} />
-						))}
-					</Stack>
-				)}
-				{known && <ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />}
+									{netbirdOn && nb !== undefined && (
+										<>
+											<Separator />
+											<Section part="netbird" title={t("netbirdTitle")} hint={t("netbirdLine")}>
+												<Row gap={8} between>
+													<Row gap={8}>
+														<StateChip
+															on={nb.state === "ready"}
+															caution={nb.state === "unreachable"}
+															label={netbirdChipOf(nb)}
+														/>
+														<code style={MONO}>{nb.url}</code>
+													</Row>
+													<Button
+														hierarchy="secondary"
+														pending={netbirdRead.pending}
+														disabled={netbirdRead.pending}
+														onClick={() => void checkNetbirdNow()}
+													>
+														{t("netbirdTest")}
+													</Button>
+												</Row>
+												{nb.state === "unreachable" && nb.error !== "" && (
+													<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+														{nb.error}
+													</Text>
+												)}
+												{nb.self !== null ? (
+													<Text>
+														{t("netbirdSelfOn")
+															.replace("{name}", nb.self.name)
+															.replace("{address}", nb.self.address)}
+													</Text>
+												) : (
+													<Stack gap="small">
+														<Text>{t("netbirdSelfOff")}</Text>
+														<span style={MUTED}>{t("netbirdSelfOffHint")}</span>
+													</Stack>
+												)}
+												{nb.door.open && (
+													<Stack gap="small" style={SURFACE} data-tailscale-netbird-door>
+														<Row gap={8} between>
+															<span style={MUTED}>{t("netbirdDoorAddress")}</span>
+															<CopyButton value={nb.door.origin} aria-label={t("netbirdDoorCopy")} />
+														</Row>
+														<code style={{ ...MONO, overflowWrap: "anywhere" }}>{nb.door.origin}</code>
+														<NetbirdDoorQr origin={nb.door.origin} />
+														<span style={MUTED}>{t("netbirdDoorLine")}</span>
+													</Stack>
+												)}
+												{!nb.door.open && nb.self !== null && nb.door.error !== "" && (
+													<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+														{t("netbirdDoorError").replace("{error}", nb.door.error)}
+													</Text>
+												)}
+												<Row gap={8} between>
+													<span style={{ fontSize: "12.5px", fontWeight: 600 }}>
+														{t("netbirdPeersTitle")}
+													</span>
+													<span style={MUTED}>{nb.peers}</span>
+												</Row>
+												{nb.state !== "ready" ? (
+													<Text style={MUTED}>{t("netbirdPeersNotReady")}</Text>
+												) : nbPeers === undefined ? (
+													<Text style={MUTED}>{t("netbirdPeersPending")}</Text>
+												) : nbPeers.length === 0 ? (
+													<Text style={MUTED}>{t("netbirdPeersEmpty")}</Text>
+												) : (
+													<Stack gap="small">
+														{nbPeers.map((peer) => (
+															<NetbirdPeerRow
+																key={peer.id}
+																peer={peer}
+																armed={nbArmed === peer.id}
+																removing={nbRemoving === peer.id}
+																onRemove={
+																	nbArmed === peer.id
+																		? () => void removeNetbirdPeerNow(peer)
+																		: () => setNbArmed(peer.id)
+																}
+															/>
+														))}
+													</Stack>
+												)}
+												{nbArmed !== undefined && nbPeers !== undefined && (
+													<Text style={MUTED}>
+														{t("netbirdRemoveLine").replace(
+															"{name}",
+															nbPeers.find((row) => row.id === nbArmed)?.name ?? "",
+														)}
+													</Text>
+												)}
+												{nbError !== null && (
+													<Text style={{ color: "var(--elanor-color-semantic-negative, #c0392b)" }}>
+														{nbError}
+													</Text>
+												)}
+											</Section>
+										</>
+									)}
+								</>
+							)}
+							{known && (
+								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
+							)}
+						</Stack>
+					</Tabs.Panel>
+					<Tabs.Panel value="people">
+						<Stack gap="small">
+							{control !== undefined && (
+								<>
+									<PeopleSection
+										who={who}
+										onAlias={saveAlias}
+										onChanged={() => {
+											void reloadWho();
+											void reloadLedger();
+										}}
+									/>
+									<Separator />
+									<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
+										{/* Where the link opens: its door, with the address spelled out. */}
+										<span style={MUTED}>{t("viaTitle")}</span>
+										<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+											<label
+												style={{
+													display: "flex",
+													gap: 6,
+													alignItems: "center",
+													fontSize: "13px",
+													opacity: tailnetOn ? 1 : 0.6,
+												}}
+											>
+												<input
+													type="radio"
+													name="tailscale-roam-via"
+													checked={!viaIsNetbird && via === "tailnet"}
+													disabled={!tailnetOn}
+													onChange={() => {
+														setViaChoice("tailnet");
+														setMade(undefined);
+														setNbKey(undefined);
+														setKind((value) => (value === "setup-key" ? "signin" : value));
+													}}
+												/>
+												<strong>{t("viaTailnet")}</strong>
+												<span style={MUTED}>
+													{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}
+												</span>
+											</label>
+											<label
+												style={{
+													display: "flex",
+													gap: 6,
+													alignItems: "center",
+													fontSize: "13px",
+													opacity: tunnelOn ? 1 : 0.6,
+												}}
+											>
+												<input
+													type="radio"
+													name="tailscale-roam-via"
+													checked={!viaIsNetbird && via === "opentunnel"}
+													disabled={!tunnelOn}
+													onChange={() => {
+														setViaChoice("opentunnel");
+														setMade(undefined);
+														setNbKey(undefined);
+														setKind((value) => (value === "setup-key" ? "signin" : value));
+													}}
+												/>
+												<strong>{t("viaOpenTunnel")}</strong>
+												<span style={MUTED}>
+													{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}
+												</span>
+											</label>
+											<label
+												style={{
+													display: "flex",
+													gap: 6,
+													alignItems: "center",
+													fontSize: "13px",
+													opacity: netbirdOn ? 1 : 0.6,
+												}}
+											>
+												<input
+													type="radio"
+													name="tailscale-roam-via"
+													checked={viaIsNetbird}
+													disabled={!netbirdOn}
+													onChange={() => {
+														setViaChoice("netbird");
+														setMade(undefined);
+														setNbKey(undefined);
+														setMakeError(null);
+														// With the door shut only a setup key can be made; with it open the kind stands.
+														if (!netbirdDoorOpen) setKind("setup-key");
+													}}
+												/>
+												<strong>{t("netbirdVia")}</strong>
+												<span style={MUTED}>
+													{!netbirdOn
+														? t("netbirdViaOff")
+														: netbirdDoorOpen
+															? netbirdDoorOrigin
+															: t("netbirdDoorClosed")}
+												</span>
+											</label>
+										</Row>
+										{/* What it is. On NetBird with its door shut, a setup key is the only thing to make; elsewhere, the only NetBird thing. */}
+										<span style={MUTED}>{t("whatTitle")}</span>
+										<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
+											{(
+												[
+													[
+														"signin",
+														"kindSignIn",
+														viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : "",
+													],
+													[
+														"invite-new",
+														"kindInviteNew",
+														viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : "",
+													],
+													[
+														"invite-url",
+														"kindInviteUrl",
+														viaIsNetbird && !netbirdDoorOpen ? t("netbirdDoorClosed") : "",
+													],
+													["setup-key", "netbirdKind", viaIsNetbird ? "" : t("netbirdKindOff")],
+												] as const
+											).map(([value, key, why]) => (
+												<label
+													key={value}
+													style={{
+														display: "flex",
+														gap: 6,
+														alignItems: "center",
+														fontSize: "13px",
+														opacity: why === "" ? 1 : 0.6,
+													}}
+												>
+													<input
+														type="radio"
+														name="tailscale-roam-kind"
+														checked={kind === value}
+														disabled={why !== ""}
+														onChange={() => {
+															setKind(value);
+															setMade(undefined);
+															setNbKey(undefined);
+															setMakeError(null);
+														}}
+													/>
+													<strong>{t(key)}</strong>
+													{why !== "" && <span style={MUTED}>{why}</span>}
+												</label>
+											))}
+										</Row>
+										{kind === "signin" && (
+											<Row gap={8}>
+												<select
+													value={signWho}
+													onChange={(event) => setSignWho(event.target.value)}
+													aria-label={t("signInWho")}
+													style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
+												>
+													<option value="">{t("signInOwner")}</option>
+													{people
+														.filter((row) => !row.owner)
+														.map((row) => (
+															<option key={row.person} value={row.person}>
+																{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+															</option>
+														))}
+												</select>
+												<Button
+													hierarchy="secondary"
+													pending={link.pending}
+													disabled={!viaOn}
+													onClick={() => void makeSignIn()}
+												>
+													{t("signInMake")}
+												</Button>
+												<span style={MUTED}>{t("signInHint")}</span>
+											</Row>
+										)}
+										{kind === "invite-new" && (
+											<Row gap={8}>
+												<input
+													value={inviteNewFor}
+													onChange={(event) => setInviteNewFor(event.target.value)}
+													placeholder={t("inviteNewFor")}
+													aria-label={t("inviteNewFor")}
+													style={{ ...FIELD, flex: "1 1 160px" }}
+												/>
+												<select
+													value={inviteNewRole}
+													onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
+													aria-label={t("tunnelInviteRole")}
+													style={{ ...SURFACE, minWidth: 0 }}
+												>
+													<option value="participant">{t("roleParticipant")}</option>
+													<option value="viewer">{t("roleViewer")}</option>
+													<option value="editor">{t("roleEditor")}</option>
+													<option value="admin">{t("roleAdmin")}</option>
+												</select>
+												<Button
+													hierarchy="secondary"
+													pending={link.pending}
+													disabled={inviteNewFor.trim() === "" || !viaOn}
+													onClick={() => void makeInviteNew()}
+												>
+													{t("inviteNewMake")}
+												</Button>
+												<span style={MUTED}>{t("inviteNewHint")}</span>
+											</Row>
+										)}
+										{kind === "invite-url" && (
+											<>
+												<Row gap={8}>
+													<input
+														value={inviteFor}
+														onChange={(event) => setInviteFor(event.target.value)}
+														placeholder={t("inviteForPlaceholder")}
+														aria-label={t("inviteFor")}
+														style={{ ...FIELD, flex: "1 1 150px" }}
+													/>
+													<select
+														value={invitePerson}
+														onChange={(event) => {
+															const id = event.target.value;
+															setInvitePerson(id);
+															// Picking a person fills their name in, when nothing was typed yet.
+															if (id !== "" && inviteFor.trim() === "") {
+																const picked = people.find((row) => String(row.person) === id);
+																if (picked !== undefined) setInviteFor(picked.name);
+															}
+														}}
+														aria-label={t("inviteForPerson")}
+														style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
+													>
+														<option value="">{t("inviteForNew")}</option>
+														{people.map((row) => (
+															<option key={row.person} value={row.person}>
+																{row.name}
+															</option>
+														))}
+													</select>
+												</Row>
+												<Row gap={8}>
+													<input
+														value={inviteUrl}
+														onChange={(event) => setInviteUrl(event.target.value)}
+														placeholder={t("invitePlaceholder")}
+														aria-label={t("invitePlaceholder")}
+														style={{ ...FIELD, flex: "1 1 220px" }}
+													/>
+													<Button
+														hierarchy="secondary"
+														pending={link.pending}
+														disabled={inviteUrl.trim() === "" || !viaOn}
+														onClick={() => void makeInviteUrl()}
+													>
+														{t("inviteUrlMake")}
+													</Button>
+													<span style={MUTED}>{t("inviteUrlHint")}</span>
+												</Row>
+											</>
+										)}
+										{kind === "setup-key" && (
+											<Row gap={8}>
+												<input
+													value={nbKeyFor}
+													onChange={(event) => setNbKeyFor(event.target.value)}
+													placeholder={t("netbirdForPlaceholder")}
+													aria-label={t("netbirdFor")}
+													style={{ ...FIELD, flex: "1 1 160px" }}
+												/>
+												<Button
+													hierarchy="secondary"
+													pending={link.pending}
+													disabled={nbKeyFor.trim() === "" || !viaOn}
+													onClick={() => void makeNetbirdKey()}
+												>
+													{t("netbirdMake")}
+												</Button>
+												<span style={MUTED}>{t("netbirdMakeHint")}</span>
+											</Row>
+										)}
+										{made !== undefined && (
+											<Stack gap="small" data-tailscale-made>
+												<Text>{made.caption}</Text>
+												<LinkShow answer={made.data} />
+											</Stack>
+										)}
+										{nbKey !== undefined && (
+											<Stack gap="small" data-tailscale-netbird-key>
+												<Text>{t("netbirdMadeFor").replace("{who}", nbKey.who)}</Text>
+												<Row gap={8} between>
+													<code
+														style={{
+															...MONO,
+															...SURFACE,
+															padding: "6px 10px",
+															flex: "1 1 240px",
+															minWidth: 0,
+															overflowWrap: "anywhere",
+														}}
+													>
+														{nbKey.data.key}
+													</code>
+													<CopyButton value={nbKey.data.key} aria-label={t("netbirdKeyCopy")} />
+												</Row>
+												<Text>
+													<strong>{t("netbirdKeyOnce")}</strong>
+												</Text>
+												<span style={MUTED}>
+													{t("netbirdKeyExpires").replace("{when}", whenOf(nbKey.data.expiresAt))}
+												</span>
+												<span style={MUTED}>{t("netbirdKeyHint")}</span>
+											</Stack>
+										)}
+										<ErrorLine text={makeError ?? undefined} />
+									</Section>
+									<Separator />
+									<LedgerSection
+										ledger={ledger}
+										onRelabel={saveLabel}
+										onRevoke={revokeAnyLink}
+										revoking={revoking}
+										onRemove={removeAnyLink}
+										removing={removing}
+										onClearHistory={clearHistory}
+										clearing={clearing}
+									/>
+								</>
+							)}
+							{known && (
+								<ErrorLine text={action.error ?? link.error ?? revokeAction.error ?? removeAction.error} />
+							)}
+						</Stack>
+					</Tabs.Panel>
+				</Tabs.Root>
 			</Stack>
 		</Card>
 	);

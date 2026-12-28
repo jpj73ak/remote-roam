@@ -1,0 +1,444 @@
+// The NetBird door on a whole test server: the access kind opens Pi Roam on this Pi's own NetBird address (a
+// stand-in peer at 127.0.0.2, a loopback address that is not 127.0.0.1, so it never collides with Pi Roam's own
+// listener) behind a self-signed certificate of the plugin's own making — Pi Roam's page answers there over https,
+// a Host the door does not admit is refused, sign-in and invite links travel the door, and the door closes when the
+// network no longer knows this Pi (its self peer gone, the management server unreachable, the configuration
+// cleared). The certificate's key stays private (0600) in `$TAILSCALE_ROAM_CACHE`'s own temp dir; the door is
+// closed after every test so nothing lingers.
+
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import * as https from "node:https";
+import { hostname as osHostname, tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList } from "@earendil-works/pi-roam/v1";
+import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { ACCESS_KIND, AccessKind, type LedgerEntryData, type LinkId, type NetbirdStatusData } from "../contract.ts";
+import { clearNetbirdConfig } from "../netbird.ts";
+import { closeNetbirdDoor } from "../netbird-door.ts";
+
+const TOKEN = "nbp_door_token_1234567890";
+
+// The tests' own cache: a temp dir, so the real cache is never touched.
+const DIR = mkdtempSync(join(tmpdir(), "netbird-door-"));
+const CACHE = join(DIR, "cache");
+const previousCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.TAILSCALE_ROAM_CACHE = CACHE;
+
+after(async () => {
+	await closeNetbirdDoor();
+	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
+	clearNetbirdConfig();
+	rmSync(DIR, { recursive: true, force: true });
+});
+
+// --- The stand-in management API (its peers list is all the door needs) ---------------------
+
+type Standin = {
+	server: Server;
+	port: number;
+	url: string;
+	/** What the stand-in was asked (every request, auth included). */
+	requests: { method: string; path: string }[];
+};
+
+/** The stand-in's peers: this host's own peer at the loopback stand-in address 127.0.0.2, and one other. */
+function standinPeers(): unknown[] {
+	return [
+		{
+			id: "peer_self",
+			name: osHostname(),
+			ip: "127.0.0.2",
+			connected: true,
+			last_seen: "2026-01-02T03:04:05Z",
+			user_id: "auth0|pi",
+			groups: [],
+			dns_label: `${osHostname()}.netbird.self`,
+		},
+		{
+			id: "peer_ann",
+			name: "ann-laptop",
+			ip: "100.90.0.1",
+			connected: false,
+			last_seen: "",
+			user_id: "auth0|ann",
+			groups: [],
+			dns_label: "",
+		},
+	];
+}
+
+/** The stand-in management API: the real one's auth and peers list, nothing else. */
+function startStandin(peers: unknown[] = standinPeers()): Promise<Standin> {
+	const standin: Standin = {
+		server: undefined as unknown as Server,
+		port: 0,
+		url: "",
+		requests: [],
+	};
+	const server = createServer((req, res) => {
+		const url = new URL(req.url ?? "/", "http://standin");
+		standin.requests.push({ method: req.method ?? "", path: url.pathname });
+		const send = (status: number, body: unknown) => {
+			res.writeHead(status, { "content-type": "application/json" });
+			res.end(JSON.stringify(body));
+		};
+		if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { message: "token is not valid" });
+		if (req.method === "GET" && url.pathname === "/api/peers") return send(200, peers);
+		return send(404, { message: "not found" });
+	});
+	return new Promise((resolve) => {
+		server.listen(0, "127.0.0.1", () => {
+			const address = server.address();
+			const port = typeof address === "object" && address !== null ? address.port : 0;
+			standin.server = server;
+			standin.port = port;
+			standin.url = `http://127.0.0.1:${port}`;
+			resolve(standin);
+		});
+	});
+}
+
+/** Stops one stand-in. */
+function stopStandin(standin: Standin): Promise<void> {
+	return new Promise((resolve) => standin.server.close(() => resolve()));
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The seeded access thing, held by the owner on a test server. */
+async function accessOf(server: Awaited<ReturnType<typeof testServer>>) {
+	const ownerPrincipal = await owner(server, context);
+	const ownerClient = await server.client(ownerPrincipal, context);
+	const things = await ownerClient.get(ThingsList, { workspace: PI_WORKSPACE, kind: ACCESS_KIND, from: "" }, context);
+	const listed = await things.list.watch(context);
+	listed.start(async () => {});
+	let row: { thing: string; hidden: boolean } | undefined;
+	for (let i = 0; i < 100 && row === undefined; i++) {
+		row = (listed.value as { rows: { thing: string; hidden: boolean }[] }).rows.find(
+			(candidate) => !candidate.hidden,
+		);
+		if (row === undefined) await sleep(50);
+	}
+	await listed.stop();
+	assert.notEqual(row, undefined, "the seeded access thing is in Pi");
+	return await ownerClient.get(
+		AccessKind.contract,
+		{ workspace: PI_WORKSPACE, thing: row!.thing as ThingId },
+		context,
+	);
+}
+
+/** One https request through the door (the certificate is the plugin's own: not authority-verified). */
+function doorFetch(
+	origin: string,
+	path: string,
+	headers: Record<string, string> = {},
+): Promise<{ status: number; body: string; contentType: string }> {
+	return new Promise((resolve, reject) => {
+		const request = https.request(`${origin}${path}`, { rejectUnauthorized: false, headers }, (res) => {
+			const chunks: Buffer[] = [];
+			res.on("data", (chunk) => chunks.push(chunk));
+			res.on("end", () =>
+				resolve({
+					status: res.statusCode ?? 0,
+					body: Buffer.concat(chunks).toString("utf8"),
+					contentType: String(res.headers["content-type"] ?? ""),
+				}),
+			);
+		});
+		request.on("error", reject);
+		request.end();
+	});
+}
+
+/** One https POST of JSON through the door (the certificate is the plugin's own: not authority-verified). */
+function doorPost(origin: string, path: string, body: unknown): Promise<{ status: number; text: string }> {
+	return new Promise((resolve, reject) => {
+		const request = https.request(
+			`${origin}${path}`,
+			{ rejectUnauthorized: false, method: "POST", headers: { "content-type": "application/json" } },
+			(res) => {
+				const chunks: Buffer[] = [];
+				res.on("data", (chunk) => chunks.push(chunk));
+				res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
+			},
+		);
+		request.on("error", reject);
+		request.end(JSON.stringify(body));
+	});
+}
+
+/** Configures the access thing at `standin` (the control tick) and checks it, answering the fresh state part. */
+async function openAt(access: Awaited<ReturnType<typeof accessOf>>, standin: Standin): Promise<NetbirdStatusData> {
+	return (await access.netbirdConfigure!({ url: standin.url, token: TOKEN }, context)) as NetbirdStatusData;
+}
+
+// --- The tests ----------------------------------------------------------------
+
+it("the door opens on this Pi's NetBird address: Pi Roam's page answers there over https, its routes too, behind a certificate of the plugin's own", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		assert.equal(part.state, "ready");
+		assert.deepEqual(part.self, { name: osHostname(), address: "127.0.0.2" });
+		assert.equal(part.door.open, true, "the door is open");
+		const origin = `https://127.0.0.2:${server.port}`;
+		assert.equal(part.door.origin, origin, "the door's origin is the NetBird address and the Pi's own port");
+		assert.equal(part.door.error, "");
+
+		// The page answers through the door: Pi Roam's own HTML, on the admitted host.
+		const page = await doorFetch(origin, "/");
+		assert.equal(page.status, 200, `the door serves Pi Roam's page (got ${page.status})`);
+		assert.ok(page.contentType.includes("text/html"), `the page is HTML (${page.contentType})`);
+
+		// Another path of the same origin (the PWA manifest, a public route): not refused either.
+		const manifest = await doorFetch(origin, "/_tailscale-roam/manifest.webmanifest");
+		assert.equal(manifest.status, 200, `another path travels the door too (got ${manifest.status})`);
+
+		// The certificate lives in the door's own cache corner, its key private to the server's user.
+		assert.ok(existsSync(join(CACHE, "netbird-door", "cert.pem")), "the certificate is kept");
+		const keyPath = join(CACHE, "netbird-door", "key.pem");
+		assert.ok(existsSync(keyPath), "the key is kept");
+		assert.equal(statSync(keyPath).mode & 0o777, 0o600, "the key is private (0600)");
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
+it("a Host the door does not admit is refused: the request travels the door, Pi Roam still answers 403", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		assert.equal(part.door.open, true);
+		const refused = await doorFetch(part.door.origin, "/", { Host: "evil.example" });
+		assert.equal(refused.status, 403, "a foreign Host through the door is refused by Pi Roam");
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
+it("signInLink via netbird: owner-login and recovery at the door's origin, revoked by forgetting the device link (never the setup-key path)", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		const origin = part.door.origin;
+		const ownerPrincipal = await owner(server, context);
+
+		// The owner by default: a device link at the door's own address.
+		const mine = (await access.signInLink!({ via: "netbird" }, context)) as { url: string; hostname: string };
+		assert.ok(mine.url.startsWith(`${origin}/_pi-roam/sign-in/link/#${ownerPrincipal.person}.`));
+		assert.equal(mine.hostname, `127.0.0.2:${server.port}`);
+		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const ownerRow = rows.find((entry) => entry.purpose === "owner-login")!;
+		assert.notEqual(ownerRow, undefined);
+		assert.equal(ownerRow.channel, "netbird");
+		assert.equal(ownerRow.origin, origin);
+		assert.equal(ownerRow.person, ownerPrincipal.person);
+		assert.equal(ownerRow.state, "live");
+
+		// Another person: bound to them, `recovery` in the ledger, same door and origin.
+		const member = await person(server, { name: "Member" }, context);
+		const theirs = (await access.signInLink!({ via: "netbird", person: member.person }, context)) as { url: string };
+		const token = new URL(theirs.url).hash.slice(1);
+		assert.ok(token.startsWith(`${member.person}.`));
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const memberRow = rows.find((entry) => entry.purpose === "recovery" && entry.person === member.person)!;
+		assert.equal(memberRow.channel, "netbird");
+		assert.equal(memberRow.origin, origin);
+		assert.equal(memberRow.state, "live");
+		assert.equal(memberRow.netbirdKey, undefined, "a sign-in row carries no setup key");
+
+		// It signs in through the door itself (a POST travels it as the page's GET does).
+		const redeem = await doorPost(origin, "/_pi-roam/sign-in/link/", { token });
+		assert.equal(redeem.status, 200, "the device link signs the browser in through the door");
+
+		// Revoking the row forgets the device link (not the setup-key path: the stand-in is asked for nothing
+		// but the peers list) and the forgotten link no longer signs anyone in.
+		const revoked = (await access.revokeLink!({ link: memberRow.link }, context)) as LedgerEntryData;
+		assert.equal(revoked.state, "revoked");
+		assert.ok(
+			standin.requests.every((one) => one.path === "/api/peers"),
+			"revoking a sign-in row asks NetBird for nothing (no setup key involved)",
+		);
+		const gone = await doorPost(origin, "/_pi-roam/sign-in/link/", { token });
+		assert.equal(gone.status, 403, "the revoked sign-in link no longer signs anyone in");
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.find((entry) => entry.link === memberRow.link)!.state, "revoked");
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
+it("inviteNewLink via netbird: a Pi invite at the door's origin lasting 7 days, its row on the netbird door", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		const origin = part.door.origin;
+		const made = (await access.inviteNewLink!({ via: "netbird", intendedFor: "Guest", role: "viewer" }, context)) as {
+			url: string;
+			hostname: string;
+			svg: string;
+		};
+		const parsed = new URL(made.url);
+		assert.equal(parsed.origin, origin);
+		assert.equal(parsed.pathname, "/_pi-roam/invite/");
+		assert.equal(made.hostname, `127.0.0.2:${server.port}`);
+		assert.ok(made.svg.includes("<svg"));
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const row = rows.find((entry) => entry.purpose === "invite")!;
+		assert.notEqual(row, undefined);
+		assert.equal(row.channel, "netbird");
+		assert.equal(row.origin, origin);
+		assert.equal(row.intendedFor, "Guest");
+		assert.equal(row.netbirdKey, undefined);
+		assert.ok(row.expiresAt !== null && row.expiresAt > Date.now() + 6 * 86_400_000, "the invite lasts 7 days");
+		// A Share invite is Pi Roam's own: not revoked here.
+		await assert.rejects(access.revokeLink!({ link: row.link as LinkId }, context), /Share/);
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
+it("inviteLink via netbird: a pasted Share invite is rewritten onto the NetBird door and recorded in the ledger", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		const origin = part.door.origin;
+		const made = (await access.inviteLink!(
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/share123?x=1", intendedFor: "Guest", via: "netbird" },
+			context,
+		)) as { url: string; hostname: string; svg: string };
+		assert.equal(made.url, `${origin}/_pi-roam/invite/share123?x=1`);
+		assert.equal(made.hostname, `127.0.0.2:${server.port}`);
+		assert.ok(made.svg.includes("<svg"));
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const row = rows.find((entry) => entry.purpose === "invite")!;
+		assert.notEqual(row, undefined);
+		assert.equal(row.channel, "netbird");
+		assert.equal(row.origin, origin);
+		assert.equal(row.intendedFor, "Guest");
+		// The tailnet rewrite (no via) still records on the tailnet channel.
+		await access.inviteLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/b", intendedFor: "Tail" }, context);
+		const after = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const tail = after.find((entry) => entry.intendedFor === "Tail")!;
+		assert.notEqual(tail.channel, "netbird");
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
+it("no self peer on the NetBird network: the door stays closed and a netbird link refuses with its plain sentence", async () => {
+	const standin = await startStandin([
+		{
+			id: "peer_ann",
+			name: "ann-laptop",
+			ip: "100.90.0.1",
+			connected: true,
+			last_seen: "",
+			user_id: "auth0|ann",
+			groups: [],
+			dns_label: "",
+		},
+	]);
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		assert.equal(part.state, "ready");
+		assert.equal(part.self, null, "this host is no peer of the stand-in network");
+		assert.equal(part.door.open, false);
+		assert.equal(part.door.origin, "");
+		assert.equal(part.door.error, "");
+		await assert.rejects(
+			access.signInLink!({ via: "netbird" }, context),
+			/The NetBird door is not open: the Pi must be a peer on your NetBird network first\./,
+		);
+		await assert.rejects(
+			access.inviteNewLink!({ via: "netbird", intendedFor: "Guest" }, context),
+			/NetBird door is not open/,
+		);
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
+it("an unreachable management server closes the door: the old origin no longer answers", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		const origin = part.door.origin;
+		assert.equal(part.door.open, true);
+		await stopStandin(standin);
+		const checked = (await access.netbirdCheck!({}, context)) as NetbirdStatusData;
+		assert.equal(checked.state, "unreachable");
+		assert.equal(checked.door.open, false, "the door closed with the network");
+		assert.equal(checked.door.origin, "");
+		await assert.rejects(doorFetch(origin, "/"), (error: NodeJS.ErrnoException) => {
+			assert.equal(error.code, "ECONNREFUSED", "the old origin no longer answers");
+			return true;
+		});
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+	}
+});
+
+it("netbirdClear closes the door: the configuration gone, nothing answers at the old origin", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		const part = await openAt(access, standin);
+		const origin = part.door.origin;
+		assert.equal(part.door.open, true);
+		const cleared = (await access.netbirdClear!({}, context)) as NetbirdStatusData;
+		assert.equal(cleared.state, "unset");
+		assert.equal(cleared.door.open, false, "clearing the configuration closes the door");
+		assert.equal(cleared.door.origin, "");
+		await assert.rejects(doorFetch(origin, "/"), (error: NodeJS.ErrnoException) => {
+			assert.equal(error.code, "ECONNREFUSED", "the old origin no longer answers (the host is not admitted)");
+			return true;
+		});
+	} finally {
+		await closeNetbirdDoor();
+		clearNetbirdConfig();
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});

@@ -65,8 +65,21 @@ export const StatusFields = {
 };
 
 /**
+ * The NetBird door: Pi Roam answering on this Pi's own NetBird address, behind a TLS certificate the plugin makes
+ * itself (NetBird gives peer addresses no TLS of their own). Open while this Pi is a peer of its NetBird network and
+ * the door could bind that address; `origin` is `https://<NetBird IP>:<port>` while open, `""` otherwise; `error` is
+ * a plain sentence when the door could not open (say, the address would not bind), `""` otherwise.
+ */
+export const NetbirdDoor = obj({
+	open: bool(),
+	origin: str(),
+	error: str(),
+});
+
+/**
  * The NetBird part of the state: what the last check said about this Pi's self-hosted NetBird network — never a
- * call of its own (a status read stays fast and never throws; `netbirdCheck` refreshes it).
+ * call of its own (a status read stays fast and never throws; `netbirdCheck` refreshes it) — with the door's own
+ * state beside it.
  */
 export const NetbirdStatusFields = {
 	/** `unset` (no configuration saved), `unchecked` (saved, never proven), `unreachable`, or `ready`. */
@@ -79,6 +92,8 @@ export const NetbirdStatusFields = {
 	peers: int({ min: 0 }),
 	/** This machine's own peer when one was found (best effort, by its host name); `null` without. */
 	self: union([nul(), obj({ name: str({ max: 300 }), address: str({ max: 100 }) })]),
+	/** The NetBird door's own state: open on this Pi's NetBird address, its origin, or why it could not open. */
+	door: NetbirdDoor,
 };
 export const NetbirdStatus = obj(NetbirdStatusFields);
 export type NetbirdStatusData = Static<typeof NetbirdStatus>;
@@ -284,8 +299,11 @@ export type TunnelStateData = Static<typeof TunnelState>;
 export const InviteRole = oneOf("viewer", "participant", "editor", "admin");
 export type InviteRole = Static<typeof InviteRole>;
 
-/** Where a link made here opens: the tailnet (`https://<hostname>`, Serve) or the OpenTunnel door's own address. */
-export const LinkVia = oneOf("tailnet", "opentunnel");
+/**
+ * Where a link made here opens: the tailnet (`https://<hostname>`, Serve), the OpenTunnel door's own address, or the
+ * NetBird door (this Pi's own NetBird address, `https://<NetBird IP>:<port>`).
+ */
+export const LinkVia = oneOf("tailnet", "opentunnel", "netbird");
 export type LinkVia = Static<typeof LinkVia>;
 
 /** A funnel duration: `30m`, `2h`, `8h`; at most 30 days. */
@@ -294,7 +312,7 @@ export const Duration = str({ min: 2, max: 9, pattern: "^[1-9][0-9]*[smhd]$" });
 /** The access thing: one in Pi, seeded when the kind registers, fixed there. */
 export const AccessKind = roamPlugin.thing("access", {
 	version: 1,
-	seed: { name: "Tailscale access", input: {} },
+	seed: { name: "Remote Access", input: {} },
 	input: obj({}),
 	state: { ...StatusFields, peers: Peers },
 	methods: {
@@ -311,15 +329,17 @@ export const AccessKind = roamPlugin.thing("access", {
 		/** A fresh owner link at the tailnet address, with its QR code; recorded in the ledger for the owner. */
 		loginLink: method(obj({}), LinkAnswer),
 		/**
-		 * An invite (or any localhost) link rewritten to the tailnet address, with its QR code, recorded in the ledger:
-		 * `intendedFor` is the owner's name for who it is for, and `person` binds it to someone already in this Pi
-		 * (their name stands in for an empty `intendedFor`).
+		 * An invite (or any localhost) link rewritten onto a door's address, with its QR code, recorded in the ledger:
+		 * `via` picks the door — the tailnet (when left out) or the open NetBird door (OpenTunnel's rewrite is
+		 * `tunnelLink`'s); `intendedFor` is the owner's name for who it is for, and `person` binds it to someone
+		 * already in this Pi (their name stands in for an empty `intendedFor`).
 		 */
 		inviteLink: method(
 			obj({
 				url: str({ min: 1, max: 2000 }),
 				intendedFor: opt(str({ min: 1, max: 300 })),
 				person: opt(PersonId),
+				via: opt(LinkVia),
 			}),
 			LinkAnswer,
 		),
@@ -404,18 +424,19 @@ export const AccessKind = roamPlugin.thing("access", {
 		tunnelInvite: method(obj({ intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }), LinkAnswer),
 		/**
 		 * A one-time sign-in link (10 minutes) for `person` (the owner by default) at the door `via`: the tailnet's
-		 * address (`https://<hostname>`) or the open OpenTunnel door's own address — opening it signs that browser in as
-		 * them there (Pi Roam's device link, through `DeviceLinks`). Recorded in the ledger bound to that person:
-		 * `owner-login` for the owner, `recovery` for another person; channel `opentunnel` at the door (origin the
-		 * tunnel's host only), else the tailnet's (`funnel` while the funnel is open). With its QR code.
+		 * address (`https://<hostname>`), the open OpenTunnel door's own address, or the open NetBird door's own address
+		 * (`https://<NetBird IP>:<port>`) — opening it signs that browser in as them there (Pi Roam's device link, through
+		 * `DeviceLinks`). Recorded in the ledger bound to that person: `owner-login` for the owner, `recovery` for
+		 * another person; channel `opentunnel` at the door (origin the tunnel's host only) or `netbird` (origin the door's
+		 * own), else the tailnet's (`funnel` while the funnel is open). With its QR code.
 		 */
 		signInLink: method(obj({ via: LinkVia, person: opt(PersonId) }), LinkAnswer),
 		/**
 		 * A NEW person's invite at the door `via`: Pi Roam's own one-use invite link to this Pi (role at this Pi, note
 		 * = `intendedFor`), rewritten onto the chosen address — a fresh random OpenTunnel route (expiring when the door
-		 * closes) or the tailnet address (lasting 7 days) — with its QR code. Whoever opens it gives their name, joins
-		 * with the role and is signed in there. Recorded in the ledger as `invite` on that door (for OpenTunnel: the
-		 * tunnel's host only, never the route).
+		 * closes), the tailnet address or the NetBird door's own address (each lasting 7 days) — with its QR code.
+		 * Whoever opens it gives their name, joins with the role and is signed in there. Recorded in the ledger as
+		 * `invite` on that door (for OpenTunnel: the tunnel's host only, never the route).
 		 */
 		inviteNewLink: method(
 			obj({ via: LinkVia, intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }),
@@ -423,9 +444,11 @@ export const AccessKind = roamPlugin.thing("access", {
 		),
 		/**
 		 * Revokes a live link by its ledger row and answers the row as it now stands (`revoked`): an OpenTunnel link
-		 * route (its route dies at once), a tailnet/funnel recovery sign-in link (the person's unused device link is
-		 * forgotten), or a tailcat bridge row (the bridge stops). Not the open door's own address (rotate or stop it in
-		 * Ways in), not an owner sign-in link (10 minutes; a new one replaces it), not a Share invite (revoke it in Share).
+		 * route (its route dies at once), a recovery or owner sign-in link on the tailnet, the funnel or the NetBird door
+		 * (the person's unused device link is forgotten), a tailcat bridge row (the bridge stops), or a NetBird setup key
+		 * (revoked in NetBird; a device that already joined stays joined until its peer is removed). Not the open door's
+		 * own address (rotate or stop it in Ways in), not an owner sign-in link (10 minutes; a new one replaces it), not
+		 * a Share invite (revoke it in Share).
 		 */
 		revokeLink: method(obj({ link: LinkId }), LedgerEntry),
 		/**
@@ -438,7 +461,9 @@ export const AccessKind = roamPlugin.thing("access", {
 		/**
 		 * Calls the NetBird management API now and answers the fresh NetBird part of the state: `ready` (with the peers
 		 * count and this Pi's own peer when found) or `unreachable` with a plain sentence naming the server — never a
-		 * thrown fetch error. The Status answer keeps the last known check; this is the one that goes and looks.
+		 * thrown fetch error — with the NetBird door's own state beside it: the door opens on this Pi's NetBird address
+		 * while it is a peer of its network, and closes when it is not. The Status answer keeps the last known check;
+		 * this is the one that goes and looks.
 		 */
 		netbirdCheck: method(obj({}), NetbirdStatus),
 		/**

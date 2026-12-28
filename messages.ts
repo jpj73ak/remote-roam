@@ -4,8 +4,13 @@ import { roamPlugin } from "./plugin.ts";
 
 export const messages = roamPlugin.messages({
 	en: {
-		kindTitle: "Tailscale access",
-		view: "Status",
+		kindTitle: "Remote Access",
+		view: "Overview",
+		tabsLabel: "Remote Access sections",
+		tabTailscale: "Tailscale",
+		tabOpenTunnel: "OpenTunnel",
+		tabNetBird: "NetBird",
+		tabPeopleLinks: "People & links",
 		tickRead: "Read",
 		tickControl: "Control",
 		// The view.
@@ -43,7 +48,7 @@ export const messages = roamPlugin.messages({
 		viaTailnet: "Tailnet",
 		viaOpenTunnel: "OpenTunnel",
 		viaTailnetOff: "Serve is off — turn it on in Ways in",
-		viaOpenTunnelOff: "OpenTunnel is off — start it in Ways in",
+		viaOpenTunnelOff: "OpenTunnel is off — start it in the OpenTunnel tab",
 		whatTitle: "What it is",
 		kindSignIn: "Sign-in link",
 		kindInviteNew: "Invite someone new",
@@ -59,10 +64,10 @@ export const messages = roamPlugin.messages({
 		inviteUrlHint: "paste a Share invite link (its row's Show link) — rewritten onto the address chosen above",
 		madeFor: "{what} for {who} · opens on {via}",
 		ledgerRevoke: "Revoke",
-		ledgerDoorNote: "stop or rotate it in Ways in",
+		ledgerDoorNote: "stop or rotate it in the OpenTunnel tab",
 		ledgerInviteNote: "revoke it in Share",
 		tunnelMakeInLinks:
-			"Sign someone in or invite a newcomer: use Links & QR — choose OpenTunnel there as where it opens.",
+			"Sign someone in or invite a newcomer: use People & links → Links & QR — choose OpenTunnel there as where it opens.",
 		// The link ledger: who each link or QR is for, the door it travels, and where it stands.
 		inviteFor: "Who is this for?",
 		inviteForPlaceholder: "e.g. Real Name (Member)",
@@ -108,7 +113,7 @@ export const messages = roamPlugin.messages({
 		// Ways in: the tailnet, the public funnel, the tailcat bridge and OpenTunnel, as four doors.
 		waysInTitle: "Ways in",
 		waysInLine:
-			"How this Pi is reachable: the tailnet (Serve), the public funnel, the tailcat bridge for one person, and OpenTunnel for anyone with a browser — doors that close themselves.",
+			"How this Pi is reachable over Tailscale: the tailnet (Serve), the public funnel, and the tailcat bridge for one person — doors that close themselves.",
 		wayTailnet: "Tailnet",
 		wayTailnetHint: "your own devices only",
 		wayFunnel: "Public funnel",
@@ -177,7 +182,7 @@ export const messages = roamPlugin.messages({
 		tunnelLinkMint: "OpenTunnel link & QR",
 		tunnelLinkHint:
 			"a fresh random OpenTunnel address for this link — a Share invite link's too (its row's Show link), for a newcomer to join through the door",
-		tunnelLinkNeeds: "needs OpenTunnel on (Ways in)",
+		tunnelLinkNeeds: "needs OpenTunnel on (in the OpenTunnel tab)",
 		// NetBird: the owner's own self-hosted mesh VPN, talked to through its management API.
 		netbirdWay: "NetBird",
 		netbirdWayHint: "your own self-hosted mesh VPN — devices join it with a setup key",
@@ -200,7 +205,7 @@ export const messages = roamPlugin.messages({
 		netbirdForgetLine: "The plugin forgets the URL and token. The NetBird stack itself keeps running.",
 		netbirdTitle: "NetBird",
 		netbirdLine:
-			"Your self-hosted NetBird network: this Pi's place on it, its peers, and a Remove beside each. Setup keys to join a device are made in Links & QR above.",
+			"Your self-hosted NetBird network: this Pi's place on it, the door it opens here, its peers, and a Remove beside each. Setup keys to join a device are made in People & links → Links & QR.",
 		netbirdSelfOn: "This Pi is on the network as {name} at {address}",
 		netbirdSelfOff: "This Pi is not on the NetBird network",
 		netbirdSelfOffHint:
@@ -208,17 +213,22 @@ export const messages = roamPlugin.messages({
 		netbirdPeersTitle: "Peers",
 		netbirdPeersPending: "Reading the peers…",
 		netbirdPeersNotReady: "the peers show once a check reaches the server — press Test",
-		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (Links & QR above).",
+		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (People & links → Links & QR).",
+		netbirdDoorAddress: "NetBird door address",
+		netbirdDoorLine:
+			"Pi Roam is reachable over your NetBird network at this address. Your browser shows a certificate warning once — it is this plugin's own certificate.",
+		netbirdDoorError: "The door could not open: {error}",
+		netbirdDoorCopy: "Copy NetBird door address",
 		netbirdConnected: "connected",
 		netbirdLastSeen: "last seen {when}",
 		netbirdRemove: "Remove…",
 		netbirdRemoveSure: "Really remove {name}?",
 		netbirdRemoveLine: "Remove {name} from the NetBird network? Its connections end at once.",
 		netbirdVia: "NetBird",
-		netbirdViaOff: "NetBird is not set up — Set up is in Ways in",
+		netbirdViaOff: "NetBird is not set up — set it up in the NetBird tab",
+		netbirdDoorClosed: "NetBird door is not open — the Pi must be on the NetBird network first",
 		netbirdKind: "Setup key",
 		netbirdKindOff: "a NetBird thing — choose NetBird above as where it opens",
-		netbirdKindOnly: "on NetBird, a setup key is the only thing to make",
 		netbirdFor: "Who is the setup key for?",
 		netbirdForPlaceholder: "e.g. Guest",
 		netbirdMake: "Mint setup key",

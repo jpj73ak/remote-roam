@@ -2,20 +2,52 @@
 
 ### Added
 
-- **Ways in — a fifth door: self-hosted NetBird.** [NetBird](https://github.com/netbirdio/netbird), the
+- **A fifth door: self-hosted NetBird.** [NetBird](https://github.com/netbirdio/netbird), the
   self-hostable WireGuard mesh, as a way in — **self-hosted only** (a NetBird Cloud account will not work): the
   plugin talks to *your* management server's REST API and never installs, starts or manages the stack.
   [NETBIRD.md](NETBIRD.md) is the owner's guide to standing the stack up in containers under its own user
-  (podman-first, behind an existing Caddy, with nothing private in this repo). In the panel: a **NetBird** line in
-  **Ways in** (state + **Set up** / **Test** / **Forget** — the token is pasted once, kept in one local 0600 file,
-  never shown again, never in the ledger), a **NetBird** section with the network's peers (connected, address,
-  last seen, user, per-peer **Remove**) and this Pi's own place on it, and — in **Links & QR** — a one-off
+  (podman-first, behind an existing Caddy, with nothing private in this repo). In the panel's **NetBird tab**: a
+  **NetBird** line (state + **Set up** / **Test** / **Forget** — the token is pasted once, kept in one local 0600
+  file, never shown again, never in the ledger), the network's peers (connected, address, last seen, user,
+  per-peer **Remove**) and this Pi's own place on it, and — in **Links & QR** — a one-off
   **Setup key** for a device: the key's plain text is shown exactly once, copy-only, never stored; its ledger row
   (channel `netbird`, origin the management host only) is revocable like any link, and revoking stops new joins —
   a device that already joined stays until its peer is removed. New `netbird.ts` (the API client with friendly
   plain-English failures), contract methods `netbirdCheck/Peers/SetupKey/RemovePeer/Configure/Clear`, the
   `netbird` agent tool, and a ledger table that gains an optional `netbirdKey` column through a versioned,
   additive migration (old rows keep reading). 18 new tests — 46 in all.
+- **The NetBird door — Pi Roam reachable over your NetBird mesh.** When this Pi is itself a NetBird peer (the
+  official client installed on the host and joined with a setup key:
+  `curl -fsSL https://pkgs.netbird.io/install.sh | sh`, then
+  `sudo netbird up --management-url https://<your-netbird-host> --setup-key '<key minted in the panel>'`), the
+  panel says "This Pi is on the network as <name> at <100.x address>" and the plugin opens the door by itself: a
+  TLS listener on the Pi's NetBird address, on the same port number as Pi Roam's own loopback port, behind a
+  **self-signed** certificate the plugin makes for that address with `openssl` (kept in the plugin's cache, the
+  key 0600). Browsers show its certificate warning once per device — **Advanced → Proceed** — and the traffic
+  itself rides the NetBird WireGuard tunnel. There is no NetBird config beyond the Pi having joined and, in
+  **Remote Access → NetBird**, the state being ready (**Test** re-checks and opens or closes the door with the
+  Pi's address). The door's address, `https://<100.x address>:<port>`, appears in the NetBird area with a **Copy**
+  button (and a QR code), and Pi Roam admits its host only while the door is open. **Links & QR** → **Where it
+  opens: NetBird** now makes a one-time, 10-minute **Sign-in link** (for the owner or a person), **Invite
+  someone new** and **Invite link from Share** (a pasted Share invite rewritten onto the door: `inviteLink`
+  gained an optional `via`) at that address while the door is open; while it is not open (the Pi is not a peer)
+  those kinds are disabled with the reason, and **Setup key** stays (it joins devices to the mesh). Ledger rows for these
+  sit on channel `netbird`: sign-in rows are revocable (the device link is forgotten, like tailnet and
+  OpenTunnel ones) and setup-key rows revoke the key (a joined device stays until its peer is removed). It works
+  the same whether the Pi hosts the NetBird stack itself on this machine or is just a client of someone else's
+  NetBird network. New `netbird-door.ts` (the listener, its certificate and its admitted host), the door's state
+  beside the NetBird part, `signin-link` / `invite-new` at `via: netbird`, and `inviteLink`'s `via`.
+
+### Changed
+
+- **The panel is now "Remote Access", in four tabs.** "Tailscale access" becomes **Remote Access** — the thing's
+  default name and the page title, still one Admin-only thing on the Settings face — and the page is organised
+  into four tabs, in order: **Tailscale** (the Pi's `.ts.net` address, *Checked…* / **Refresh** / last problem,
+  Serve, the public funnel, the tailcat bridge, tailnet peers), **OpenTunnel** (the door line — open 30 min /
+  2 h / 8 h, +30m / +2h / +8h, **New address**, **Stop**, **Download** — and the OpenTunnel door box: its address
+  and QR, links on their own addresses, the access log), **NetBird** (the NetBird line — **Set up**, **Test**,
+  **Forget** — this Pi's place, the NetBird door's address, the peers with **Remove**) and **People & links**
+  (**People**: who's who, **Remove person…**; **Links & QR**; **Link ledger**).
 
 ## [0.2.3] — 2026-12-28
 

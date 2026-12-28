@@ -2,7 +2,7 @@
 
 [![Buy me a beer](https://img.shields.io/badge/🍺-Buy_me_a_beer-FF5E5B?logo=ko-fi&logoColor=white&labelColor=555555)](https://ko-fi.com/jpj73ak)
 
-Tailscale access for [Pi Roam](https://pi.dev), in place of Radius Roaming: Pi Roam stays bound to loopback (its
+Remote access for [Pi Roam](https://pi.dev), in place of Radius Roaming: Pi Roam stays bound to loopback (its
 DNS-rebinding guard intact) while Tailscale Serve answers for it at your machine's MagicDNS HTTPS address —
 `https://<your-host>.ts.net` — for your tailnet, or the whole internet through a **self-expiring funnel**.
 
@@ -24,12 +24,17 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 
 ## What it adds
 
-- **The Tailscale access panel** (Settings → Tailscale access): one panel for everything. Top:
-  your `.ts.net` address (copy button), MagicDNS name, tailnet and public address, *Checked … ago* with
-  **Refresh** and the last problem, if any. Then **Ways in**, **People**, **Links & QR**, **Link ledger**, and the
-  tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay** — and, when set up, the
-  **NetBird** section: your self-hosted network's peers, this Pi's own place on it, and per-peer **Remove**.
-- **Ways in — five doors.**
+- **The Remote Access panel** (Settings → Remote Access): one panel for everything, Admin-only, organised in
+  four tabs — **Tailscale** · **OpenTunnel** · **NetBird** · **People & links**.
+  - **Tailscale tab** — your `.ts.net` address (copy button), MagicDNS name, tailnet and public address,
+    *Checked … ago* with **Refresh** and the last problem, if any; Serve, the public funnel and the tailcat
+    bridge; and the tailnet's **peers** with their path kind — **direct WireGuard** or a **DERP relay**.
+  - **OpenTunnel tab** — the door line (open **30 min · 2 h · 8 h**, **+30m · +2h · +8h**, **New address**, **Stop**,
+    **Download**) and the **OpenTunnel door** box (its address and QR, links on their own addresses, access log).
+  - **NetBird tab** — the NetBird line (**Set up**, **Test**, **Forget**), this Pi's own place on your network, the
+    NetBird door's address, and the network's peers with per-peer **Remove**.
+  - **People & links tab** — **People** (who's who, **Remove person…**), **Links & QR** and the **Link ledger**.
+- **The doors — five ways in.**
   - **Tailnet** — `tailscale serve` (Serve on/off): your own devices only, at `https://<your-host>.ts.net`.
   - **Public funnel** — the whole internet, for a while: **1 h** · **8 h** and the closing time shown. The funnel
     is a **dead-man's switch**: a timer closes it at the duration's end, Pi Roam's shutdown closes it, and after a
@@ -46,12 +51,12 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   - **OpenTunnel** — a public HTTPS address with **no Tailscale account and no guest software**:
     [`opentunnel`](https://github.com/anomalyco/opentunnel) (v0.7.0) runs a **blind TLS tunnel** to this Pi — the
     certificate's private key stays here, the relay only reads the hostname you asked for and forwards the still
-    encrypted bytes. `30 min` · `2 h` · `8 h`. **Ways in** keeps one line for the door (its state and its buttons);
-    the door's detail — its fresh **random 16-hex route** (`https://<route>.<id>.opentunnel.xyz`), its QR code, the
-    links on their own addresses, and a live **Access log** — is a section of its own (**OpenTunnel door**) below the
-    **Link ledger**: each visitor (the address the
-    relay saw), whether they came in on the **Door** or on a link, and when they left, with the connections open
-    now. The open door's **Ways in** row has **+30m · +2h · +8h** to extend it (its address and links keep; the
+    encrypted bytes. `30 min` · `2 h` · `8 h`. The **OpenTunnel tab** keeps one line for the door (its state and
+    its buttons); the door's detail — its fresh **random 16-hex route** (`https://<route>.<id>.opentunnel.xyz`), its
+    QR code, the links on their own addresses, and a live **Access log** — is the **OpenTunnel door** box in the
+    same tab: each visitor (the address the relay saw), whether they came in on the **Door** or on a link, and
+    when they left, with the connections open now. The open door's row in the **OpenTunnel tab** has
+    **+30m · +2h · +8h** to extend it (its address and links keep; the
     closing time moves out, at most 30 days ahead; the ledger rows follow). **New address** rotates the door (the
     old one dies at once); **Stop OpenTunnel** closes it now. It closes
     of itself at its time and dies with Pi Roam's shutdown. **Download opentunnel (3 MB)** fetches this plugin's
@@ -61,21 +66,44 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     no service manager, so it never installs a login service. While the door is open Pi Roam admits its live route
     hosts (no Settings step); the host is in certificate transparency logs, the random route is not. The ledger
     keeps the tunnel's own host and **never the random route**.
-  - **NetBird — the network you own.** Self-hosted NetBird only (no NetBird Cloud): the plugin talks to *your*
-    management server's REST API and never installs, starts or manages the stack — your containers, your account;
-    [NETBIRD.md](NETBIRD.md) is the owner's guide (podman-first, behind an existing Caddy, nothing private in this
-    repo). **Ways in** carries one line: state (**Not set up / Set up, not checked / Unreachable / N peers**),
-    **Set up** (management URL + service-user token: pasted once, kept in one local 0600 file, never shown again),
-    **Test** and **Forget**. The **NetBird** section lists the network's peers (name, address, connected, last
-    seen, user) with per-peer **Remove**, and says whether this Pi itself is on the network. **Links & QR** can
-    mint a one-off **Setup key** for a device: its plain text is shown exactly once, copy-only, never stored; its
-    ledger row is revocable like any link (revoking stops new joins — a device that already joined stays until its
-    peer is removed). Agent tool: `netbird` (read / `configure` / `setup-key` / `remove-peer` / `clear`).
+  - **NetBird — the network you own, and the NetBird door.** Self-hosted NetBird only (no NetBird Cloud): the
+    plugin talks to *your* management server's REST API and never installs, starts or manages the stack — your
+    containers, your account; [NETBIRD.md](NETBIRD.md) is the owner's guide (podman-first, behind an existing
+    Caddy, nothing private in this repo). The **NetBird tab** carries one line: state (**Not set up / Set up, not
+    checked / Unreachable / N peers**), **Set up** (management URL + service-user token: pasted once, kept in one
+    local 0600 file, never shown again), **Test** and **Forget**. It lists the network's peers (name, address,
+    connected, last seen, user) with per-peer **Remove**, and says whether this Pi itself is on the network.
+    - **The NetBird door.** If the Pi itself is a NetBird peer, Pi Roam is reachable over your NetBird mesh at
+      `https://<100.x address>:<port>`. The precondition is the Pi's own membership of the network: the official
+      NetBird client installed on the host and joined with a setup key —
+      `curl -fsSL https://pkgs.netbird.io/install.sh | sh`, then
+      `sudo netbird up --management-url https://<your-netbird-host> --setup-key '<key minted in the panel>'`.
+      When the Pi has joined, the panel's NetBird tab says "This Pi is on the network as <name> at <100.x
+      address>", and the plugin opens the door by itself: a TLS listener on the Pi's NetBird address, on the
+      same port number as Pi Roam's own loopback port, behind a **self-signed** certificate the plugin makes for
+      that address with `openssl` (kept in the plugin's cache, the key 0600). Your browsers show its certificate
+      warning once per device — click through it (**Advanced → Proceed**); the traffic itself rides the NetBird
+      WireGuard tunnel. There is no NetBird config beyond the Pi having joined and, in **Remote Access →
+      NetBird**, the state being ready: **Test** re-checks and opens or closes the door with the Pi's address.
+      The door's address appears in the NetBird area with a **Copy** button (and a QR code). **Links & QR** →
+      **Where it opens: NetBird** then makes a **Sign-in link** (one-time, 10 minutes, for the owner or a person)
+      and **Invite someone new** at that address, while the door is open — setup keys are still made there too
+      (they join devices to the mesh). While the door is not open (the Pi is not a peer), those link kinds are
+      disabled with the reason; **Setup key** stays. Its ledger rows sit on channel **NetBird**: a sign-in row
+      is revocable (the device link is forgotten) like a tailnet or OpenTunnel one, and a setup-key row revokes
+      the key (a joined device stays until its peer is removed). Either hosting works the same: the Pi can host
+      the NetBird stack itself, on this machine, or be just a client of someone else's NetBird network — the
+      plugin doesn't care which.
+    - **Setup keys.** **Links & QR** can mint a one-off **Setup key** for a device to join the mesh with: its
+      plain text is shown exactly once, copy-only, never stored; its ledger row is revocable like any link
+      (revoking stops new joins — a device that already joined stays until its peer is removed). Agent tool:
+      `netbird` (read / `configure` / `setup-key` / `remove-peer` / `clear`).
   - **Signing in through the door.** The door shows Pi Roam's signed-out page until a browser is signed in at its
     address. Sign-in links and invites are made in **Links & QR** (below), where **Where it opens** is chosen first:
     pick **OpenTunnel** to get a one-time, 10-minute **Sign-in link** (or **Invite someone new**) at the door's
     **own address** — open it on the device and that browser is signed in there (ledger: `owner-login` or
-    `recovery`, channel **OpenTunnel**, origin the tunnel's host only).
+    `recovery`, channel **OpenTunnel**, origin the tunnel's host only) — or **NetBird**, while the NetBird door
+    is open, for the same at `https://<100.x address>:<port>` (channel **NetBird**).
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
   reach the Pi" are one screen apart.
@@ -90,15 +118,19 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   for a person are made in **Links & QR** (below), with their door chosen there.
 - **Links & QR — one builder: where it opens, then what it is.**
   - **Where it opens** — pick the door as a radio choice that spells its address out: **Tailnet**
-    (`https://<hostname>`, Serve), **OpenTunnel** (`https://<route>.<id>…`, the open door) or **NetBird** (your
-    self-hosted network — what it makes there is a setup key, not a link). A door that is off is disabled with its
-    reason (Serve off / OpenTunnel off / NetBird not set up — start it in Ways in).
+    (`https://<hostname>`, Serve), **OpenTunnel** (`https://<route>.<id>…`, the open door) or **NetBird**
+    (`https://<100.x address>:<port>`, the open NetBird door). A door that is off is disabled with its reason
+    (Serve off / OpenTunnel off / NetBird door not open). On NetBird, while the door is not open — the Pi is not
+    a peer — the sign-in link and invite kinds are disabled with that reason, and **Setup key** stays: a setup
+    key joins a device to your mesh, it doesn't travel through the door.
   - **What it is** — **Sign-in link** (a one-time, 10-minute link that signs a browser in as *You (the owner)* or
     any existing person with all their roles, through Pi Roam's own `DeviceLinks` store — no new person is ever
     created); **Invite someone new** (a name and a role: **Participant** default, **Viewer**, **Editor**,
     **Admin** — Admin reaches private places too; Pi Roam's own one-use invite to this Pi, on the chosen door:
     on OpenTunnel a fresh random route `…/_pi-roam/invite/#…` lasting the door's remaining time, on the tailnet
-    `https://<hostname>/_pi-roam/invite/#…` lasting 7 days); or **Invite link from Share** (paste a Share invite
+    `https://<hostname>/_pi-roam/invite/#…` or at the NetBird door's address lasting 7 days); or **Setup key**
+    (**Mint setup key**, on NetBird: a one-off key that joins a device to your mesh, shown once, copy-only,
+    never stored); or **Invite link from Share** (paste a Share invite
     link — **Show link** on its row — say who it is for and optionally bind a person; on OpenTunnel it goes on a
     fresh random route of its own, on the tailnet it is rewritten to the tailnet address).
   - The result is captioned with both choices — e.g. *Sign-in link for Member (Real Name) · opens on OpenTunnel* — and
@@ -114,9 +146,10 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   door or the other links. Sign-in links at the door's own address, and tailnet links, have no route of their own:
   they are in the ledger only.
 - **The link ledger.** Every link and QR made through the panel or the tools is recorded: what it was for (owner
-  login, invite, recovery, bridge, the OpenTunnel door), **who you made it for** — a name you type (`Real Name (Member)`)
-  or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**, **Funnel**, **Bridge** or
-  **OpenTunnel**), the origin it opens at (never the link's secret; an OpenTunnel row keeps the tunnel host, not
+  login, invite, recovery, bridge, the OpenTunnel door, a NetBird setup key), **who you made it for** — a name
+  you type (`Real Name (Member)`) or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**,
+  **Funnel**, **Bridge**, **OpenTunnel** or **NetBird**), the origin it opens at (never the link's secret; an
+  OpenTunnel row keeps the tunnel host, not
   the random route), when it was made, when it stops working of itself, and where it now stands (`live`, `expired`,
   `replaced` by a newer link of its kind — a fresh owner login, a newer recovery link for the same person — or
   `revoked`: an OpenTunnel address taken away before its time by a revoke, a rotation or a stop). A link made
@@ -127,10 +160,12 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   removed (revoke it first), and removing a row never un-revokes anything. Who you thought a link was for stays editable — **Edit who it is for** on any ledger row, through
   `relabel` / `relabel-link` too; only that claim changes.
 - **Revoking.** Every live link that can be ended here has a **Revoke** button on its ledger row (through
-  `revokeLink` / `revoke-link`): an OpenTunnel link route (the route stops being served at once), a tailnet or
-  funnel sign-in link (the person's unused device link is forgotten — owner included — so its token stops working),
-  or the tailcat bridge row (the bridge stops). Rows managed elsewhere say where instead: the open door's own
-  address (*stop or rotate it in Ways in*) and Share invites (*revoke it in Share*). `tunnelRevoke` /
+  `revokeLink` / `revoke-link`): an OpenTunnel link route (the route stops being served at once), a tailnet,
+  funnel or NetBird-door sign-in link (the person's unused device link is forgotten — owner included — so its
+  token stops working), a NetBird setup key (the key is revoked in NetBird; a device that already joined stays
+  until its peer is removed), or the tailcat bridge row (the bridge stops). Rows managed elsewhere say where
+  instead: the open OpenTunnel door's own address (*stop or rotate it in the OpenTunnel tab*) and Share invites
+  (*revoke it in Share*). `tunnelRevoke` /
   `opentunnel-revoke` remain for one OpenTunnel route.
 - **The PWA.** Every page's head gets a web app manifest, icons, a theme color and a service worker:
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
@@ -140,7 +175,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
   `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person),
   `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
-  sign-in link, `via` tailnet or opentunnel), `invite-new` (the builder's invite, `via` chosen), `revoke-link`
+  sign-in link, `via` tailnet, opentunnel or netbird), `invite-new` (the builder's invite, `via` chosen —
+  tailnet, OpenTunnel or NetBird), `revoke-link`
   (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the panel's
   buttons from a session's agents, each resolving the one access thing itself.
 
@@ -171,8 +207,8 @@ finding and rewrite before pushing.
 - The **link ledger** keeps a link's origin only — never its token, path or hash — and is readable by Admin alone
   (its own tick): the owner sees who a link was made for and which door it was made to travel, nobody below.
   **Who's who** (the owner's alias per person) is the same tick's, and never changes a person's own name.
-- **The Tailscale access thing is Admin's alone — both ticks.** Its state names this Pi's addresses and every device
-  on the tailnet, so a Viewer, Participant or Editor gets no tick of the kind and does not see **Tailscale access**
+- **The Remote Access thing is Admin's alone — both ticks.** Its state names this Pi's addresses and every device
+  on the tailnet, so a Viewer, Participant or Editor gets no tick of the kind and does not see **Remote Access**
   listed at all (a guest who joined through the door as Viewer at the Pi, say). Only Admin reads and controls it;
   an invite made with the Admin role is Admin, of course.
 - The **tailcat bridge** exposes nothing publicly: like the rest of Tailscale's data plane it dials out to a DERP
@@ -191,6 +227,13 @@ finding and rewrite before pushing.
   revoked. Pi Roam admits the door's live route hosts only **while the door is open**, and the visitor's `Host`
   passes through verbatim (visitors can send `Host: localhost`, as with the funnel; Pi Roam's own sign-in still
   decides). The Download button pins a release and verifies its `SHA256SUMS` before anything is unpacked.
+- The **NetBird door** listens only on this Pi's own NetBird address, and only on your mesh: the TLS listener
+  terminates in this process with a **self-signed** certificate the plugin made for that address with `openssl`
+  (kept in its cache under `~/.cache/pi-tailscale-roam/netbird-door/`, the key 0600), then forwards to Pi Roam's
+  loopback listener — Pi Roam itself still never rebinds. Browsers warn once per device about the certificate
+  (**Advanced → Proceed**); the traffic itself rides the NetBird WireGuard tunnel. Pi Roam admits the door's
+  `<address>:<port>` host only **while the door is open**, and the door opens only when this Pi is a peer on
+  your NetBird network and the panel's check says ready — **Test** re-checks and opens or closes it to match.
 
 ## Install
 
@@ -203,8 +246,9 @@ pi-roam plugin install npm:tailscale-roam
 Then, once:
 
 1. Make sure `tailscale` is on the machine's PATH and logged in (`tailscale up`).
-2. Open **Settings → Public address** and add your `<your-host>.ts.net` — the panel names it for you.
-3. Run **Refresh** on the panel; Serve comes up and the address goes live.
+2. Open **Settings → Public address** and add your `<your-host>.ts.net` — the **Remote Access** panel's
+   **Tailscale** tab names it for you.
+3. Run **Refresh** on the panel's **Tailscale** tab; Serve comes up and the address goes live.
 
 Funneling needs Tailscale Funnel enabled for the tailnet (the first `funnel` names the page), and on Linux the
 `tailscale` CLI needs operator rights for config writes: `sudo tailscale set --operator=$USER` once.
@@ -236,7 +280,7 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 
 ## Status
 
-0.2.3, experimental: tested on one Linux machine against Tailscale 1.106, tailcat 0.8.0 and opentunnel 0.7.0,
+0.2.5, experimental: tested on one Linux machine against Tailscale 1.106, tailcat 0.8.0 and opentunnel 0.7.0,
 with one tailnet. The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the
 bridge's and the OpenTunnel door's) are the parts a second machine would test best. Issues and PRs welcome — see
 [CHANGELOG.md](CHANGELOG.md) for what changed.

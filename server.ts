@@ -60,6 +60,13 @@ import {
 	writeNetbirdConfig,
 } from "./netbird.ts";
 import {
+	closeNetbirdDoor,
+	NetbirdDoorStore,
+	netbirdDoorState,
+	openNetbirdDoor,
+	serveNetbirdDoorStore,
+} from "./netbird-door.ts";
+import {
 	daemonStatus,
 	downloadOpenTunnel,
 	opentunnelBin,
@@ -364,6 +371,13 @@ async function linkDoor(
 			ledgerOrigin: `https://${state.hostname}`,
 			tunnel: state,
 		};
+	}
+	if (via === "netbird") {
+		const door = netbirdDoorState();
+		if (!door.open) {
+			throw new Error("The NetBird door is not open: the Pi must be a peer on your NetBird network first.");
+		}
+		return { origin: door.origin, channel: "netbird", ledgerOrigin: door.origin, tunnel: undefined };
 	}
 	const status = await currentStatus(ctx);
 	if (status.hostname === "") {
@@ -825,16 +839,21 @@ type NetbirdLast = {
 };
 let netbirdLast: NetbirdLast | undefined;
 
-/** The NetBird part of a Status answer: the last known check — fast, and never a call of NetBird's own. */
+/** A NetBird part without its door half: the door's state is read fresh from the door itself, never remembered. */
+type NetbirdCore = Omit<NetbirdStatusData, "door">;
+
+/** The NetBird part of a Status answer: the last known check with the door's own state — fast, and never a call of
+ *  NetBird's own. */
 function netbirdPart(): NetbirdStatusData {
+	const door = netbirdDoorState();
 	const last = netbirdLast;
 	if (last !== undefined) {
-		return { state: last.state, url: last.url, error: last.error, peers: last.peers, self: last.self };
+		return { state: last.state, url: last.url, error: last.error, peers: last.peers, self: last.self, door };
 	}
 	// No check yet: no configuration is `unset`; one that was saved but never proven is `unchecked` (the panel's Test).
 	const config = readNetbirdConfig();
-	if (config === undefined) return { state: "unset", url: "", error: "", peers: 0, self: null };
-	return { state: "unchecked", url: originOnly(config.url), error: "", peers: 0, self: null };
+	if (config === undefined) return { state: "unset", url: "", error: "", peers: 0, self: null, door };
+	return { state: "unchecked", url: originOnly(config.url), error: "", peers: 0, self: null, door };
 }
 
 /** A Status answer with the NetBird part of the last known check on it. */
@@ -865,7 +884,7 @@ function netbirdSelfOf(peers: readonly NetbirdPeer[]): NetbirdStatusData["self"]
 }
 
 /** Keeps what a look at NetBird said, as the last known check. */
-function netbirdRemember(part: NetbirdStatusData): NetbirdStatusData {
+function netbirdRemember(part: NetbirdCore): NetbirdCore {
 	netbirdLast = { at: Date.now(), ...part };
 	return part;
 }
@@ -874,7 +893,7 @@ function netbirdRemember(part: NetbirdStatusData): NetbirdStatusData {
  * Calls the NetBird management API now and answers its fresh state part — never a thrown fetch error: an
  * unreachable server or a refused token comes back as `unreachable` with netbird.ts's own plain sentence naming it.
  */
-async function netbirdCheckNow(): Promise<NetbirdStatusData> {
+async function netbirdCheckNow(): Promise<NetbirdCore> {
 	const config = readNetbirdConfig();
 	if (config === undefined) {
 		return netbirdRemember({ state: "unset", url: "", error: "", peers: 0, self: null });
@@ -988,18 +1007,47 @@ async function netbirdRemovePeerNow(peer: string): Promise<null> {
 }
 
 /** Saves the NetBird configuration (validated by netbird.ts, plain words out) and checks it at once. */
-async function netbirdConfigureNow(input: {
-	readonly url: string;
-	readonly token: string;
-}): Promise<NetbirdStatusData> {
+async function netbirdConfigureNow(input: { readonly url: string; readonly token: string }): Promise<NetbirdCore> {
 	writeNetbirdConfig({ url: input.url.trim(), token: input.token });
 	return await netbirdCheckNow();
 }
 
 /** Forgets the NetBird configuration (the token with it) and the last known check with it. */
-function netbirdClearNow(): NetbirdStatusData {
+function netbirdClearNow(): NetbirdCore {
 	clearNetbirdConfig();
 	netbirdLast = undefined;
+	return { state: "unset", url: "", error: "", peers: 0, self: null };
+}
+
+/**
+ * Puts the NetBird door where the last known check says it stands: open on this Pi's own NetBird address while a
+ * configuration is saved, the check said `ready` and this Pi's own peer was found (its address may have changed —
+ * the door rebinds); closed otherwise. The door's admitted host follows it in the store, and the fresh NetBird part
+ * (door state included) is the answer. Never a call of NetBird's own and never a throw: a door that cannot bind
+ * answers its plain `error` instead.
+ */
+async function reconcileNetbirdDoor(ctx: Ctx<PiRoamPrincipal>): Promise<NetbirdStatusData> {
+	const last = netbirdLast;
+	const self = last?.self ?? null;
+	const port = serverPort !== 0 ? serverPort : (runtimeRef?.value.listening?.()?.port ?? 0);
+	const open = readNetbirdConfig() !== undefined && last?.state === "ready" && self !== null && port > 0;
+	if (open) {
+		const door = await openNetbirdDoor({ address: self.address, port });
+		try {
+			const store = await ctx.get(NetbirdDoorStore, {});
+			await store.set({ state: door.open ? { address: self.address, port } : { address: "", port: 0 } }, ctx);
+		} catch {
+			// The door itself stands; the store catches up on the next reconcile.
+		}
+	} else {
+		await closeNetbirdDoor();
+		try {
+			const store = await ctx.get(NetbirdDoorStore, {});
+			await store.set({ state: { address: "", port: 0 } }, ctx);
+		} catch {
+			// The door is closed; the store catches up on the next reconcile.
+		}
+	}
 	return netbirdPart();
 }
 
@@ -1189,20 +1237,22 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 		}
 		// Else it is a sign-in link at the door's own address (a device link): forgotten below, like any recovery link.
 	}
-	if (row.channel === "netbird") {
+	if (row.channel === "netbird" && row.netbirdKey !== undefined) {
 		const config = readNetbirdConfig();
 		if (config === undefined) {
 			throw new Error("NetBird is not set up: its setup key cannot be revoked without the configuration.");
 		}
 		// Revoking a setup key stops NEW devices from joining with it; a device that already joined stays joined until
 		// its peer is removed — that is NetBird's own rule.
-		if (row.netbirdKey !== undefined) await netbirdApi(config).revokeSetupKey(row.netbirdKey);
+		await netbirdApi(config).revokeSetupKey(row.netbirdKey);
 		const state = await io.read(ctx);
 		const list = [...state.revoked];
 		addRevoked(list, [{ link, route: "" }], now);
 		await io.write({ ...state, revoked: list }, ctx);
 		return withState(row, now, now);
 	}
+	// A NetBird row without a key id is a sign-in link or an invite at the NetBird door: the sign-in rows fall
+	// through to the recovery path below (the person's unused device link is forgotten), the invite to its refusal.
 	if (row.purpose === "bridge") {
 		stopBridge();
 		const state = await io.read(ctx);
@@ -1371,6 +1421,18 @@ export default defineFacet((host) => {
 	serveLedger(host);
 	serveWho(host);
 	serveTunnelStore(host);
+	// The NetBird door's own object: its admitted host (a contribution of its own, as the tunnel store's routes are
+	// the opentunnel-io object's), and the load-time reconcile that opens a door a restart closed.
+	serveNetbirdDoorStore(host, async (ctx) => {
+		try {
+			// A saved configuration is checked once at load, so a door a restart closed opens again on its own — the
+			// check is this load's own, never a request's.
+			if (readNetbirdConfig() !== undefined) await netbirdCheckNow();
+			await reconcileNetbirdDoor(ctx);
+		} catch {
+			// The door is reconciled again on the next check; nothing here may fail the access thing.
+		}
+	});
 	// The OpenTunnel door's reach: references for its helpers, the host names Pi Roam's HTTP admission follows while
 	// the door is open (a Host neither loopback nor contributed is refused), and the load-time reconcile.
 	host.serve(roamPlugin.local("opentunnel-io", { version: 1, params: {}, members: {} }), (_params, self) => {
@@ -1571,10 +1633,23 @@ export default defineFacet((host) => {
 					// The owner's sign-in link at the tailnet door: one use, 10 minutes; a fresh one replaces the older.
 					return await signInAtVia("tailnet", undefined, ctx);
 				},
-				inviteLink: async ({ url, intendedFor, person }, ctx) => {
-					const status = await refresh(thing, store, ctx);
-					const host = status.publicHost !== "" ? status.publicHost : status.hostname;
-					const rewritten = rewriteLink(url, host === "" ? "" : `https://${host}`);
+				inviteLink: async ({ url, intendedFor, person, via }, ctx) => {
+					let host = "";
+					let origin = "";
+					let channel: LinkChannel = "tailnet";
+					if (via === "netbird") {
+						// The open NetBird door: its address is the door's own, its ledger channel `netbird`.
+						const door = await linkDoor("netbird", ctx);
+						origin = door.origin;
+						host = new URL(door.origin).host;
+						channel = door.channel;
+					} else {
+						const status = await refresh(thing, store, ctx);
+						host = status.publicHost !== "" ? status.publicHost : status.hostname;
+						origin = host === "" ? "" : `https://${host}`;
+						channel = channelOf(status.funnelOn);
+					}
+					const rewritten = rewriteLink(url, origin);
 					const codes = await qrOf(rewritten);
 					// The ledger: who the owner says it is for, and the person it is bound to when one is named. A blank name
 					// with a person bound takes that person's name; a link left unnamed is logged as `""` (the panel sets it
@@ -1593,7 +1668,7 @@ export default defineFacet((host) => {
 								purpose: "invite",
 								person: bound,
 								intendedFor: named,
-								channel: channelOf(status.funnelOn),
+								channel,
 								origin: originOnly(rewritten),
 								expiresAt: null,
 							},
@@ -1704,13 +1779,30 @@ export default defineFacet((host) => {
 					return null;
 				},
 				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
-				netbirdCheck: async (_input, _ctx) => netbirdCheckNow(),
-				netbirdPeers: async (_input, _ctx) => netbirdPeersNow(),
+				netbirdCheck: async (_input, ctx) => {
+					await netbirdCheckNow();
+					return await reconcileNetbirdDoor(ctx);
+				},
+				netbirdPeers: async (_input, ctx) => {
+					const peers = await netbirdPeersNow();
+					await reconcileNetbirdDoor(ctx);
+					return peers;
+				},
 				netbirdSetupKey: async ({ intendedFor, days }, ctx) =>
 					netbirdSetupKeyNow({ intendedFor, ...(days === undefined ? {} : { days }) }, ctx),
-				netbirdRemovePeer: async ({ peer }, _ctx) => netbirdRemovePeerNow(peer),
-				netbirdConfigure: async ({ url, token }, _ctx) => netbirdConfigureNow({ url, token }),
-				netbirdClear: async (_input, _ctx) => netbirdClearNow(),
+				netbirdRemovePeer: async ({ peer }, ctx) => {
+					const done = await netbirdRemovePeerNow(peer);
+					await reconcileNetbirdDoor(ctx);
+					return done;
+				},
+				netbirdConfigure: async ({ url, token }, ctx) => {
+					await netbirdConfigureNow({ url, token });
+					return await reconcileNetbirdDoor(ctx);
+				},
+				netbirdClear: async (_input, ctx) => {
+					netbirdClearNow();
+					return await reconcileNetbirdDoor(ctx);
+				},
 			};
 		},
 		/** The seeded thing is fixed in Pi; its row goes with it all the same. */

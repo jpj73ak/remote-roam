@@ -292,7 +292,14 @@ it("unset: no configuration — the status part is unset with no URL, a check is
 		const before = Date.now();
 		const part = (await access.netbirdCheck!({}, context)) as NetbirdStatusData;
 		assert.ok(Date.now() - before < 1_500, "a check with no configuration calls nothing and is fast");
-		assert.deepEqual(part, { state: "unset", url: "", error: "", peers: 0, self: null });
+		assert.deepEqual(part, {
+			state: "unset",
+			url: "",
+			error: "",
+			peers: 0,
+			self: null,
+			door: { open: false, origin: "", error: "" },
+		});
 
 		await assert.rejects(access.netbirdPeers!({}, context), /NetBird is not set up/);
 		await assert.rejects(access.netbirdSetupKey!({ intendedFor: "Guest" }, context), /NetBird is not set up/);
@@ -341,6 +348,11 @@ it("configure through the control tick: the token never answered, the status rea
 		assert.equal(ready.error, "");
 		assert.equal(ready.peers, 3);
 		assert.deepEqual(ready.self, { name: osHostname(), address: "100.90.0.3" }, "this host's own peer is found");
+		// The stand-in self peer's address is no local address, so the door cannot bind it: closed, with the plain
+		// sentence of why (and the check still answers — a door that cannot open never hangs the tick that asked).
+		assert.equal(ready.door.open, false, "the door stays closed on an address this machine has not got");
+		assert.equal(ready.door.origin, "");
+		assert.match(ready.door.error, /could not listen on 100\.90\.0\.3:/);
 		assert.ok(!JSON.stringify(ready).includes(TOKEN), "the token is never in an answer");
 
 		// The Status answer carries the last known check: ready, with the URL and the peers count.
