@@ -6,7 +6,9 @@ The repository is push-ready; these are the steps only you can do (they need you
 
 - **Local `main`** holds the 0.1.0 code — the rename to **Remote Roam** (npm `remote-roam`, Pi Roam plugin
   `remote.roam`, repo `jpj73ak/remote-roam`), the five-tab Remote Access page (Tailscale · OpenTunnel · NetBird ·
-  People · Links & QR) and the tab state dots. All committed locally; **not pushed, not published**.
+  People · Links & QR), the tab state dots, the NetBird door's reload adoption, and **Headscale** (Phase 1
+  detection + Phase 2 devices and join keys over 0.30's `/api/v2`). 66 tests pass; `plugin check` clean. All
+  committed locally; **not pushed, not published**.
 - **GitHub**: the repository is still `jpj73ak/tailscale-roam` (public). Rename it to `remote-roam` (Settings →
   Repository name); GitHub redirects the old URL. Then point this clone at the new URL:
 
@@ -70,20 +72,17 @@ re-adding the dist-tag: `npm dist-tag add remote-roam@<version> latest --otp=<co
 If the old package was left in place instead of unpublished: `npm deprecate tailscale-roam "renamed — install
 remote-roam"`.
 
-## 4. The "buy me a beer" links — done once you have a Ko-fi page
+## 4. The "buy me a beer" links — done
 
-Create a free page at [ko-fi.com](https://ko-fi.com), pick your handle, then put that handle in place of
-`YOUR-KO-FI-NAME` in the three spots that already wait for it:
+The handle `jpj73ak` is already in all three spots:
 
-- `.github/FUNDING.yml` — GitHub shows a **"♥ Sponsor this project"** button in the repo sidebar.
+- `.github/FUNDING.yml` — GitHub shows the **"Sponsor this project"** button in the repo sidebar.
 - `package.json`'s `funding` field — npmjs.com shows a **"Fund"** button next to the package name.
 - `README.md` — the 🍺 badge under the title and a short section near the bottom.
 
-One search-and-replace covers all three. If you'd rather take recurring sponsorships through GitHub itself, add a
-`sponsors:` line to `FUNDING.yml` (your GitHub username) — the repo button then covers both.
-
-Note: the Ko-fi handle is a public username, and the pre-push TruffleHog hook scans for secrets, not usernames —
-no conflict. But pick a handle you're happy to have tied to this repository.
+If you ever change handle, replace `jpj73ak` in those same three files. If you'd rather take recurring
+sponsorships through GitHub itself, add a `sponsors:` line to `FUNDING.yml` (your GitHub username) — the repo
+button then covers both.
 
 ## 5. Verify a clean-room install
 
@@ -95,7 +94,8 @@ pi-roam plugin install npm:remote-roam   # or Add plugin on the Plugins page
 
 Check: the plugin builds with npm-installed `node_modules` (no vendored tree), the Remote Access page seeds on
 the Settings face, with its five tabs (Tailscale, OpenTunnel, NetBird, People, Links & QR), Serve comes up, the
-funnel opens and closes itself after a short duration, and `pi-roam plugin check` stays clean.
+funnel opens and closes itself after a short duration, and `pi-roam plugin check` stays clean. (A Headscale
+network needs a live Headscale 0.30 server to try — not part of this check unless you have one.)
 
 ## 6. Screenshots for the README — still pending
 

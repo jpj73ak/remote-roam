@@ -33,7 +33,7 @@ $NODE --disable-warning=ExperimentalWarning \
 fail with `getTestContext is not a function`; that is the harness, not the plugin). `package.json`'s `engines`
 says the same.
 
-## Four contracts to respect
+## Five contracts to respect
 
 - **`kind: "bytes"` routes answer a ranged read.** The host calls `read(offset, length)` again and again,
   walking the body until a read comes back short — so `read` must cut from `offset` and `size` must declare how
@@ -65,6 +65,13 @@ says the same.
   service-less one) + the shutdown hook's `stopTunnelSync`. The binary is downloaded only with the release's
   `SHA256SUMS` checked first, pinned to a version. Tests use a stand-in CLI through `$OPENTUNNEL_BIN` and a
   temp cache through `$REMOTE_ROAM_CACHE` — or `$TAILSCALE_ROAM_CACHE`, still honoured — (`test/opentunnel.test.ts`).
+- **The Headscale client speaks 0.30's Tailscale-compatible API** (`headscale.ts`): `/api/v2/tailnet/-/...` and
+  `/api/v2/device/...` with the admin API key (`hskey-api-…`) kept in `headscale.json` (0600) beside the NetBird
+  config — never in a row, an answer or a log. The server URL comes from the client's own prefs
+  (`tailscale debug prefs`'s `ControlURL`), never typed; the funnel is refused when that says Headscale. Join
+  keys are one-off, preapproved, described `Pi — <who>` (Headscale caps descriptions at 50 characters); the plain
+  key and its command are answered once and the ledger keeps only the key id. Tests use a fake `tailscale` on
+  PATH and a stand-in `/api/v2` server (`test/headscale.test.ts`, `test/headscale-api.test.ts`).
 
 ## Applying changes
 

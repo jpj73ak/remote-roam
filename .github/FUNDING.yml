@@ -1,4 +1,5 @@
 # GitHub shows a "♥ Sponsor this project" button in the repo sidebar for every
-# entry here. Replace the placeholder with your handle once your page exists.
+# entry here. The handle is the owner's Ko-fi page (also in package.json's
+# funding field and the README).
 # Supported platforms: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
 ko-fi: jpj73ak

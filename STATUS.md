@@ -7,7 +7,7 @@ step-by-step release commands; `CHANGELOG.md` has the user-facing record.
 
 | | |
 |---|---|
-| Name | **Remote Roam** — the ways into a Pi Roam server: Tailscale (Serve / Funnel), the tailcat bridge, the OpenTunnel door, the self-hosted NetBird mesh and its door |
+| Name | **Remote Roam** — the ways into a Pi Roam server: Tailscale (Serve / Funnel), Headscale (self-hosted control server, devices and join keys), the tailcat bridge, the OpenTunnel door, the self-hosted NetBird mesh and its door |
 | npm | `remote-roam` — **not published yet** |
 | Pi Roam plugin | `remote.roam` (was `tailscale.roam`); panel thing: **Remote Access** |
 | GitHub | `jpj73ak/remote-roam` — repository still named `tailscale-roam`; rename pending (old URLs redirect) |
@@ -76,7 +76,7 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 2. Rename the GitHub repository to `remote-roam`, point the local remote at it, push `main`.
 3. npm: `npm unpublish tailscale-roam --force` inside the 72-hour window (until 2026-12-29 22:37 UTC) or
    `npm deprecate` it; then `npm publish --access public --otp=<code>` for `remote-roam` 0.1.0.
-4. Alongside the release: README screenshots, a clean-room npm install check, Ko-fi funding placeholders.
+4. Alongside the release: README screenshots and a clean-room npm install check.
 
 ## Open ideas (nothing built)
 
@@ -91,4 +91,4 @@ the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCALE_ROAM_CA
 - **Headscale live test**: Phase 2 is built against 0.30's `/api/v2` and tested only against a stand-in API
   server — stand up a live Headscale 0.30 (currently the 0.30.0-beta.1 line) to verify detection, device
   approval/removal and join keys end to end.
-- Readme screenshots and the Ko-fi handle (see `PUBLISH.md` §4, §6).
+- README screenshots (see `PUBLISH.md` §6).
