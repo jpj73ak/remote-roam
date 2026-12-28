@@ -1569,7 +1569,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									onChange={(event) => setNbUrl(event.target.value)}
 									placeholder={t("netbirdUrlPlaceholder")}
 									aria-label={t("netbirdUrl")}
-									style={{ ...FIELD, flex: "1 1 220px" }}
+									style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
 								/>
 								<input
 									type="password"
@@ -1577,7 +1577,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 									onChange={(event) => setNbToken(event.target.value)}
 									placeholder="nbp_…"
 									aria-label={t("netbirdToken")}
-									style={{ ...FIELD, flex: "1 1 220px" }}
+									style={{ ...FIELD, boxSizing: "border-box", width: "100%" }}
 								/>
 								<span style={MUTED}>{t("netbirdTokenHint")}</span>
 								<Row gap={8}>
