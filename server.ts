@@ -6,9 +6,7 @@ import {
 	BACKGROUND_CONTEXT,
 	type Ctx,
 	defineFacet,
-	epochNow,
 	epochOf,
-	epochPlus,
 	PI_WORKSPACE,
 	type PersonId,
 	type PiRoamPrincipal,
@@ -35,6 +33,7 @@ import {
 	type LedgerRowData,
 	type LinkChannel,
 	type LinkData,
+	type LinkVia,
 	type LinkId,
 	type LinkState,
 	type RecoveryData,
@@ -73,7 +72,6 @@ import {
 } from "./opentunnel.ts";
 import {
 	durationMs,
-	freshOwnerLink,
 	funnelIsOn,
 	funnelOff,
 	funnelOffSync,
@@ -277,6 +275,14 @@ type TunnelIo = {
 };
 
 let tunnelIo: TunnelIo | undefined;
+/** The access thing's own store, captured where its members are built (for a fresh status from a helper). */
+let statusIo: { readonly access: AccessId; readonly store: StoreOf } | undefined;
+
+/** Reads the tailnet and Pi Roam's public address again (a helper method's fresh status), answering what it stored. */
+async function currentStatus(ctx: Context): Promise<StatusData> {
+	if (statusIo === undefined) throw new Error("The Tailscale status is not ready");
+	return await refresh(statusIo.access, statusIo.store, ctx);
+}
 /** The one armed door timer and its minute guard; `tunnelArmedUntil` is the closing time (epoch ms, `0` with none). */
 let tunnelTimer: NodeJS.Timeout | undefined;
 let tunnelGuard: NodeJS.Timeout | undefined;
@@ -314,6 +320,42 @@ function tunnelRoutesOf(state: TunnelDoorData, port: number): Record<string, str
 	if (state.doorRoute !== "") routes[state.doorRoute] = target;
 	for (const link of state.links) routes[link.route] = target;
 	return routes;
+}
+
+/**
+ * Where a link made at the door `via` opens: the origin to rewrite onto (the tailnet's `https://<hostname>`, or the
+ * open OpenTunnel door's own address), the channel the ledger records, the origin the ledger keeps (for OpenTunnel
+ * the tunnel's host only — never its random route), and the door's stored state when it is OpenTunnel's.
+ */
+async function linkDoor(
+	via: LinkVia,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<{
+	readonly origin: string;
+	readonly channel: LinkChannel;
+	readonly ledgerOrigin: string;
+	readonly tunnel: TunnelDoorData | undefined;
+}> {
+	if (via === "opentunnel") {
+		const io = tunnelIo;
+		if (io === undefined) throw new Error("OpenTunnel is not ready");
+		const state = await io.read(ctx);
+		if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "" || state.doorRoute === "") {
+			throw new Error("OpenTunnel is off: start it in Ways in first.");
+		}
+		return {
+			origin: `https://${routeHost(state.doorRoute, state.hostname)}`,
+			channel: "opentunnel",
+			ledgerOrigin: `https://${state.hostname}`,
+			tunnel: state,
+		};
+	}
+	const status = await currentStatus(ctx);
+	if (status.hostname === "") {
+		throw new Error("Tailnet: this Pi has no tailnet hostname yet — Refresh once Tailscale is up.");
+	}
+	const origin = `https://${status.hostname}`;
+	return { origin, channel: channelOf(status.funnelOn), ledgerOrigin: origin, tunnel: undefined };
 }
 
 /** The path and query of a link (`/_pi-roam/invite/#…`), which is what a fresh route keeps; a relative path as it is. */
@@ -453,9 +495,11 @@ function armTunnelExpiry(until: number): void {
 		},
 		Math.max(1_000, until - Date.now()),
 	);
+	tunnelTimer.unref?.();
 	tunnelGuard = setInterval(() => {
 		if (tunnelArmedUntil !== 0 && Date.now() >= tunnelArmedUntil) void closeTunnelExpired();
 	}, 60_000);
+	tunnelGuard.unref?.();
 }
 
 /**
@@ -665,7 +709,7 @@ async function tunnelLinkNow(
 	writeRoutes(tunnelRoutesOf(next, serverPort));
 	await reloadRoutes();
 	await io.write(next, ctx);
-	return { url: rewritten, hostname: state.hostname, ...codes };
+	return { url: rewritten, hostname: new URL(rewritten).host, ...codes };
 }
 
 /** Revokes one per-link route now: its route leaves the routes file, and its ledger row reads `revoked`. */
@@ -752,12 +796,19 @@ async function openTunnelLedgerOf(
  * the origin (never its random route). Answers the URL, its host and its QR code.
  */
 async function tunnelSignInNow(person: PersonId | undefined, ctx: Ctx<PiRoamPrincipal>): Promise<LinkData> {
+	return await signInAtVia("opentunnel", person, ctx);
+}
+
+/**
+ * A one-time sign-in link (10 minutes) for `person` (the owner by default) at the door `via`: the tailnet's address
+ * or the open door's own address. A device link through Pi Roam's own `DeviceLinks` store (as the recovery links
+ * are); recorded in the ledger as `owner-login` for the owner or `recovery` for another person, on that door's
+ * channel, origin the tunnel's host only for OpenTunnel (never its route). Answers the URL, its host and its QR.
+ */
+async function signInAtVia(via: LinkVia, person: PersonId | undefined, ctx: Ctx<PiRoamPrincipal>): Promise<LinkData> {
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
-	const state = await io.read(ctx);
-	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "" || state.doorRoute === "") {
-		throw new Error("OpenTunnel is off: start it in Ways in first.");
-	}
+	const door = await linkDoor(via, ctx);
 	const people = await ctx.get(People, {});
 	const owner = await people.owner({}, ctx);
 	const wanted = person ?? owner.person;
@@ -765,7 +816,7 @@ async function tunnelSignInNow(person: PersonId | undefined, ctx: Ctx<PiRoamPrin
 	if (known === null) throw new Error("That person is no longer in this Pi.");
 	const links = await ctx.get(DeviceLinks, {});
 	const { token, expiresAt } = await links.mint({ person: known.person }, ctx);
-	const url = deviceLinkUrl(`https://${routeHost(state.doorRoute, state.hostname)}`, token);
+	const url = deviceLinkUrl(door.origin, token);
 	const codes = await qrOf(url);
 	const alias = (await (await ctx.get(WhoStore, {})).of({ person: known.person }, ctx)).alias;
 	const theOwner = String(known.person) === String(owner.person);
@@ -774,74 +825,133 @@ async function tunnelSignInNow(person: PersonId | undefined, ctx: Ctx<PiRoamPrin
 			purpose: theOwner ? "owner-login" : "recovery",
 			person: known.person,
 			intendedFor: alias === "" ? known.name : `${alias} (${known.name})`,
-			channel: "opentunnel",
-			// The tunnel's own host only: the door's random route is not the ledger's to keep.
-			origin: `https://${state.hostname}`,
+			channel: door.channel,
+			origin: door.ledgerOrigin,
 			expiresAt,
 		},
 		ctx,
 	);
-	return { url, hostname: state.hostname, ...codes };
+	return { url, hostname: new URL(door.origin).host, ...codes };
 }
 
 /**
- * Invites a NEW person: Pi Roam's own one-use invite link to this Pi (role at Pi, `intendedFor` as its note) put on a
- * fresh random OpenTunnel route, the invite expiring when the door closes. Whoever opens it gives their name, joins
- * with the role and is signed in there. Ledger: `invite` on the `opentunnel` door, origin the tunnel's host only.
+ * A NEW person's invite at the door `via`: Pi Roam's own one-use invite link to this Pi (role at Pi, `intendedFor`
+ * as its note), rewritten onto the chosen address — a fresh random OpenTunnel route (expiring when the door closes)
+ * or the tailnet address (lasting 7 days). Ledger: `invite` on that door; for OpenTunnel the tunnel's host only.
  */
 async function tunnelInviteNow(
 	input: { readonly intendedFor: string; readonly role?: InviteRole },
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<LinkData> {
+	return await inviteNewAtVia("opentunnel", input.intendedFor, input.role, ctx);
+}
+
+/** A NEW person's invite at the door `via` (see `tunnelInviteNow`). */
+async function inviteNewAtVia(
+	via: LinkVia,
+	intendedFor: string,
+	role: InviteRole | undefined,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<LinkData> {
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
-	const state = await io.read(ctx);
-	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
-		throw new Error("OpenTunnel is off: start it in Ways in first.");
-	}
+	const door = await linkDoor(via, ctx);
 	if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
-	const named = input.intendedFor.trim();
+	const named = intendedFor.trim();
 	if (named === "") throw new Error("Say who the invite is for (e.g. Guest).");
-	// The invite lasts as long as the door: one use, expiring with the door's own closing time.
-	const expires = Math.max(60_000, state.expiresAt - Date.now());
+	// On OpenTunnel the invite lasts as long as the door; on the tailnet, Pi Roam's own default (7 days).
+	const expires = door.tunnel !== undefined ? Math.max(60_000, door.tunnel.expiresAt - Date.now()) : 7 * 24 * 60 * 60_000;
 	const space = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
 	if (space.invite === undefined) throw new Error("This Pi does not let this caller invite people.");
 	const made = await space.invite(
 		{
-			role: input.role ?? "participant",
+			role: role ?? "participant",
 			uses: 1,
 			expires,
 			note: named.slice(0, 200),
 		},
 		ctx,
 	);
-	const taken = new Set<string>([state.doorRoute, ...state.links.map((link) => link.route)]);
-	const route = randomRoute(taken);
-	const rewritten = `https://${routeHost(route, state.hostname)}${linkPathOf(made.url)}`;
+	const path = linkPathOf(made.url);
+	const route = door.tunnel === undefined ? "" : randomRoute(new Set([door.tunnel.doorRoute, ...door.tunnel.links.map((link) => link.route)]));
+	const rewritten =
+		door.tunnel === undefined ? `${door.origin}${path}` : `https://${routeHost(route, door.tunnel.hostname)}${path}`;
 	const codes = await qrOf(rewritten);
 	const link = await io.log(
 		{
 			purpose: "invite",
 			person: null,
 			intendedFor: named,
-			channel: "opentunnel",
-			// The tunnel's own host only: the random route is the invite's secret, and the ledger keeps no secret.
-			origin: `https://${state.hostname}`,
-			expiresAt: epochOf(state.expiresAt),
+			channel: door.channel,
+			origin: door.ledgerOrigin,
+			expiresAt: door.tunnel === undefined ? epochOf(Date.now() + expires) : epochOf(door.tunnel.expiresAt),
 		},
 		ctx,
 	);
-	const next: TunnelDoorData = { ...state, links: [...state.links, { route, link, url: rewritten }] };
-	writeRoutes(tunnelRoutesOf(next, serverPort));
-	await reloadRoutes();
-	await io.write(next, ctx);
-	return { url: rewritten, hostname: state.hostname, ...codes };
+	if (door.tunnel !== undefined) {
+		const next: TunnelDoorData = { ...door.tunnel, links: [...door.tunnel.links, { route, link, url: rewritten }] };
+		writeRoutes(tunnelRoutesOf(next, serverPort));
+		await reloadRoutes();
+		await io.write(next, ctx);
+	}
+	return { url: rewritten, hostname: new URL(rewritten).host, ...codes };
+}
+
+/**
+ * Revokes a live link by its ledger row and answers the row as it now stands (`revoked`): an OpenTunnel link route
+ * (its route dies at once), a tailnet/funnel recovery sign-in link (the person's unused device link is forgotten),
+ * or a tailcat bridge row (the bridge stops). Refuses the door's own address, an owner sign-in link and a Share invite.
+ */
+async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<LedgerEntryData> {
+	const io = tunnelIo;
+	if (io === undefined) throw new Error("OpenTunnel is not ready");
+	const rows = await io.recent(ctx);
+	const row = rows.find((candidate) => String(candidate.link) === String(link));
+	if (row === undefined) throw new Error("That link is not in the ledger.");
+	const revoked = await revokedLinks(ctx);
+	const now = Date.now();
+	if (row.replacedAt !== null || revoked.has(String(link)) || (row.expiresAt !== null && row.expiresAt <= now)) {
+		throw new Error("That link is not live any more (it is expired, revoked or replaced).");
+	}
+	if (row.channel === "opentunnel") {
+		const io2 = tunnelIo;
+		if (io2 === undefined) throw new Error("OpenTunnel is not ready");
+		const state = await io2.read(ctx);
+		if (state.links.some((entry) => String(entry.link) === String(link))) {
+			// A per-link OpenTunnel route: its route dies at once.
+			await tunnelRevokeNow(link, ctx);
+			return withState(row, now, now);
+		}
+		if (state.doorLink !== null && String(state.doorLink) === String(link)) {
+			throw new Error("That is the open door's own address: rotate the door (a fresh address) or stop OpenTunnel instead.");
+		}
+		// Else it is a sign-in link at the door's own address (a device link): forgotten below, like any recovery link.
+	}
+	if (row.purpose === "bridge") {
+		stopBridge();
+		const state = await io.read(ctx);
+		const list = [...state.revoked];
+		addRevoked(list, [{ link, route: "" }], now);
+		await io.write({ ...state, revoked: list }, ctx);
+		return withState(row, now, now);
+	}
+	if ((row.purpose === "recovery" || row.purpose === "owner-login") && row.person !== null) {
+		// A sign-in link (a device link for that person, or the owner): forgetting it kills its unused link at once.
+		const links = await ctx.get(DeviceLinks, {});
+		await links.forget({ persons: [row.person] }, ctx);
+		const state = await io.read(ctx);
+		const list = [...state.revoked];
+		addRevoked(list, [{ link, route: "" }], now);
+		await io.write({ ...state, revoked: list }, ctx);
+		return withState(row, now, now);
+	}
+	if (row.purpose === "invite") {
+		throw new Error("That invite link is Pi Roam's own: revoke it in the Share dialog it was made in (its row here lasts until its own expiry).");
+	}
+	throw new Error("That link cannot be revoked here.");
 }
 
 // --- The link ledger -------------------------------------------------------
-
-/** How long an owner link lasts (as Pi Roam's own: 10 minutes, used once). */
-const OWNER_LINK_MS = 10 * 60_000;
 
 /** The door a link is minted to travel: the funnel when it is open to the public, else the tailnet. */
 function channelOf(funnelOn: boolean): LinkChannel {
@@ -1121,6 +1231,7 @@ export default defineFacet((host) => {
 			const ledger = self.get(LedgerStore, {});
 			const whoStore = self.get(WhoStore, {});
 			publicAddresses ??= self.registry(PublicAddresses);
+			statusIo = { access: thing, store };
 			// The port this Pi listens on, as the base's runtime says it (read at the object's start).
 			const port = self.registry(ServerRuntime).value.listening?.()?.port ?? 0;
 			serverPort = port;
@@ -1166,26 +1277,8 @@ export default defineFacet((host) => {
 					return refresh(thing, store, ctx);
 				},
 				loginLink: async (_input, ctx) => {
-					const status = await refresh(thing, store, ctx);
-					const raw = await freshOwnerLink();
-					const url = rewriteLink(raw, status.hostname === "" ? "" : `https://${status.hostname}`);
-					const codes = await qrOf(url);
-					// The ledger: an owner's own login, bound to the owner (a fresh owner link puts the older one out of use).
-					const owner = await (await ctx.get(People, {})).owner({}, ctx);
-					await ledger.log(
-						{
-							link: {
-								purpose: "owner-login",
-								person: owner.person,
-								intendedFor: owner.name,
-								channel: channelOf(status.funnelOn),
-								origin: originOnly(url),
-								expiresAt: epochPlus(epochNow(), OWNER_LINK_MS),
-							},
-						},
-						ctx,
-					);
-					return { url, hostname: status.hostname, ...codes };
+					// The owner's sign-in link at the tailnet door: one use, 10 minutes; a fresh one replaces the older.
+					return await signInAtVia("tailnet", undefined, ctx);
 				},
 				inviteLink: async ({ url, intendedFor, person }, ctx) => {
 					const status = await refresh(thing, store, ctx);
@@ -1306,6 +1399,9 @@ export default defineFacet((host) => {
 				tunnelSignIn: async ({ person }, ctx) => tunnelSignInNow(person, ctx),
 				tunnelInvite: async ({ intendedFor, role }, ctx) =>
 					tunnelInviteNow({ intendedFor, ...(role === undefined ? {} : { role }) }, ctx),
+				signInLink: async ({ via, person }, ctx) => signInAtVia(via, person, ctx),
+				inviteNewLink: async ({ via, intendedFor, role }, ctx) => inviteNewAtVia(via, intendedFor, role, ctx),
+				revokeLink: async ({ link }, ctx) => revokeLinkNow(link, ctx),
 				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
 			};
 		},

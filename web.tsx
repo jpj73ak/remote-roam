@@ -35,8 +35,7 @@ import {
 	type LedgerEntryData,
 	type LinkData,
 	type LinkId,
-	type RecoveryData,
-	SignInRecovery,
+	type LinkVia,
 	type StatusData,
 	type TunnelStateData,
 	type WhoRowData,
@@ -71,9 +70,25 @@ const MUTED: CSSProperties = { opacity: 0.7, fontSize: "12.5px" };
 
 const FIELD: CSSProperties = { ...SURFACE, ...MONO, minWidth: 0 };
 
-function Row({ gap = 10, between = false, style, children }: { gap?: number; between?: boolean; style?: CSSProperties; children: ReactNode }) {
+function Row({
+	gap = 10,
+	between = false,
+	style,
+	role,
+	"aria-label": ariaLabel,
+	children,
+}: {
+	gap?: number;
+	between?: boolean;
+	style?: CSSProperties;
+	role?: string;
+	"aria-label"?: string;
+	children: ReactNode;
+}) {
 	return (
 		<div
+			role={role}
+			aria-label={ariaLabel}
 			style={{
 				display: "flex",
 				flexDirection: "row",
@@ -201,7 +216,7 @@ function PeerRow({ peer }: { readonly peer: StatusData["peers"][number] }) {
 }
 
 /** A made link's display: its URL with a copy button, and the QR on white. */
-function LinkShow({ answer }: { readonly answer: LinkData | RecoveryData }) {
+function LinkShow({ answer }: { readonly answer: LinkData }) {
 	return (
 		<Stack gap="small" data-tailscale-qr>
 			<Row gap={8} between>
@@ -250,10 +265,14 @@ function LedgerRow({
 	entry,
 	unnamed = false,
 	onRelabel,
+	onRevoke,
+	revoking = false,
 }: {
 	readonly entry: LedgerEntryData;
 	readonly unnamed?: boolean;
 	readonly onRelabel?: (link: LinkId, intendedFor: string) => Promise<boolean>;
+	readonly onRevoke?: (link: LinkId) => Promise<boolean>;
+	readonly revoking?: boolean;
 }) {
 	const { t } = useMessages(messages);
 	const [editing, setEditing] = useState(false);
@@ -261,6 +280,20 @@ function LedgerRow({
 	const [saving, setSaving] = useState(false);
 	const made = t("ledgerMade").replace("{when}", whenOf(entry.madeAt));
 	const ends = entry.expiresAt === null ? "" : ` · ${t("ledgerEnds").replace("{when}", whenOf(entry.expiresAt))}`;
+	// What a live row can be revoked here: an OpenTunnel link route (not the door's own address), a tailnet/funnel
+	// recovery sign-in link, or the tailcat bridge. Others say where they are managed instead.
+	const revocable =
+		entry.channel === "opentunnel"
+			? entry.purpose !== "door"
+			: entry.purpose === "recovery" || entry.purpose === "bridge";
+	const note =
+		entry.state !== "live"
+			? ""
+			: entry.purpose === "door" && entry.channel === "opentunnel"
+				? t("ledgerDoorNote")
+				: entry.purpose === "invite" && entry.channel !== "opentunnel"
+					? t("ledgerInviteNote")
+					: "";
 	const save = async () => {
 		if (onRelabel === undefined) return;
 		setSaving(true);
@@ -324,6 +357,18 @@ function LedgerRow({
 			<Chip.Root variant="soft" density="compact" semantic={entry.state === "live" ? "positive" : "neutral"}>
 				<Chip.Label>{t(STATE_WORDS[entry.state])}</Chip.Label>
 			</Chip.Root>
+			{entry.state === "live" && onRevoke !== undefined && revocable && (
+				<Button
+					hierarchy="secondary"
+					semantic="negative"
+					pending={revoking}
+					disabled={revoking}
+					onClick={() => void onRevoke(entry.link)}
+				>
+					{t("ledgerRevoke")}
+				</Button>
+			)}
+			{note !== "" && <span style={MUTED}>{note}</span>}
 		</Row>
 	);
 }
@@ -332,9 +377,13 @@ function LedgerRow({
 function LedgerSection({
 	ledger,
 	onRelabel,
+	onRevoke,
+	revoking,
 }: {
 	readonly ledger: readonly LedgerEntryData[] | undefined;
 	readonly onRelabel?: (link: LinkId, intendedFor: string) => Promise<boolean>;
+	readonly onRevoke?: (link: LinkId) => Promise<boolean>;
+	readonly revoking?: LinkId;
 }) {
 	const { t } = useMessages(messages);
 	const entries = ledger ?? [];
@@ -348,7 +397,13 @@ function LedgerSection({
 				) : (
 					<Stack gap="small">
 						{named.map((entry) => (
-							<LedgerRow key={entry.link} entry={entry} onRelabel={onRelabel} />
+							<LedgerRow
+								key={entry.link}
+								entry={entry}
+								onRelabel={onRelabel}
+								onRevoke={onRevoke}
+								revoking={revoking === entry.link}
+							/>
 						))}
 						{unnamed.length > 0 && (
 							<>
@@ -357,7 +412,14 @@ function LedgerSection({
 									<span style={MUTED}>{t("ledgerUnnamedHint")}</span>
 								</Row>
 								{unnamed.map((entry) => (
-									<LedgerRow key={entry.link} entry={entry} unnamed onRelabel={onRelabel} />
+									<LedgerRow
+										key={entry.link}
+										entry={entry}
+										unnamed
+										onRelabel={onRelabel}
+										onRevoke={onRevoke}
+										revoking={revoking === entry.link}
+									/>
 								))}
 							</>
 						)}
@@ -367,24 +429,20 @@ function LedgerSection({
 	);
 }
 
-/** One person: their own name, the owner's word for who they are, and (owner only) a sign-in link or remove. */
+/** One person: their own name, the owner's word for who they are, and (owner only) remove. */
 function WhoLine({
 	row,
 	onAlias,
-	recovery,
 	removable,
 	busy,
 	removing,
-	onLink,
 	onRemove,
 }: {
 	readonly row: WhoRowData;
 	readonly onAlias: (person: PersonId, alias: string) => Promise<boolean>;
-	readonly recovery: boolean;
 	readonly removable: boolean;
 	readonly busy: boolean;
 	readonly removing: boolean;
-	readonly onLink: () => void;
 	readonly onRemove: () => void;
 }) {
 	const { t } = useMessages(messages);
@@ -409,11 +467,6 @@ function WhoLine({
 			<Button hierarchy="secondary" pending={saving} disabled={!changed || saving} onClick={() => void save()}>
 				{t("whoSave")}
 			</Button>
-			{recovery && (
-				<Button hierarchy="secondary" pending={busy && !removing} disabled={busy} onClick={onLink}>
-					{t("whoLink")}
-				</Button>
-			)}
 			{removable && (
 				<Button semantic="negative" pending={busy && removing} disabled={busy} onClick={onRemove}>
 					{removing ? t("recoveryRemoveSure").replace("{name}", row.name) : t("recoveryRemove")}
@@ -424,53 +477,25 @@ function WhoLine({
 }
 
 /**
- * The people of this Pi, one row each: who the owner says they are (an alias, saved per person), a one-time recovery
- * sign-in link for their existing account (the owner-only `SignInRecovery` remote), and removal. Admin's alone.
+ * The people of this Pi, one row each: who the owner says they are (an alias, saved per person) and removal.
+ * Sign-in links and invites are made below, in Links & QR, where the door a link opens on is chosen. Admin's alone.
  */
 function PeopleSection({
 	who,
 	onAlias,
 	onChanged,
-	onLinkMade,
 }: {
 	readonly who: readonly WhoRowData[] | undefined;
 	readonly onAlias: (person: PersonId, alias: string) => Promise<boolean>;
 	readonly onChanged: () => void;
-	readonly onLinkMade: () => void;
 }) {
 	const { t } = useMessages(messages);
-	const hold = useHeld(SignInRecovery, {}, []);
-	const ready = hold.kind === "ready" ? hold.held : undefined;
 	// Removing a person is Pi Roam's own owner act: `AllPeople.removePerson` (its All-people page holds it the same way).
 	const actsHold = useHeld(AllPeople, {}, []);
 	const acts = actsHold.kind === "ready" ? actsHold.held.plain : undefined;
-	const [made, setMade] = useState<{ name: string; data: RecoveryData } | undefined>(undefined);
 	const [removing, setRemoving] = useState<PersonId | undefined>(undefined);
 	const [busy, setBusy] = useState<PersonId | undefined>(undefined);
 	const [error, setError] = useState<string | null>(null);
-	const makeLink = async (row: WhoRowData) => {
-		if (ready === undefined) return;
-		setError(null);
-		setBusy(row.person);
-		try {
-			// The owner's name for them goes on the ledger row: "Real Name (Member)" when they have an alias.
-			const named = row.alias === "" ? "" : `${row.alias} (${row.name})`;
-			const answer = (await ready.plain.makeLink(
-				{
-					person: row.person,
-					origin: window.location.origin,
-					...(named === "" ? {} : { intendedFor: named }),
-				},
-				BACKGROUND_CONTEXT,
-			)) as RecoveryData;
-			setMade({ name: row.name, data: answer });
-			onLinkMade();
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		} finally {
-			setBusy(undefined);
-		}
-	};
 	// Removing a person is Pi Roam's own owner act (`AllPeople.removePerson`): one commit takes their row, every
 	// role row and group membership naming them, revokes the invite links they made, and the sign-in plugin's
 	// removed-persons step ends their sign-ins and closes their links. Owners are never removable; the button
@@ -482,7 +507,6 @@ function PeopleSection({
 		try {
 			await acts.removePerson({ person: row.person }, BACKGROUND_CONTEXT);
 			setRemoving(undefined);
-			setMade(undefined);
 			onChanged();
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : String(cause));
@@ -504,23 +528,15 @@ function PeopleSection({
 							key={row.person}
 							row={row}
 							onAlias={onAlias}
-							recovery={ready !== undefined}
 							removable={acts !== undefined && !row.owner}
 							busy={busy === row.person}
 							removing={removing === row.person}
-							onLink={() => void makeLink(row)}
 							onRemove={removing === row.person ? () => void remove(row) : () => setRemoving(row.person)}
 						/>
 					))}
 				</Stack>
 			)}
 			{chosen !== undefined && <Text style={MUTED}>{t("recoveryRemoveLine")}</Text>}
-			{made !== undefined && (
-				<Stack gap="small" data-tailscale-recovery-link>
-					<Text>{t("recoveryFor").replace("{name}", made.name)}</Text>
-					<LinkShow answer={made.data} />
-				</Stack>
-			)}
 			<ErrorLine text={error} />
 		</Section>
 	);
@@ -550,15 +566,19 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const readTunnel = tunnelRead.overlap;
 	const tunnelAction = useAction(held);
 	const tunnelRun = tunnelAction.overlap;
-	const signAction = useAction(held);
-	const signRun = signAction.overlap;
-	const inviteAction = useAction(held);
-	const inviteRun = inviteAction.overlap;
-	const [login, setLogin] = useState<LinkData | undefined>(undefined);
+	const revokeAction = useAction(held);
+	const revokeRun = revokeAction.overlap;
+	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
+	const [viaChoice, setViaChoice] = useState<LinkVia | undefined>(undefined);
+	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url">("signin");
+	const [signWho, setSignWho] = useState("");
 	const [inviteUrl, setInviteUrl] = useState("");
 	const [inviteFor, setInviteFor] = useState("");
 	const [invitePerson, setInvitePerson] = useState("");
+	const [inviteNewFor, setInviteNewFor] = useState("");
+	const [inviteNewRole, setInviteNewRole] = useState<InviteRole>("participant");
 	const [ledger, setLedger] = useState<readonly LedgerEntryData[] | undefined>(undefined);
+	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
 	const [who, setWho] = useState<readonly WhoRowData[] | undefined>(undefined);
 	const [bridge, setBridge] = useState<BridgeStateData | undefined>(undefined);
 	const [bridgeFor, setBridgeFor] = useState("");
@@ -566,11 +586,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
 	const [tunnelFor, setTunnelFor] = useState("");
 	const [tunnelError, setTunnelError] = useState<string | null>(null);
-	const [signPerson, setSignPerson] = useState("");
-	const [signIn, setSignIn] = useState<LinkData | undefined>(undefined);
-	const [inviteNewFor, setInviteNewFor] = useState("");
-	const [inviteNewRole, setInviteNewRole] = useState<InviteRole>("participant");
-	const [inviteNew, setInviteNew] = useState<LinkData | undefined>(undefined);
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
@@ -642,8 +657,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const stopTunnelNow = async () => {
 		if (control === undefined) return;
 		setTunnelError(null);
-		setSignIn(undefined);
-		setInviteNew(undefined);
 		const answer = await tunnelRun((ctx) => control.tunnelStop({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
@@ -654,8 +667,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const rotateTunnelNow = async () => {
 		if (control === undefined) return;
 		setTunnelError(null);
-		setSignIn(undefined);
-		setInviteNew(undefined);
 		const answer = await tunnelRun((ctx) => control.tunnelRotate({}, ctx));
 		if (answer.kind === "done") {
 			setTunnel(answer.value);
@@ -670,40 +681,85 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		if (answer.kind === "done") setTunnel(answer.value);
 		else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
-	const makeSignInAtDoor = async () => {
+	// Links & QR: one builder — where a link opens (its door), then what it is. The chosen door and kind are shown as
+	// radio groups with their addresses, and the caption above the result names both.
+	const tailnetOn = status.hostname !== "" && (status.serveOn || status.funnelOn);
+	const tunnelOn = tunnel?.on === true;
+	const via: LinkVia =
+		viaChoice === "tailnet" && tailnetOn
+			? "tailnet"
+			: viaChoice === "opentunnel" && tunnelOn
+				? "opentunnel"
+				: tunnelOn
+					? "opentunnel"
+					: "tailnet";
+	const viaOn = via === "opentunnel" ? tunnelOn : tailnetOn;
+	const viaWord = (choice: LinkVia) => (choice === "opentunnel" ? t("viaOpenTunnel") : t("viaTailnet"));
+	const showMade = (what: string, who: string, data: LinkData) =>
+		setMade({
+			caption: t("madeFor")
+				.replace("{what}", what)
+				.replace("{who}", who)
+				.replace("{via}", viaWord(via)),
+			data,
+		});
+	const makeSignIn = async () => {
 		if (control === undefined) return;
-		setTunnelError(null);
-		const answer = await signRun((ctx) =>
-			control.tunnelSignIn({ ...(signPerson === "" ? {} : { person: signPerson as PersonId }) }, ctx),
+		const picked = signWho === "" ? undefined : people.find((row) => String(row.person) === signWho);
+		const who = picked === undefined ? t("signInOwner") : picked.alias === "" ? picked.name : `${picked.alias} (${picked.name})`;
+		const answer = await link.run((ctx) =>
+			control.signInLink({ via, ...(signWho === "" ? {} : { person: signWho as PersonId }) }, ctx),
 		);
 		if (answer.kind === "done") {
-			setSignIn(answer.value);
+			showMade(t("kindSignIn"), who, answer.value);
 			void reloadLedger();
-		} else if (answer.kind === "failed") setTunnelError(answer.error);
+			void reloadTunnel();
+		}
 	};
 	const makeInviteNew = async () => {
 		if (control === undefined) return;
-		setTunnelError(null);
-		const answer = await inviteRun((ctx) =>
-			control.tunnelInvite({ intendedFor: inviteNewFor.trim(), role: inviteNewRole }, ctx),
-		);
+		const named = inviteNewFor.trim();
+		const answer = await link.run((ctx) => control.inviteNewLink({ via, intendedFor: named, role: inviteNewRole }, ctx));
 		if (answer.kind === "done") {
-			setInviteNew(answer.value);
+			showMade(t("kindInviteNew"), named, answer.value);
 			setInviteNewFor("");
 			void reloadLedger();
 			void reloadTunnel();
-		} else if (answer.kind === "failed") setTunnelError(answer.error);
+		}
 	};
-	const revokeTunnelLink = async (linkId: LinkId) => {
+	const makeInviteUrl = async () => {
 		if (control === undefined) return;
-		setTunnelError(null);
-		const answer = await tunnelRun((ctx) => control.tunnelRevoke({ link: linkId }, ctx));
+		const named = inviteFor.trim();
+		const body = {
+			url: inviteUrl.trim(),
+			...(named === "" ? {} : { intendedFor: named }),
+			...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
+		};
+		const answer = await link.run((ctx) =>
+			via === "opentunnel" ? control.tunnelLink(body, ctx) : control.inviteLink(body, ctx),
+		);
 		if (answer.kind === "done") {
-			setTunnel(answer.value);
+			showMade(t("kindInviteUrl"), named === "" ? t("ledgerUnnamed") : named, answer.value);
 			void reloadLedger();
-			void reloadTunnel();
-		} else if (answer.kind === "failed") setTunnelError(answer.error);
+			if (via === "opentunnel") void reloadTunnel();
+		}
 	};
+	// Revoke: one action for the ledger's rows and the door's own list. `revokeLink` ends the link (an OpenTunnel route,
+	// a tailnet recovery sign-in link, the bridge) and answers its row as it now stands.
+	const revokeAnyLink = useCallback(
+		async (linkId: LinkId): Promise<boolean> => {
+			if (control === undefined) return false;
+			setRevoking(linkId);
+			const answer = await revokeRun((ctx) => control.revokeLink({ link: linkId }, ctx));
+			setRevoking(undefined);
+			if (answer.kind !== "done") return false;
+			setLedger((rows) => rows?.map((row) => (row.link === linkId ? answer.value : row)));
+			void reloadTunnel();
+			void reloadBridge();
+			return true;
+		},
+		[control, revokeRun, reloadTunnel, reloadBridge],
+	);
 	const saveLabel = useCallback(
 		async (linkId: LinkId, intendedFor: string): Promise<boolean> => {
 			if (control === undefined) return false;
@@ -964,64 +1020,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 										dangerouslySetInnerHTML={{ __html: tunnel.svg }}
 									/>
 									<span style={MUTED}>{t("tunnelNote")}</span>
-									<span style={MUTED}>{t("tunnelSignInLine")}</span>
-									<Row gap={8}>
-										<select
-											value={signPerson}
-											onChange={(event) => setSignPerson(event.target.value)}
-											aria-label={t("tunnelSignInWho")}
-											style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
-										>
-											<option value="">{t("tunnelSignInOwner")}</option>
-											{people
-												.filter((row) => !row.owner)
-												.map((row) => (
-													<option key={row.person} value={row.person}>
-														{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
-													</option>
-												))}
-										</select>
-										<Button
-											hierarchy="secondary"
-											pending={signAction.pending}
-											onClick={() => void makeSignInAtDoor()}
-										>
-											{t("tunnelSignInMake")}
-										</Button>
-										<span style={MUTED}>{t("tunnelSignInHint")}</span>
-									</Row>
-									{signIn !== undefined && <LinkShow answer={signIn} />}
-									<span style={MUTED}>{t("tunnelInviteLine")}</span>
-									<Row gap={8}>
-										<input
-											value={inviteNewFor}
-											onChange={(event) => setInviteNewFor(event.target.value)}
-											placeholder={t("tunnelInviteFor")}
-											aria-label={t("tunnelInviteFor")}
-											style={{ ...FIELD, flex: "1 1 160px" }}
-										/>
-										<select
-											value={inviteNewRole}
-											onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
-											aria-label={t("tunnelInviteRole")}
-											style={{ ...SURFACE, minWidth: 0 }}
-										>
-											<option value="participant">{t("roleParticipant")}</option>
-											<option value="viewer">{t("roleViewer")}</option>
-											<option value="editor">{t("roleEditor")}</option>
-											<option value="admin">{t("roleAdmin")}</option>
-										</select>
-										<Button
-											hierarchy="secondary"
-											pending={inviteAction.pending}
-											disabled={inviteNewFor.trim() === ""}
-											onClick={() => void makeInviteNew()}
-										>
-											{t("tunnelInviteMake")}
-										</Button>
-										<span style={MUTED}>{t("tunnelInviteHint")}</span>
-									</Row>
-									{inviteNew !== undefined && <LinkShow answer={inviteNew} />}
+									<span style={MUTED}>{t("tunnelMakeBelow")}</span>
 									<span style={MUTED}>{t("tunnelLinks")}</span>
 									{tunnel.links.length === 0 ? (
 										<span style={MUTED}>{t("tunnelLinksEmpty")}</span>
@@ -1036,8 +1035,9 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												<Button
 													hierarchy="secondary"
 													semantic="negative"
-													pending={tunnelAction.pending}
-													onClick={() => void revokeTunnelLink(link.link)}
+													pending={revoking === link.link}
+													disabled={revoking === link.link}
+													onClick={() => void revokeAnyLink(link.link)}
 												>
 													{t("tunnelRevoke")}
 												</Button>
@@ -1146,124 +1146,182 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								void reloadWho();
 								void reloadLedger();
 							}}
-							onLinkMade={() => void reloadLedger()}
 						/>
 
 						<Separator />
 						<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
-							<Row gap={8}>
-								<input
-									value={inviteFor}
-									onChange={(event) => setInviteFor(event.target.value)}
-									placeholder={t("inviteForPlaceholder")}
-									aria-label={t("inviteFor")}
-									style={{ ...FIELD, flex: "1 1 150px" }}
-								/>
-								<select
-									value={invitePerson}
-									onChange={(event) => {
-										const id = event.target.value;
-										setInvitePerson(id);
-										// Picking a person fills their name in, when nothing was typed yet.
-										if (id !== "" && inviteFor.trim() === "") {
-											const picked = people.find((row) => String(row.person) === id);
-											if (picked !== undefined) setInviteFor(picked.name);
-										}
-									}}
-									aria-label={t("inviteForPerson")}
-									style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
-								>
-									<option value="">{t("inviteForNew")}</option>
-									{people.map((row) => (
-										<option key={row.person} value={row.person}>
-											{row.name}
-										</option>
-									))}
-								</select>
+							{/* Where the link opens: its door, with the address spelled out. */}
+							<span style={MUTED}>{t("viaTitle")}</span>
+							<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("viaTitle")}>
+								<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px", opacity: tailnetOn ? 1 : 0.6 }}>
+									<input
+										type="radio"
+										name="tailscale-roam-via"
+										checked={via === "tailnet"}
+										disabled={!tailnetOn}
+										onChange={() => {
+											setViaChoice("tailnet");
+											setMade(undefined);
+										}}
+									/>
+									<strong>{t("viaTailnet")}</strong>
+									<span style={MUTED}>{tailnetOn ? `https://${status.hostname}` : t("viaTailnetOff")}</span>
+								</label>
+								<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px", opacity: tunnelOn ? 1 : 0.6 }}>
+									<input
+										type="radio"
+										name="tailscale-roam-via"
+										checked={via === "opentunnel"}
+										disabled={!tunnelOn}
+										onChange={() => {
+											setViaChoice("opentunnel");
+											setMade(undefined);
+										}}
+									/>
+									<strong>{t("viaOpenTunnel")}</strong>
+									<span style={MUTED}>{tunnelOn && tunnel !== undefined ? tunnel.url : t("viaOpenTunnelOff")}</span>
+								</label>
 							</Row>
-							<Row gap={8}>
-								<input
-									value={inviteUrl}
-									onChange={(event) => setInviteUrl(event.target.value)}
-									placeholder={t("invitePlaceholder")}
-									style={{ ...FIELD, flex: "1 1 220px" }}
-								/>
-								<Button
-									hierarchy="secondary"
-									pending={link.pending}
-									disabled={inviteUrl.trim() === ""}
-									onClick={async () => {
-										const named = inviteFor.trim();
-										const answer = await link.run((ctx) =>
-											control.inviteLink(
-												{
-													url: inviteUrl.trim(),
-													...(named === "" ? {} : { intendedFor: named }),
-													...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
-												},
-												ctx,
-											),
-										);
-										if (answer.kind === "done") {
-											setLogin(answer.value);
-											void reloadLedger();
-										}
-									}}
-								>
-									{t("inviteLink")}
-								</Button>
+							{/* What it is. */}
+							<span style={MUTED}>{t("whatTitle")}</span>
+							<Row gap={14} style={SURFACE} role="radiogroup" aria-label={t("whatTitle")}>
+								{(
+									[
+										["signin", "kindSignIn"],
+										["invite-new", "kindInviteNew"],
+										["invite-url", "kindInviteUrl"],
+									] as const
+								).map(([value, key]) => (
+									<label key={value} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "13px" }}>
+										<input
+											type="radio"
+											name="tailscale-roam-kind"
+											checked={kind === value}
+											onChange={() => {
+												setKind(value);
+												setMade(undefined);
+											}}
+										/>
+										<strong>{t(key)}</strong>
+									</label>
+								))}
 							</Row>
-							<Row gap={8}>
-								<Button
-									hierarchy="secondary"
-									pending={link.pending}
-									disabled={inviteUrl.trim() === "" || tunnel?.on !== true}
-									onClick={async () => {
-										const named = inviteFor.trim();
-										const answer = await link.run((ctx) =>
-											control.tunnelLink(
-												{
-													url: inviteUrl.trim(),
-													...(named === "" ? {} : { intendedFor: named }),
-													...(invitePerson === "" ? {} : { person: invitePerson as PersonId }),
-												},
-												ctx,
-											),
-										);
-										if (answer.kind === "done") {
-											setLogin(answer.value);
-											void reloadLedger();
-											void reloadTunnel();
-										}
-									}}
-								>
-									{t("tunnelLinkMint")}
-								</Button>
-								<span style={MUTED}>
-									{tunnel?.on === true ? t("tunnelLinkHint") : t("tunnelLinkNeeds")}
-								</span>
-							</Row>
-							<Row gap={8}>
-								<Button
-									hierarchy="secondary"
-									pending={link.pending}
-									onClick={async () => {
-										const answer = await link.run((ctx) => control.loginLink({}, ctx));
-										if (answer.kind === "done") {
-											setLogin(answer.value);
-											void reloadLedger();
-										}
-									}}
-								>
-									{t("loginLink")}
-								</Button>
-								<span style={MUTED}>{t("loginLinkHint")}</span>
-							</Row>
-							{login !== undefined && <LinkShow answer={login} />}
+							{kind === "signin" && (
+								<Row gap={8}>
+									<select
+										value={signWho}
+										onChange={(event) => setSignWho(event.target.value)}
+										aria-label={t("signInWho")}
+										style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
+									>
+										<option value="">{t("signInOwner")}</option>
+										{people
+											.filter((row) => !row.owner)
+											.map((row) => (
+												<option key={row.person} value={row.person}>
+													{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+												</option>
+											))}
+									</select>
+									<Button hierarchy="secondary" pending={link.pending} disabled={!viaOn} onClick={() => void makeSignIn()}>
+										{t("signInMake")}
+									</Button>
+									<span style={MUTED}>{t("signInHint")}</span>
+								</Row>
+							)}
+							{kind === "invite-new" && (
+								<Row gap={8}>
+									<input
+										value={inviteNewFor}
+										onChange={(event) => setInviteNewFor(event.target.value)}
+										placeholder={t("inviteNewFor")}
+										aria-label={t("inviteNewFor")}
+										style={{ ...FIELD, flex: "1 1 160px" }}
+									/>
+									<select
+										value={inviteNewRole}
+										onChange={(event) => setInviteNewRole(event.target.value as InviteRole)}
+										aria-label={t("tunnelInviteRole")}
+										style={{ ...SURFACE, minWidth: 0 }}
+									>
+										<option value="participant">{t("roleParticipant")}</option>
+										<option value="viewer">{t("roleViewer")}</option>
+										<option value="editor">{t("roleEditor")}</option>
+										<option value="admin">{t("roleAdmin")}</option>
+									</select>
+									<Button
+										hierarchy="secondary"
+										pending={link.pending}
+										disabled={inviteNewFor.trim() === "" || !viaOn}
+										onClick={() => void makeInviteNew()}
+									>
+										{t("inviteNewMake")}
+									</Button>
+									<span style={MUTED}>{t("inviteNewHint")}</span>
+								</Row>
+							)}
+							{kind === "invite-url" && (
+								<>
+									<Row gap={8}>
+										<input
+											value={inviteFor}
+											onChange={(event) => setInviteFor(event.target.value)}
+											placeholder={t("inviteForPlaceholder")}
+											aria-label={t("inviteFor")}
+											style={{ ...FIELD, flex: "1 1 150px" }}
+										/>
+										<select
+											value={invitePerson}
+											onChange={(event) => {
+												const id = event.target.value;
+												setInvitePerson(id);
+												// Picking a person fills their name in, when nothing was typed yet.
+												if (id !== "" && inviteFor.trim() === "") {
+													const picked = people.find((row) => String(row.person) === id);
+													if (picked !== undefined) setInviteFor(picked.name);
+												}
+											}}
+											aria-label={t("inviteForPerson")}
+											style={{ ...SURFACE, minWidth: 0, flex: "0 1 170px" }}
+										>
+											<option value="">{t("inviteForNew")}</option>
+											{people.map((row) => (
+												<option key={row.person} value={row.person}>
+													{row.name}
+												</option>
+											))}
+										</select>
+									</Row>
+									<Row gap={8}>
+										<input
+											value={inviteUrl}
+											onChange={(event) => setInviteUrl(event.target.value)}
+											placeholder={t("invitePlaceholder")}
+											aria-label={t("invitePlaceholder")}
+											style={{ ...FIELD, flex: "1 1 220px" }}
+										/>
+										<Button
+											hierarchy="secondary"
+											pending={link.pending}
+											disabled={inviteUrl.trim() === "" || !viaOn}
+											onClick={() => void makeInviteUrl()}
+										>
+											{t("inviteUrlMake")}
+										</Button>
+										<span style={MUTED}>{t("inviteUrlHint")}</span>
+									</Row>
+								</>
+							)}
+							{made !== undefined && (
+								<Stack gap="small" data-tailscale-made>
+									<Text>{made.caption}</Text>
+									<LinkShow answer={made.data} />
+								</Stack>
+							)}
 						</Section>
 
 						<Separator />
-						<LedgerSection ledger={ledger} onRelabel={saveLabel} />
+						<LedgerSection ledger={ledger} onRelabel={saveLabel} onRevoke={revokeAnyLink} revoking={revoking} />
 					</>
 				)}
 
@@ -1281,7 +1339,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 						))}
 					</Stack>
 				)}
-				{known && <ErrorLine text={action.error ?? link.error} />}
+				{known && <ErrorLine text={action.error ?? link.error ?? revokeAction.error} />}
 			</Stack>
 		</Card>
 	);

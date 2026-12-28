@@ -57,50 +57,43 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     hosts (no Settings step); the host is in certificate transparency logs, the random route is not. The ledger
     keeps the tunnel's own host and **never the random route**.
   - **Signing in through the door.** The door shows Pi Roam's signed-out page until a browser is signed in at its
-    address. In the door's box: **Sign in as** *You (the owner)* or a person → **Sign-in link & QR** — a one-time,
-    10-minute link at the door's **own address** (same origin as the door), through Pi Roam's own device links; open
-    it on the device and that browser is signed in as them (ledger: `owner-login` or `recovery`, channel
-    **OpenTunnel**, origin the tunnel's host only). **For someone new (e.g. Guest)** the door's box also makes the
-    invite: *Someone new (not in this Pi yet)* — a name and a role (**Participant** default, **Viewer**, **Editor**,
-    **Admin**; Admin reaches private places too) → **Invite link & QR**. It's Pi Roam's own one-use invite to this Pi
-    on a fresh random door route (`…/_pi-roam/invite/#…`), lasting the door's remaining time; whoever opens it gives
-    their name, joins with the role and is signed in there (ledger: `invite` on the **OpenTunnel** door, the tunnel's
-    host only). A Share invite link for a particular place still works too: **Show link** on its row in Share, paste
-    it in **Links & QR** → **OpenTunnel link & QR**.
+    address. Sign-in links and invites are made in **Links & QR** (below), where **Where it opens** is chosen first:
+    pick **OpenTunnel** to get a one-time, 10-minute **Sign-in link** (or **Invite someone new**) at the door's
+    **own address** — open it on the device and that browser is signed in there (ledger: `owner-login` or
+    `recovery`, channel **OpenTunnel**, origin the tunnel's host only).
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
   reach the Pi" are one screen apart.
-- **People — one row per person (owner only).**
-  - **Who's who** — your own words for who the people here really are (**Member is Real Name**): one
-    alias per person, listed by their own name with a field to say who they are, and Save. The alias is your claim
-    alone: the person's own name stays theirs (Pi Roam lets only the person rename themselves), and only Admin
-    reads it.
-  - **Sign-in link** — a one-time, 10-minute link that signs a browser in as that **existing** person with all
-    their roles, with a QR code to scan. Stock Pi Roam mints a person's device link only from one of that
-    person's own signed-in browsers, so someone locked out of all of them (an incognito-only visit, a lost
-    device) has no way back in without a duplicate person; this does, through Pi Roam's own `DeviceLinks` store
-    (no new person is ever created), and works over Serve with the funnel off. It is gated `admitOwner` on the
-    server and **never an agent tool**, so a guest session's agent cannot mint one. It does give the owner the
-    power to sign a browser in as another person — a capability stock Pi Roam withholds — which is why it exists
-    and why it stays owner-only. The ledger row it records is named from the person's alias when there is one.
-  - **Remove person…** — two-step, calling Pi Roam's own `AllPeople.removePerson`: one commit takes the person's
-    row, every role row and group membership naming them, and revokes the invite links they made; the sign-in
-    plugin then ends their sign-ins and closes their links. Owners are never removable, the button hides for
-    them, and rows they set for others keep. The irreversible kind of goodbye — the softer one (end just their
-    sign-ins, keep the account) stays in Pi Roam's own hands.
-- **Links & QR.** Send someone in from one place: say *who is this for* (type a name, or pick a person — picking
-  fills their name in), paste the invite link from Share, get it rewritten to the `.ts.net` address (or your
-  **Public address**) with a **QR code** — terminal block characters for the transcript, SVG for the panel. An
-  invite link made in a place's Share opens at your Pi's public address already once the host name is set; the
-  `invite-link` tool rewrites any localhost link you hand it. Beside it, a fresh **owner login link**
-  (`pi-roam login --link`, rewritten to the same address) for signing in on your own other device — one use,
-  10 minutes.
-- **OpenTunnel links — one address per link.** While the OpenTunnel door is open, **OpenTunnel link & QR** puts
-  the pasted link on a **fresh random route of its own** (`https://<route>.<id>.opentunnel.xyz/…`), with its QR
-  code and a ledger row of its own: who it is for, invite, door **OpenTunnel**, bound to the door's closing time.
-  Every live one is listed under the door with its URL and a **Revoke** button that kills that one address at once
-  (its ledger row reads `revoked`) without touching the door or the other links. The route is the link's secret,
-  so the ledger never keeps it.
+- **People — one row per person (owner only).** **Who's who** — your own words for who the people here really are
+  (**Member is Real Name**): one alias per person, listed by their own name with a field to say who they are, and Save.
+  The alias is your claim alone: the person's own name stays theirs (Pi Roam lets only the person rename
+  themselves), and only Admin reads it. **Remove person…** — two-step, calling Pi Roam's own
+  `AllPeople.removePerson`: one commit takes the person's row, every role row and group membership naming them, and
+  revokes the invite links they made; the sign-in plugin then ends their sign-ins and closes their links. Owners
+  are never removable, the button hides for them, and rows they set for others keep. The irreversible kind of
+  goodbye — the softer one (end just their sign-ins, keep the account) stays in Pi Roam's own hands. Sign-in links
+  for a person are made in **Links & QR** (below), with their door chosen there.
+- **Links & QR — one builder: where it opens, then what it is.**
+  - **Where it opens** — pick the door as a radio choice that spells its address out: **Tailnet**
+    (`https://<hostname>`, Serve) or **OpenTunnel** (`https://<route>.<id>…`, the open door). A door that is off is
+    disabled with its reason (Serve off / OpenTunnel off — start it in Ways in).
+  - **What it is** — **Sign-in link** (a one-time, 10-minute link that signs a browser in as *You (the owner)* or
+    any existing person with all their roles, through Pi Roam's own `DeviceLinks` store — no new person is ever
+    created); **Invite someone new** (a name and a role: **Participant** default, **Viewer**, **Editor**,
+    **Admin** — Admin reaches private places too; Pi Roam's own one-use invite to this Pi, on the chosen door:
+    on OpenTunnel a fresh random route `…/_pi-roam/invite/#…` lasting the door's remaining time, on the tailnet
+    `https://<hostname>/_pi-roam/invite/#…` lasting 7 days); or **Invite link from Share** (paste a Share invite
+    link — **Show link** on its row — say who it is for and optionally bind a person; on OpenTunnel it goes on a
+    fresh random route of its own, on the tailnet it is rewritten to the tailnet address).
+  - The result is captioned with both choices — e.g. *Sign-in link for Member (Real Name) · opens on OpenTunnel* — and
+    shown as a URL with a copy button and a **QR code** (terminal block characters for the transcript, SVG for the
+    panel).
+  - The old `invite-link` tool rewrites a localhost link as before; `login-link` makes the same owner sign-in link
+    at the tailnet address.
+- **Per-link OpenTunnel addresses — one address per link.** An OpenTunnel link or invite gets a **fresh random
+  route of its own** (`https://<route>.<id>.opentunnel.xyz/…`), a ledger row of its own and a place in the door's
+  **Links on their own addresses** list, with its URL and a **Revoke** button that kills that one address at once
+  without touching the door or the other links. The route is the link's secret, so the ledger never keeps it.
 - **The link ledger.** Every link and QR made through the panel or the tools is recorded: what it was for (owner
   login, invite, recovery, bridge, the OpenTunnel door), **who you made it for** — a name you type (`Real Name (Member)`)
   or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**, **Funnel**, **Bridge** or
@@ -111,15 +104,23 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   without a name is kept, listed apart under **Unnamed links**, so it is never lost and never mistaken for a named
   one. Who you thought a link was for stays editable — **Edit who it is for** on any ledger row, through
   `relabel` / `relabel-link` too; only that claim changes.
+- **Revoking.** Every live link that can be ended here has a **Revoke** button on its ledger row (through
+  `revokeLink` / `revoke-link`): an OpenTunnel link route (the route stops being served at once), a tailnet or
+  funnel sign-in link (the person's unused device link is forgotten — owner included — so its token stops working),
+  or the tailcat bridge row (the bridge stops). Rows managed elsewhere say where instead: the open door's own
+  address (*stop or rotate it in Ways in*) and Share invites (*revoke it in Share*). `tunnelRevoke` /
+  `opentunnel-revoke` remain for one OpenTunnel route.
 - **The PWA.** Every page's head gets a web app manifest, icons, a theme color and a service worker:
   "Add to Home Screen" on Android or iPad opens Pi Roam standalone, full-screen, at the `.ts.net` address.
 - **The tools** (`api("tailscale__roam__access")`, behind code mode): `status`, `serve`, `funnel`, `login-link`,
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
   `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `install`),
   `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
-  `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person) and
-  `opentunnel-invite` (a new person's one-use invite on its own door route) — the panel's buttons from a session's
-  agents, each resolving the one access thing itself.
+  `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person),
+  `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
+  sign-in link, `via` tailnet or opentunnel), `invite-new` (the builder's invite, `via` chosen) and `revoke-link`
+  (revoke a live link by its ledger row) — the panel's buttons from a session's agents, each resolving the one
+  access thing itself.
 
 ## Secret scanning before GitHub
 

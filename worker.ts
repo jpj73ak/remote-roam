@@ -13,6 +13,7 @@ import {
 	LedgerEntry,
 	LinkAnswer,
 	LinkId,
+	LinkVia,
 	type StatusData,
 	TunnelState,
 	WhoRow,
@@ -83,6 +84,9 @@ export default defineFacet((_host, self) => {
 			openTunnelRevoke(),
 			openTunnelSignIn(),
 			openTunnelInvite(),
+			signInLink(),
+			inviteNew(),
+			revokeLink(),
 		],
 	});
 });
@@ -156,9 +160,10 @@ function loginLink() {
 	return defineTool({
 		name: "login-link",
 		description:
-			"Makes a fresh owner sign-in link (`pi-roam login --link`), rewritten to this Pi's " +
-			"`https://<hostname>.ts.net` address, and answers it with a scannable QR code (`qr`, terminal blocks; " +
-			"`svg`, markup). The link works once, for 10 minutes. Answers `{ url, hostname, qr, svg }`.",
+			"Makes a fresh owner sign-in link at this Pi's tailnet address (`https://<hostname>`), and answers it with " +
+			"a scannable QR code (`qr`, terminal blocks; `svg`, markup). The link works once, for 10 minutes, and " +
+			"replaces the owner's previous unused one. (For the OpenTunnel door's address, or another person, use " +
+			"`signin-link`.) Answers `{ url, hostname, qr, svg }`.",
 		parameters: obj({}),
 		structuredOutputSchema: LinkAnswer,
 		execute: async (_args, _api, context) =>
@@ -471,6 +476,77 @@ function openTunnelInvite() {
 						{ intendedFor, ...(role === undefined ? {} : { role }) },
 						ctx,
 					);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__signin-link: a one-time sign-in link at the tailnet or the open OpenTunnel door. */
+function signInLink() {
+	return defineTool({
+		name: "signin-link",
+		description:
+			"Makes a one-time sign-in link (10 minutes) at the door `via`: `tailnet` (this Pi's `https://<hostname>` " +
+			"address) or `opentunnel` (the open OpenTunnel door's own address), for `person` (the owner by default). " +
+			"Opening it on a device signs that browser in as them there. Recorded in the ledger — `owner-login` for " +
+			"the owner, `recovery` for another person, on that door's channel (for OpenTunnel the tunnel's host only, " +
+			"never its route). Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({ via: LinkVia, person: opt(PersonId) }),
+		structuredOutputSchema: LinkAnswer,
+		execute: async ({ via, person }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.signInLink!({ via, ...(person === undefined ? {} : { person }) }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__invite-new: a NEW person's invite at the tailnet or the open OpenTunnel door. */
+function inviteNew() {
+	return defineTool({
+		name: "invite-new",
+		description:
+			"Invites a NEW person at the door `via` (`tailnet` or `opentunnel`): Pi Roam's own one-use invite link to " +
+			"this Pi — `role` at this Pi (`viewer`, `participant` default, `editor` or `admin`; Admin reaches private " +
+			"places too) — made for `intendedFor` (who it is for, e.g. \"Guest\": the invite's note and the ledger's " +
+			"name). On OpenTunnel it goes on a fresh random door route and expires when the door closes; on the tailnet " +
+			"it opens at `https://<hostname>` and lasts 7 days. Whoever opens it gives their name, joins with the role " +
+			"and is signed in there. Recorded in the ledger as `invite` on that door (for OpenTunnel the tunnel's host " +
+			"only, never the route). Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({ via: LinkVia, intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }),
+		structuredOutputSchema: LinkAnswer,
+		execute: async ({ via, intendedFor, role }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.inviteNewLink!({ via, intendedFor, ...(role === undefined ? {} : { role }) }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** tailscale__roam__access__revoke-link: revokes a live link by its ledger row. */
+function revokeLink() {
+	return defineTool({
+		name: "revoke-link",
+		description:
+			"Revokes a live link by its ledger row (`link` from `ledger`): an OpenTunnel link route (its route dies at " +
+			"once), a tailnet/funnel recovery sign-in link (the person's unused device link is forgotten), or a tailcat " +
+			"bridge row (the bridge stops). Answers the row as it now stands (`revoked`). Not the open door's own " +
+			"address (rotate or stop the door with `opentunnel`), not an owner sign-in link (10 minutes; make a new " +
+			"one to replace it), and not a Share invite (revoke it in Share).",
+		parameters: obj({ link: LinkId }),
+		structuredOutputSchema: LedgerEntry,
+		execute: async ({ link }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await seededThing(ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
+					return await ref.revokeLink!({ link }, ctx);
 				}, context),
 			),
 	});

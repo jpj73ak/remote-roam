@@ -37,16 +37,40 @@ export const messages = roamPlugin.messages({
 		funnelOn: "Funnel 1 h",
 		funnelOnLong: "Funnel 8 h",
 		funnelOff: "Funnel off",
-		loginLink: "Login link & QR",
-		inviteLink: "Invite link & QR",
 		lastError: "Last problem",
+		// Links & QR: one builder — where the link opens (its door), then what it is.
+		viaTitle: "Where it opens",
+		viaTailnet: "Tailnet",
+		viaOpenTunnel: "OpenTunnel",
+		viaTailnetOff: "Serve is off — turn it on in Ways in",
+		viaOpenTunnelOff: "OpenTunnel is off — start it in Ways in",
+		whatTitle: "What it is",
+		kindSignIn: "Sign-in link",
+		kindInviteNew: "Invite someone new",
+		kindInviteUrl: "Invite link from Share",
+		signInWho: "Sign in as",
+		signInOwner: "You (the owner)",
+		signInMake: "Sign-in link & QR",
+		signInHint: "one use, 10 minutes — opens on the address chosen above and signs that browser in as them",
+		inviteNewFor: "Who is it for? e.g. Guest",
+		inviteNewMake: "Invite link & QR",
+		inviteNewHint: "one use — a new person joins with the role and is signed in there",
+		inviteUrlMake: "Rewrite link & QR",
+		inviteUrlHint: "paste a Share invite link (its row's Show link) — rewritten onto the address chosen above",
+		madeFor: "{what} for {who} · opens on {via}",
+		ledgerRevoke: "Revoke",
+		ledgerDoorNote: "stop or rotate it in Ways in",
+		ledgerInviteNote: "revoke it in Share",
+		tunnelMakeBelow:
+			"Sign someone in or invite a newcomer: use Links & QR below — choose OpenTunnel there as where it opens.",
 		// The link ledger: who each link or QR is for, the door it travels, and where it stands.
 		inviteFor: "Who is this for?",
 		inviteForPlaceholder: "e.g. Real Name (Member)",
 		inviteForPerson: "Or bind to a person",
 		inviteForNew: "Someone not in this Pi",
 		ledgerTitle: "Link ledger",
-		ledgerLine: "Every link and QR made here: who you made it for, and the door it was made to travel.",
+		ledgerLine:
+			"Every link and QR made here: who you made it for, the door it was made to travel, and where it stands. Revoke a live link on its row.",
 		ledgerEmpty: "No links recorded yet.",
 		ledgerUnnamed: "Unnamed links",
 		ledgerUnnamedHint: "Made without saying who they are for.",
@@ -71,7 +95,7 @@ export const messages = roamPlugin.messages({
 		// Who's who: the owner's own words for who the people here really are.
 		whoTitle: "People",
 		whoLine:
-			"Who the people here really are, in your words — Member is Real Name. A person's own name stays theirs; beside each: a one-time sign-in link for their account, or remove.",
+			"Who the people here really are, in your words — Member is Real Name. A person's own name stays theirs; beside each: Remove. To sign someone in on another device, make a Sign-in link in Links & QR.",
 		whoPlaceholder: "Who they are, e.g. Real Name",
 		whoSave: "Save",
 		whoLink: "Sign-in link",
@@ -116,25 +140,14 @@ export const messages = roamPlugin.messages({
 		tunnelAddress: "Door address",
 		tunnelNote:
 			"Public: anyone with this URL reaches Pi Roam's sign-in. The host is in certificate transparency logs; the random route is not. The address stops working when the door closes.",
-		tunnelSignInLine:
-			"The door shows Pi Roam's signed-out page until a browser is signed in at this address. Make a one-time link (10 minutes) and open it on that device:",
-		tunnelSignInWho: "Sign in as",
-		tunnelSignInOwner: "You (the owner)",
-		tunnelSignInMake: "Sign-in link & QR",
-		tunnelSignInHint: "one use, 10 minutes",
-		tunnelInviteLine:
-			"Someone new (not in this Pi yet): make a one-use invite on its own door address — they open it, give their name, join with the role, and are signed in there. The invite lasts until the door closes.",
-		tunnelInviteFor: "Who is it for? e.g. Guest",
 		tunnelInviteRole: "Role",
 		roleViewer: "Viewer",
 		roleParticipant: "Participant",
 		roleEditor: "Editor",
 		roleAdmin: "Admin",
-		tunnelInviteMake: "Invite link & QR",
-		tunnelInviteHint: "Admin reaches private places too",
 		tunnelLinks: "Links on their own addresses",
 		tunnelLinksEmpty:
-			"None yet — for a newcomer, copy the Share invite link, paste it in Links & QR below and press OpenTunnel link & QR: it gets its own address you can revoke on its own.",
+			"None yet — make a link or invite in Links & QR below, choosing OpenTunnel as where it opens: each gets its own address you can revoke on its own.",
 		tunnelRevoke: "Revoke",
 		tunnelVisits: "Access log",
 		tunnelVisitsEmpty: "No visit yet.",
@@ -150,7 +163,7 @@ export const messages = roamPlugin.messages({
 		tunnelLinkNeeds: "needs OpenTunnel on (Ways in)",
 		// Links & QR, one flow: who it is for, the link, the QR.
 		linksLine:
-			"Send someone in: paste an invite link from Share, say who it is for, and hand over the QR. A login link signs you in on another device.",
+			"Make a link or QR: first choose where it opens (its door), then what it is — a sign-in link, an invite for someone new, or an invite link from Share.",
 		loginLinkHint: "one use, 10 minutes — for your own other device",
 		// The Share dialog's guest funnel.
 		funnelTitle: "Tailscale guests",

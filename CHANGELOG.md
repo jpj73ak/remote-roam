@@ -66,8 +66,9 @@
   `install`), `opentunnel-link` (a link on its own OpenTunnel address, with its QR), `opentunnel-revoke` (revoke
   one link route), `opentunnel-signin` (a one-time sign-in link at the door's address) and `opentunnel-invite` (a
   new person's one-use invite on its own door route). New control-tick methods: `tunnel`, `tunnelStart`,
-  `tunnelStop`, `tunnelRotate`, `tunnelLink`, `tunnelRevoke`, `tunnelSignIn`, `tunnelInvite`, `tunnelInstall`; new
-  contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`, `InviteRole`.
+  `tunnelStop`, `tunnelRotate`, `tunnelLink`, `tunnelRevoke`, `tunnelSignIn`, `tunnelInvite`, `tunnelInstall`, plus
+  `signInLink`, `inviteNewLink`, `revokeLink`; new contract shapes `TunnelState`, `TunnelLink`, `TunnelVisit`,
+  `InviteRole`, `LinkVia`; new tools `signin-link`, `invite-new`, `revoke-link`.
 - **Tests**: `test/opentunnel.test.ts` (6) on a whole test server with a stand-in `opentunnel` CLI (`$OPENTUNNEL_BIN`,
   `$TAILSCALE_ROAM_CACHE`): open (address, QR, routes file, door ledger row, visits), per-link route (path kept,
   ledger row, named visit, revoke alone, door row not revocable, unknown refused), rotate (new route, old revoked,
@@ -114,6 +115,25 @@
 
 ### Fixed
 
+- **One builder for links & QR — the door is chosen, not implied.** **Links & QR** is now one builder: first
+  **Where it opens** (two radio choices with the address spelled out — **Tailnet** `https://<hostname>` or
+  **OpenTunnel** `https://<route>.<id>`; one is disabled with its reason while that door is off), then **What it
+  is** — **Sign-in link** (a person: *You (the owner)* or any person, one use 10 minutes), **Invite someone new**
+  (who it is for + role), or **Invite link from Share** (paste a Share invite link). The result is captioned with
+  both: e.g. *Sign-in link for Member (Real Name) · opens on OpenTunnel*. So a Tailnet link/QR and an OpenTunnel
+  link/QR are never confused, and you pick the door before pressing the button. The door box no longer has its
+  own sign-in/invite controls (one hint points to Links & QR); **People** keeps who's who and **Remove person**
+  (its per-row "Sign-in link" button is gone — sign-in links are made in Links & QR with their door picked).
+  New control-tick methods `signInLink({ via, person? })` and `inviteNewLink({ via, intendedFor, role? })`, and
+  agent tools `signin-link` and `invite-new`. `login-link` now makes the same device-link sign-in link at the
+  tailnet address (revocable, replacing the old owner-provider link). New `LinkVia` contract value.
+- **Revoke on the ledger rows.** Every live **Revoke**-able link has a **Revoke** button on its ledger row: an
+  OpenTunnel link route (the route dies at once), a tailnet/funnel sign-in link (the person's unused device link
+  is forgotten, owner included — its token stops working), or the tailcat bridge row (the bridge stops). Rows that
+  are managed elsewhere say where: the open door's address (*stop or rotate it in Ways in*) and Share invites
+  (*revoke it in Share*). New control-tick method `revokeLink({ link })` (answers the row as it stands,
+  `revoked`) and agent tool `revoke-link`; the door's link list uses it too. Revoked non-tunnel links are kept in
+  the door's revocation list (no document format change).
 - **The access thing is Admin's alone.** Its `read` tick was `atLeast: viewer`, so any person with a role at the Pi
   — a Viewer or Participant who joined through the door, say — saw **Tailscale access** in their sidebar and could
   read its state: the MagicDNS name, the tailnet, the funnel state, the Public address and the whole **tailnet

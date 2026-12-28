@@ -19,6 +19,7 @@ import {
 	type LedgerEntryData,
 	type LinkId,
 	SignInRecovery,
+	type StatusData,
 	type TunnelStateData,
 	type WhoRowData,
 } from "../contract.ts";
@@ -269,7 +270,7 @@ it("a link on its own OpenTunnel route: rewritten onto it, recorded as invite (o
 		assert.match(route, /^[0-9a-f]{16}$/);
 		assert.notEqual(route, doorRoute, "a link gets a route of its own");
 		assert.equal(path.hostname, `${route}.${FAKE_HOST}`);
-		assert.equal(made.hostname, FAKE_HOST);
+		assert.equal(made.hostname, `${route}.${FAKE_HOST}`, "the hostname answers the host the link opens at");
 		assert.equal(`${path.pathname}${path.search}${path.hash}`, "/_pi-roam/invite/abc?x=1#frag", "the link's path is kept");
 		assert.ok(made.svg.includes("<svg"));
 		// Both routes are served at this Pi's port.
@@ -440,7 +441,7 @@ it("a sign-in link at the door for the owner (or a person) redeems as them, and 
 		assert.equal(parsed.hostname, `${doorRoute}.${FAKE_HOST}`, "the link opens at the door's own address (same origin as the door)");
 		assert.equal(parsed.pathname, "/_pi-roam/sign-in/link/");
 		assert.ok(token.startsWith(`${ownerPrincipal.person}.`), "the device link bears the owner's person");
-		assert.equal(mine.hostname, FAKE_HOST);
+		assert.equal(mine.hostname, `${doorRoute}.${FAKE_HOST}`);
 		assert.ok(mine.svg.includes("<svg"));
 		// The ledger: owner-login on the opentunnel door, origin the tunnel's host only (never the door's route).
 		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
@@ -556,6 +557,164 @@ it("invites a new person (Guest): a Pi invite on its own door route, one use, th
 		assert.equal(again.status, 403, "a one-use invite is spent by its first redemption");
 
 		await access.tunnelStop!({}, context);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("signInLink on the tailnet: owner-login and recovery at https://<hostname>, each revoked by forgetting the device link", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const status = (await access.refresh!({}, context)) as StatusData;
+		if (status.hostname === "") {
+			// No Tailscale on this machine: the tailnet door refuses with its reason rather than making a broken link.
+			await assert.rejects(access.signInLink!({ via: "tailnet" }, context), /tailnet hostname/);
+			await assert.rejects(access.inviteNewLink!({ via: "tailnet", intendedFor: "Guest" }, context), /tailnet hostname/);
+			return;
+		}
+		const origin = `https://${status.hostname}`;
+		const ownerPrincipal = await owner(server, context);
+		const mine = (await access.signInLink!({ via: "tailnet" }, context)) as {
+			url: string;
+			hostname: string;
+			svg: string;
+		};
+		assert.ok(mine.url.startsWith(`${origin}/_pi-roam/sign-in/link/#${ownerPrincipal.person}.`));
+		assert.equal(mine.hostname, status.hostname);
+		assert.ok(mine.svg.includes("<svg"));
+		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const ownerRow = rows[0];
+		assert.equal(ownerRow.purpose, "owner-login");
+		assert.equal(ownerRow.person, ownerPrincipal.person);
+		assert.equal(ownerRow.origin, origin);
+		assert.equal(ownerRow.channel, status.funnelOn ? "funnel" : "tailnet");
+		assert.equal(ownerRow.state, "live");
+		// Revoking the owner's sign-in link forgets the owner's device link: its token no longer signs anyone in.
+		const ownerToken = new URL(mine.url).hash.slice(1);
+		const ownerRevoked = (await access.revokeLink!({ link: ownerRow.link }, context)) as LedgerEntryData;
+		assert.equal(ownerRevoked.state, "revoked");
+		const ownerRedeem = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/link/`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token: ownerToken }),
+		});
+		assert.equal(ownerRedeem.status, 403, "the forgotten owner device link no longer signs anyone in");
+
+		// A recovery sign-in link for a person, its ledger row on this door, revoked by forgetting the device link.
+		const member = await person(server, { name: "Member" }, context);
+		const theirs = (await access.signInLink!({ via: "tailnet", person: member.person }, context)) as { url: string };
+		const token = new URL(theirs.url).hash.slice(1);
+		assert.ok(token.startsWith(`${member.person}.`));
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const row = rows.find((entry) => entry.purpose === "recovery" && entry.person === member.person)!;
+		assert.equal(row.origin, origin);
+		assert.equal(row.state, "live");
+		const revoked = (await access.revokeLink!({ link: row.link }, context)) as LedgerEntryData;
+		assert.equal(revoked.state, "revoked");
+		const redeem = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/link/`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token }),
+		});
+		assert.equal(redeem.status, 403, "the forgotten device link no longer signs anyone in");
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.find((entry) => entry.link === row.link)!.state, "revoked");
+		await assert.rejects(access.revokeLink!({ link: row.link }, context), /not live/);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("inviteNewLink on the tailnet: a Pi invite at https://<hostname> lasting 7 days; a Share invite row is not revoked here", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const status = (await access.refresh!({}, context)) as StatusData;
+		if (status.hostname === "") return;
+		const origin = `https://${status.hostname}`;
+		const made = (await access.inviteNewLink!({ via: "tailnet", intendedFor: "Guest", role: "viewer" }, context)) as {
+			url: string;
+			hostname: string;
+		};
+		const u = new URL(made.url);
+		assert.equal(u.origin, origin);
+		assert.equal(u.pathname, "/_pi-roam/invite/");
+		assert.equal(made.hostname, status.hostname);
+		const token = u.hash.slice(1);
+		assert.ok(token.includes("."), "the invite's token is <invite>.<secret>");
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const row = rows[0];
+		assert.equal(row.purpose, "invite");
+		assert.equal(row.channel, status.funnelOn ? "funnel" : "tailnet");
+		assert.equal(row.intendedFor, "Guest");
+		assert.equal(row.origin, origin);
+		assert.ok(row.expiresAt !== null && row.expiresAt > Date.now() + 6 * 86400_000, "a tailnet invite lasts 7 days");
+		await assert.rejects(access.revokeLink!({ link: row.link }, context), /Share/);
+		const redeem = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/invite/`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token, name: "Guest" }),
+		});
+		assert.equal(redeem.status, 200);
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("revokeLink: an OpenTunnel link route dies at once, a route's owner sign-in link too, the door's own row is refused, the bridge row stops the bridge", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		await access.tunnelStart!({ duration: "30m" }, context);
+		const made = (await access.tunnelLink!(
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/abc", intendedFor: "Bob" },
+			context,
+		)) as { url: string };
+		const route = routeOf(made.url);
+		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const invite = rows.find((entry) => entry.purpose === "invite")!;
+		const revoked = (await access.revokeLink!({ link: invite.link }, context)) as LedgerEntryData;
+		assert.equal(revoked.state, "revoked");
+		assert.ok(!readFileSync(routesFile(), "utf8").includes(`${route} =`), "the route dies at once");
+		// The door's own row: rotate or stop it, not a plain revoke.
+		const doorRow = rows.find((entry) => entry.purpose === "door")!;
+		await assert.rejects(access.revokeLink!({ link: doorRow.link }, context), /door's own address/);
+		// A sign-in link at the door's own address (not a route of its own): revoking it forgets the device link.
+		const signIn = (await access.tunnelSignIn!({}, context)) as { url: string };
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const ownerRow = rows.find((entry) => entry.purpose === "owner-login")!;
+		assert.equal(((await access.revokeLink!({ link: ownerRow.link }, context)) as LedgerEntryData).state, "revoked");
+		const ownerRedeem = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/link/`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token: new URL(signIn.url).hash.slice(1) }),
+		});
+		assert.equal(ownerRedeem.status, 403, "the revoked sign-in link no longer signs anyone in");
+		await access.tunnelStop!({}, context);
+
+		// The tailcat bridge's ledger row: revoking it stops the bridge.
+		const fakeTailcat = join(DIR, "tailcat");
+		writeFileSync(
+			fakeTailcat,
+			'#!/bin/sh\necho "{\\"listenAddr\\":\\"tcFAKE$$\\"}"\necho "[peer] allowed key=nodekey:fake" >&2\ni=0\nwhile [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done\n',
+			{ mode: 0o755 },
+		);
+		const before = process.env.TAILCAT_BIN;
+		process.env.TAILCAT_BIN = fakeTailcat;
+		try {
+			await access.bridgeStart!({ duration: "30m", intendedFor: "Bridge test" }, context);
+			rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+			const bridgeRow = rows.find((entry) => entry.purpose === "bridge")!;
+			assert.equal(bridgeRow.state, "live");
+			const off = (await access.revokeLink!({ link: bridgeRow.link }, context)) as LedgerEntryData;
+			assert.equal(off.state, "revoked");
+			const bridge = (await access.bridge!({}, context)) as { on: boolean };
+			assert.equal(bridge.on, false, "revoking the bridge's ledger row stops the bridge");
+		} finally {
+			if (before === undefined) delete process.env.TAILCAT_BIN;
+			else process.env.TAILCAT_BIN = before;
+		}
 	} finally {
 		await server.close(context);
 	}

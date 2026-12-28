@@ -227,6 +227,10 @@ export type TunnelStateData = Static<typeof TunnelState>;
 export const InviteRole = oneOf("viewer", "participant", "editor", "admin");
 export type InviteRole = Static<typeof InviteRole>;
 
+/** Where a link made here opens: the tailnet (`https://<hostname>`, Serve) or the OpenTunnel door's own address. */
+export const LinkVia = oneOf("tailnet", "opentunnel");
+export type LinkVia = Static<typeof LinkVia>;
+
 /** A funnel duration: `30m`, `2h`, `8h`; at most 30 days. */
 export const Duration = str({ min: 2, max: 9, pattern: "^[1-9][0-9]*[smhd]$" });
 
@@ -335,6 +339,29 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * on the `opentunnel` door (origin the tunnel's host only, never the route).
 		 */
 		tunnelInvite: method(obj({ intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }), LinkAnswer),
+		/**
+		 * A one-time sign-in link (10 minutes) for `person` (the owner by default) at the door `via`: the tailnet's
+		 * address (`https://<hostname>`) or the open OpenTunnel door's own address — opening it signs that browser in as
+		 * them there (Pi Roam's device link, through `DeviceLinks`). Recorded in the ledger bound to that person:
+		 * `owner-login` for the owner, `recovery` for another person; channel `opentunnel` at the door (origin the
+		 * tunnel's host only), else the tailnet's (`funnel` while the funnel is open). With its QR code.
+		 */
+		signInLink: method(obj({ via: LinkVia, person: opt(PersonId) }), LinkAnswer),
+		/**
+		 * A NEW person's invite at the door `via`: Pi Roam's own one-use invite link to this Pi (role at this Pi, note
+		 * = `intendedFor`), rewritten onto the chosen address — a fresh random OpenTunnel route (expiring when the door
+		 * closes) or the tailnet address (lasting 7 days) — with its QR code. Whoever opens it gives their name, joins
+		 * with the role and is signed in there. Recorded in the ledger as `invite` on that door (for OpenTunnel: the
+		 * tunnel's host only, never the route).
+		 */
+		inviteNewLink: method(obj({ via: LinkVia, intendedFor: str({ min: 1, max: 300 }), role: opt(InviteRole) }), LinkAnswer),
+		/**
+		 * Revokes a live link by its ledger row and answers the row as it now stands (`revoked`): an OpenTunnel link
+		 * route (its route dies at once), a tailnet/funnel recovery sign-in link (the person's unused device link is
+		 * forgotten), or a tailcat bridge row (the bridge stops). Not the open door's own address (rotate or stop it in
+		 * Ways in), not an owner sign-in link (10 minutes; a new one replaces it), not a Share invite (revoke it in Share).
+		 */
+		revokeLink: method(obj({ link: LinkId }), LedgerEntry),
 		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
 		tunnelInstall: method(obj({}), TunnelState),
 	},
@@ -372,6 +399,9 @@ export const AccessKind = roamPlugin.thing("access", {
 				"tunnelRevoke",
 				"tunnelSignIn",
 				"tunnelInvite",
+				"signInLink",
+				"inviteNewLink",
+				"revokeLink",
 				"tunnelInstall",
 			],
 		},
