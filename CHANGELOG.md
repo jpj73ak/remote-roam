@@ -115,7 +115,8 @@
 
 ### Fixed
 
-- **Extending the open door.** The door's box has its closing time and **30 min more · 2 h more · 8 h more**: the
+- **Extending the open door.** The door's **Ways in** row (between **New address** and **Stop OpenTunnel**) has
+  **+30m · +2h · +8h**: the
   address, its routes and the access log keep as they stand, the closing time moves out (at most 30 days ahead),
   the timer re-arms, and the ledger rows that follow the door — its own `door` row and its live links — move with
   it. Refused when the door is not open. New control-tick `tunnelExtend({ duration })`, the `opentunnel` tool's

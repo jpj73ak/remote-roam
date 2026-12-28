@@ -1249,6 +1249,30 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 								<Button
 									hierarchy="secondary"
 									pending={tunnelAction.pending}
+									onClick={() => void extendTunnelNow("30m")}
+									aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore30m"))}
+								>
+									{t("tunnelMore30m")}
+								</Button>
+								<Button
+									hierarchy="secondary"
+									pending={tunnelAction.pending}
+									onClick={() => void extendTunnelNow("2h")}
+									aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore2h"))}
+								>
+									{t("tunnelMore2h")}
+								</Button>
+								<Button
+									hierarchy="secondary"
+									pending={tunnelAction.pending}
+									onClick={() => void extendTunnelNow("8h")}
+									aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore8h"))}
+								>
+									{t("tunnelMore8h")}
+								</Button>
+								<Button
+									hierarchy="secondary"
+									pending={tunnelAction.pending}
 									onClick={() => void stopTunnelNow()}
 								>
 									{t("tunnelStop")}
@@ -1570,40 +1594,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											dangerouslySetInnerHTML={{ __html: tunnel.svg }}
 										/>
 										<span style={MUTED}>{t("tunnelNote")}</span>
-										<Row gap={8}>
-											<span style={MUTED}>
-												{t("tunnelClosesAt").replace(
-													"{when}",
-													tunnel.expiresAt === null
-														? ""
-														: new Date(tunnel.expiresAt).toLocaleTimeString([], {
-																hour: "2-digit",
-																minute: "2-digit",
-															}),
-												)}
-											</span>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void extendTunnelNow("30m")}
-											>
-												{t("tunnelMore30m")}
-											</Button>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void extendTunnelNow("2h")}
-											>
-												{t("tunnelMore2h")}
-											</Button>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void extendTunnelNow("8h")}
-											>
-												{t("tunnelMore8h")}
-											</Button>
-										</Row>
 										<span style={MUTED}>{t("tunnelMakeInLinks")}</span>
 										<span style={MUTED}>{t("tunnelLinks")}</span>
 										{tunnel.links.length === 0 ? (
