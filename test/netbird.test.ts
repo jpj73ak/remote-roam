@@ -427,7 +427,9 @@ it("a setup key: one-off, named Pi — <who>, 7 days; the plain key answered onc
 		assert.ok(!text.includes(TOKEN), "the token is never kept in the ledger");
 
 		// A second mint with days: 2 asks for two days (one day is NetBird's own floor).
-		const short = (await access.netbirdSetupKey!({ intendedFor: "Bob", days: 2 }, context)) as { expiresAt: number };
+		const short = (await access.netbirdSetupKey!({ intendedFor: "Guest", days: 2 }, context)) as {
+			expiresAt: number;
+		};
 		const second = standin.requests.filter((one) => one.method === "POST" && one.path === "/api/setup-keys").at(-1)!
 			.body as Record<string, unknown>;
 		assert.equal(second.expires_in, 2 * 86_400);

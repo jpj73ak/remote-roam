@@ -352,7 +352,7 @@ it("extending the door moves its closing time out: the door and its live link ro
 		const started = (await access.tunnelStart!({ duration: "30m", intendedFor: "Ann" }, context)) as TunnelStateData;
 		assert.ok(started.expiresAt !== null);
 		const made = (await access.tunnelLink!(
-			{ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Bob" },
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Guest" },
 			context,
 		)) as { url: string };
 		const before = made.url;
@@ -411,7 +411,7 @@ it("stopping the door closes it now: the service stops, the routes go, and its l
 	try {
 		const access = await accessOf(server);
 		await access.tunnelStart!({ duration: "30m", intendedFor: "Ann" }, context);
-		await access.tunnelLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Bob" }, context);
+		await access.tunnelLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Guest" }, context);
 		assert.ok(existsSync(socketFile()), "the stand-in daemon is running");
 
 		const stopped = (await access.tunnelStop!({}, context)) as TunnelStateData;
@@ -858,7 +858,7 @@ it("revokeLink: an OpenTunnel link route dies at once, a route's owner sign-in l
 		const access = await accessOf(server);
 		await access.tunnelStart!({ duration: "30m" }, context);
 		const made = (await access.tunnelLink!(
-			{ url: "http://127.0.0.1:3000/_pi-roam/invite/abc", intendedFor: "Bob" },
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/abc", intendedFor: "Guest" },
 			context,
 		)) as { url: string };
 		const route = routeOf(made.url);
