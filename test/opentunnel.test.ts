@@ -349,7 +349,10 @@ it("extending the door moves its closing time out: the door and its live link ro
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {
 		const access = await accessOf(server);
-		const started = (await access.tunnelStart!({ duration: "30m", intendedFor: "Ann" }, context)) as TunnelStateData;
+		const started = (await access.tunnelStart!(
+			{ duration: "30m", intendedFor: "Guest" },
+			context,
+		)) as TunnelStateData;
 		assert.ok(started.expiresAt !== null);
 		const made = (await access.tunnelLink!(
 			{ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Guest" },
@@ -387,7 +390,7 @@ it("rotating the door puts it on a fresh route, revoking the old one (its ledger
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {
 		const access = await accessOf(server);
-		const started = (await access.tunnelStart!({ duration: "8h", intendedFor: "Ann" }, context)) as TunnelStateData;
+		const started = (await access.tunnelStart!({ duration: "8h", intendedFor: "Guest" }, context)) as TunnelStateData;
 		const firstRoute = routeOf(started.url);
 
 		const rotated = (await access.tunnelRotate!({}, context)) as TunnelStateData;
@@ -404,7 +407,7 @@ it("rotating the door puts it on a fresh route, revoking the old one (its ledger
 		const doors = rows.filter((entry) => entry.purpose === "door");
 		assert.equal(doors.length, 2);
 		assert.equal(doors[0].state, "live", "the newer door row is live");
-		assert.equal(doors[0].intendedFor, "Ann", "the name carries over to the new address");
+		assert.equal(doors[0].intendedFor, "Guest", "the name carries over to the new address");
 		assert.equal(doors[1].state, "revoked", "the old door row is revoked");
 		assert.equal(doors[0].origin, `https://${FAKE_HOST}`);
 
@@ -418,7 +421,7 @@ it("stopping the door closes it now: the service stops, the routes go, and its l
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {
 		const access = await accessOf(server);
-		await access.tunnelStart!({ duration: "30m", intendedFor: "Ann" }, context);
+		await access.tunnelStart!({ duration: "30m", intendedFor: "Guest" }, context);
 		await access.tunnelLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "Guest" }, context);
 		assert.ok(existsSync(socketFile()), "the stand-in daemon is running");
 
@@ -471,7 +474,7 @@ it("the door closes of itself at its time (the dead-man's switch): the service s
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {
 		const access = await accessOf(server);
-		const started = (await access.tunnelStart!({ duration: "2s", intendedFor: "Ann" }, context)) as TunnelStateData;
+		const started = (await access.tunnelStart!({ duration: "2s", intendedFor: "Guest" }, context)) as TunnelStateData;
 		assert.equal(started.on, true);
 		await sleep(2600);
 		const after = (await access.tunnel!({}, context)) as TunnelStateData;
