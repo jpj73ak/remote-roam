@@ -423,6 +423,16 @@ const STATE_WORDS = {
 	revoked: "ledgerStateRevoked",
 } as const;
 
+/** How long a sign-in link lasts: 10 minutes (Pi Roam's own default) or a time of the owner's choosing. */
+const SIGN_IN_DURATIONS = [
+	{ value: "10m", key: "signInDuration10m", ms: 10 * 60_000 },
+	{ value: "30m", key: "signInDuration30m", ms: 30 * 60_000 },
+	{ value: "1h", key: "signInDuration1h", ms: 60 * 60_000 },
+	{ value: "2h", key: "signInDuration2h", ms: 2 * 60 * 60_000 },
+	{ value: "8h", key: "signInDuration8h", ms: 8 * 60 * 60_000 },
+	{ value: "24h", key: "signInDuration24h", ms: 24 * 60 * 60_000 },
+] as const;
+
 /** When something in the ledger happened, short ("27 Dec, 22:10"). */
 function whenOf(ms: number): string {
 	return new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -2226,6 +2236,7 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 	const [viaChoice, setViaChoice] = useState<LinkVia | "netbird" | undefined>(undefined);
 	const [kind, setKind] = useState<"signin" | "invite-new" | "invite-url" | "setup-key">("signin");
 	const [signWho, setSignWho] = useState("");
+	const [signDuration, setSignDuration] = useState<string>("10m");
 	const [inviteUrl, setInviteUrl] = useState("");
 	const [inviteFor, setInviteFor] = useState("");
 	const [invitePerson, setInvitePerson] = useState("");
@@ -2361,6 +2372,10 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 		: via === "opentunnel"
 			? tunnelOn
 			: tailnetOn;
+	// The chosen sign-in time, and when the open OpenTunnel door closes sooner than it: the link ends with it.
+	const signDurationMs = SIGN_IN_DURATIONS.find((choice) => choice.value === signDuration)?.ms ?? 0;
+	const doorClosesAt = via === "opentunnel" && tunnel?.on === true ? (tunnel.expiresAt ?? null) : null;
+	const signCappedAt = doorClosesAt !== null && doorClosesAt - Date.now() < signDurationMs ? doorClosesAt : null;
 	const viaWord = (choice: LinkVia) =>
 		choice === "opentunnel" ? t("viaOpenTunnel") : choice === "netbird" ? t("netbirdVia") : t("viaTailnet");
 	const showMade = (what: string, who: string, data: LinkData) =>
@@ -2378,7 +2393,14 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 					? picked.name
 					: `${picked.alias} (${picked.name})`;
 		const answer = await link.run((ctx) =>
-			control.signInLink({ via, ...(signWho === "" ? {} : { person: signWho as PersonId }) }, ctx),
+			control.signInLink(
+				{
+					via,
+					...(signWho === "" ? {} : { person: signWho as PersonId }),
+					...(signDuration === "10m" ? {} : { duration: signDuration }),
+				},
+				ctx,
+			),
 		);
 		if (answer.kind === "done") {
 			showMade(t("kindSignIn"), who, answer.value);
@@ -2553,32 +2575,50 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 					))}
 				</Row>
 				{kind === "signin" && (
-					<Row gap={8}>
-						<select
-							value={signWho}
-							onChange={(event) => setSignWho(event.target.value)}
-							aria-label={t("signInWho")}
-							style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
-						>
-							<option value="">{t("signInOwner")}</option>
-							{people
-								.filter((row) => !row.owner)
-								.map((row) => (
-									<option key={row.person} value={row.person}>
-										{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+					<>
+						<Row gap={8}>
+							<select
+								value={signWho}
+								onChange={(event) => setSignWho(event.target.value)}
+								aria-label={t("signInWho")}
+								style={{ ...SURFACE, minWidth: 0, flex: "0 1 200px" }}
+							>
+								<option value="">{t("signInOwner")}</option>
+								{people
+									.filter((row) => !row.owner)
+									.map((row) => (
+										<option key={row.person} value={row.person}>
+											{row.alias === "" ? row.name : `${row.alias} (${row.name})`}
+										</option>
+									))}
+							</select>
+							<span style={MUTED}>{t("signInValidFor")}</span>
+							<select
+								value={signDuration}
+								onChange={(event) => setSignDuration(event.target.value)}
+								aria-label={t("signInValidFor")}
+								style={{ ...SURFACE, minWidth: 0 }}
+							>
+								{SIGN_IN_DURATIONS.map((choice) => (
+									<option key={choice.value} value={choice.value}>
+										{t(choice.key)}
 									</option>
 								))}
-						</select>
-						<Button
-							hierarchy="secondary"
-							pending={link.pending}
-							disabled={!viaOn}
-							onClick={() => void makeSignIn()}
-						>
-							{t("signInMake")}
-						</Button>
-						<span style={MUTED}>{t("signInHint")}</span>
-					</Row>
+							</select>
+							<Button
+								hierarchy="secondary"
+								pending={link.pending}
+								disabled={!viaOn}
+								onClick={() => void makeSignIn()}
+							>
+								{t("signInMake")}
+							</Button>
+							<span style={MUTED}>{t("signInHint")}</span>
+						</Row>
+						{signCappedAt !== null && (
+							<span style={MUTED}>{t("signInDoorCap").replace("{when}", whenOf(signCappedAt))}</span>
+						)}
+					</>
 				)}
 				{kind === "invite-new" && (
 					<Row gap={8}>

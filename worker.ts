@@ -517,20 +517,27 @@ function openTunnelSignIn() {
 	return defineTool({
 		name: "opentunnel-signin",
 		description:
-			"A one-time sign-in link (10 minutes) at the open OpenTunnel door's own address, for `person` (the owner by " +
-			"default): the door only shows Pi Roam's signed-out page until a browser is signed in there — opening this " +
-			"link on a device signs that browser in as them through the door. Minted through Pi Roam's own device " +
-			"links (as recovery links are), recorded in the ledger — `owner-login` for the owner, `recovery` for " +
-			"another person, channel `opentunnel`, origin the tunnel's host (never its random route) — and answered " +
-			"with a scannable QR code. Answers `{ url, hostname, qr, svg }`.",
-		parameters: obj({ person: opt(PersonId) }),
+			"A one-time sign-in link at the open OpenTunnel door's own address, for `person` (the owner by " +
+			"default), lasting `duration` (`30m`, `2h`, `8h`, at most `30d`; 10 minutes by default, and never past " +
+			"the door's closing time): the door only shows Pi Roam's signed-out page until a browser is signed in " +
+			"there — opening this link on a device signs that browser in as them through the door. Minted through " +
+			"Pi Roam's own device links (10 minutes) or the plugin's own longer-lived links, recorded in the ledger — " +
+			"`owner-login` for the owner, `recovery` for another person, channel `opentunnel`, origin the tunnel's " +
+			"host (never its random route) — and answered with a scannable QR code. Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({ person: opt(PersonId), duration: opt(Duration) }),
 		structuredOutputSchema: LinkAnswer,
-		execute: async ({ person }, _api, context) =>
+		execute: async ({ person, duration }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
-					return await ref.tunnelSignIn!({ ...(person === undefined ? {} : { person }) }, ctx);
+					return await ref.tunnelSignIn!(
+						{
+							...(person === undefined ? {} : { person }),
+							...(duration === undefined ? {} : { duration }),
+						},
+						ctx,
+					);
 				}, context),
 			),
 	});
@@ -566,19 +573,28 @@ function signInLink() {
 	return defineTool({
 		name: "signin-link",
 		description:
-			"Makes a one-time sign-in link (10 minutes) at the door `via`: `tailnet` (this Pi's `https://<hostname>` " +
-			"address) or `opentunnel` (the open OpenTunnel door's own address), for `person` (the owner by default). " +
-			"Opening it on a device signs that browser in as them there. Recorded in the ledger — `owner-login` for " +
-			"the owner, `recovery` for another person, on that door's channel (for OpenTunnel the tunnel's host only, " +
-			"never its route). Answers `{ url, hostname, qr, svg }`.",
-		parameters: obj({ via: LinkVia, person: opt(PersonId) }),
+			"Makes a one-time sign-in link at the door `via`: `tailnet` (this Pi's `https://<hostname>` " +
+			"address), `opentunnel` (the open OpenTunnel door's own address) or `netbird` (the open NetBird door's " +
+			"own address), for `person` (the owner by default), lasting `duration` (`30m`, `2h`, `8h`, at most `30d`; " +
+			"10 minutes by default, and at the open OpenTunnel door never past the door's closing time). Opening it " +
+			"on a device signs that browser in as them there. Recorded in the ledger — `owner-login` for the owner, " +
+			"`recovery` for another person, on that door's channel (for OpenTunnel the tunnel's host only, never its " +
+			"route). Answers `{ url, hostname, qr, svg }`.",
+		parameters: obj({ via: LinkVia, person: opt(PersonId), duration: opt(Duration) }),
 		structuredOutputSchema: LinkAnswer,
-		execute: async ({ via, person }, _api, context) =>
+		execute: async ({ via, person, duration }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
-					return await ref.signInLink!({ via, ...(person === undefined ? {} : { person }) }, ctx);
+					return await ref.signInLink!(
+						{
+							via,
+							...(person === undefined ? {} : { person }),
+							...(duration === undefined ? {} : { duration }),
+						},
+						ctx,
+					);
 				}, context),
 			),
 	});

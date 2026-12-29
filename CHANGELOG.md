@@ -1,3 +1,16 @@
+## [Unreleased]
+
+### Added
+
+- **A sign-in link's time is chosen.** Links & QR's **Sign-in link** gains a **Valid for** selector — 10 minutes
+  (the default, Pi Roam's own one-use device link), 30 minutes, 1, 2, 8 or 24 hours; on an open OpenTunnel door
+  the link never outlasts the door, and a note says when the door closes sooner. Longer or shorter times are
+  the plugin's own one-use sign-in links (`/_pi-roam/sign-in/remote.roam.link/`, a `SignInProviders` provider
+  redeeming through Pi Roam's `SignInFlow`, the secret kept only as its hash), recorded in the ledger and
+  revocable as before; a newer link of either kind replaces the person's earlier one, and a removed person's
+  links go with them. `signInLink` and `tunnelSignIn` (and the `signin-link` / `opentunnel-signin` tools) take
+  an optional `duration`.
+
 ## [0.1.0] — 2026-12-28
 
 ### Changed

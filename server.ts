@@ -7,6 +7,7 @@ import {
 	BACKGROUND_CONTEXT,
 	type Ctx,
 	defineFacet,
+	type EpochMs,
 	epochOf,
 	type PersonId,
 	PI_WORKSPACE,
@@ -101,6 +102,7 @@ import {
 } from "./opentunnel.ts";
 import { DeviceLinks, deviceLinkUrl } from "./own.server.ts";
 import { roamPlugin } from "./plugin.ts";
+import { longerSignInUrl, SignInLinks, serveSignInLinks } from "./signin.ts";
 import { AccessStore, serveStore } from "./store.ts";
 import {
 	durationMs,
@@ -1113,25 +1115,39 @@ async function openTunnelLedgerOf(
 }
 
 /**
- * A one-time sign-in link (10 minutes) at the open door's own address for `person` (the owner by default): the door
- * only shows Pi Roam's signed-out page until a browser is signed in there, and this is how it gets signed in — a
- * device link through Pi Roam's own `DeviceLinks` store (as the recovery links are), recorded in the ledger as
- * `owner-login` for the owner or `recovery` for another person, on the `opentunnel` door with the tunnel's host as
- * the origin (never its random route). Answers the URL, its host and its QR code.
+ * A one-time sign-in link at the open door's own address for `person` (the owner by default): the door only shows Pi
+ * Roam's signed-out page until a browser is signed in there, and this is how it gets signed in. `duration` is as
+ * `signInAtVia` takes it. Recorded in the ledger as `owner-login` for the owner or `recovery` for another person, on the
+ * `opentunnel` door with the tunnel's host as the origin (never its random route). Answers the URL, its host and its QR
+ * code.
  */
-async function tunnelSignInNow(person: PersonId | undefined, ctx: Ctx<PiRoamPrincipal>): Promise<LinkData> {
-	return await signInAtVia("opentunnel", person, ctx);
+async function tunnelSignInNow(
+	person: PersonId | undefined,
+	ctx: Ctx<PiRoamPrincipal>,
+	duration?: string,
+): Promise<LinkData> {
+	return await signInAtVia("opentunnel", person, ctx, duration);
 }
 
 /**
- * A one-time sign-in link (10 minutes) for `person` (the owner by default) at the door `via`: the tailnet's address
- * or the open door's own address. A device link through Pi Roam's own `DeviceLinks` store (as the recovery links
- * are); recorded in the ledger as `owner-login` for the owner or `recovery` for another person, on that door's
- * channel, origin the tunnel's host only for OpenTunnel (never its route). Answers the URL, its host and its QR.
+ * A one-time sign-in link for `person` (the owner by default) at the door `via`: the tailnet's address or the open
+ * door's own address. Without `duration` (or with `"10m"` left to Pi Roam's default) it is a device link through Pi
+ * Roam's own `DeviceLinks` store (as the recovery links are), lasting Pi Roam's 10 minutes. Any other duration (any
+ * valid `duration`, up to 30 days; at the open OpenTunnel door, never past the door's closing time) is one of this
+ * plugin's own longer-lived sign-in links. Recorded in the ledger as `owner-login` for the owner or `recovery` for
+ * another person, on that door's channel, origin the tunnel's host only for OpenTunnel (never its route). Answers the
+ * URL, its host and its QR.
  */
-async function signInAtVia(via: LinkVia, person: PersonId | undefined, ctx: Ctx<PiRoamPrincipal>): Promise<LinkData> {
+async function signInAtVia(
+	via: LinkVia,
+	person: PersonId | undefined,
+	ctx: Ctx<PiRoamPrincipal>,
+	duration?: string,
+): Promise<LinkData> {
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
+	const ms = duration === undefined ? undefined : durationMs(duration);
+	if (duration !== undefined && ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
 	const door = await linkDoor(via, ctx);
 	const people = await ctx.get(People, {});
 	const owner = await people.owner({}, ctx);
@@ -1139,8 +1155,24 @@ async function signInAtVia(via: LinkVia, person: PersonId | undefined, ctx: Ctx<
 	const known = await people.named({ person: wanted }, ctx);
 	if (known === null) throw new Error("That person is no longer in this Pi.");
 	const links = await ctx.get(DeviceLinks, {});
-	const { token, expiresAt } = await links.mint({ person: known.person }, ctx);
-	const url = deviceLinkUrl(door.origin, token);
+	const longer = await ctx.get(SignInLinks, {});
+	let token: string;
+	let expiresAt: EpochMs;
+	let url: string;
+	if (ms === undefined) {
+		// Pi Roam's own device link, 10 minutes. A longer-lived link the person still had is put out of use.
+		await longer.forget({ persons: [known.person] }, ctx);
+		({ token, expiresAt } = await links.mint({ person: known.person }, ctx));
+		url = deviceLinkUrl(door.origin, token);
+	} else {
+		// A duration of our own (at the OpenTunnel door, never past the door's closing time): our own one-use link.
+		const now = Date.now();
+		const until = door.tunnel === undefined ? now + ms : Math.min(now + ms, door.tunnel.expiresAt);
+		if (until <= now) throw new Error("The open door is closing: start it again first.");
+		await links.forget({ persons: [known.person] }, ctx);
+		({ token, expiresAt } = await longer.mint({ person: known.person, expiresAt: epochOf(until) }, ctx));
+		url = longerSignInUrl(door.origin, token);
+	}
 	const codes = await qrOf(url);
 	const alias = (await (await ctx.get(WhoStore, {})).of({ person: known.person }, ctx)).alias;
 	const theOwner = String(known.person) === String(owner.person);
@@ -1298,9 +1330,12 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 		return withState(row, now, now);
 	}
 	if ((row.purpose === "recovery" || row.purpose === "owner-login") && row.person !== null) {
-		// A sign-in link (a device link for that person, or the owner): forgetting it kills its unused link at once.
+		// A sign-in link (a device link for that person, or the owner; or one of our own longer-lived links):
+		// forgetting their unused links in both stores kills whichever one this row minted at once.
 		const links = await ctx.get(DeviceLinks, {});
 		await links.forget({ persons: [row.person] }, ctx);
+		const longer = await ctx.get(SignInLinks, {});
+		await longer.forget({ persons: [row.person] }, ctx);
 		const state = await io.read(ctx);
 		const list = [...state.revoked];
 		addRevoked(list, [{ link, route: "" }], now);
@@ -1637,6 +1672,7 @@ export default defineFacet((host) => {
 	serveLedger(host);
 	serveWho(host);
 	serveTunnelStore(host);
+	serveSignInLinks(host);
 	// The NetBird door's own object: its admitted host (a contribution of its own, as the tunnel store's routes are
 	// the opentunnel-io object's), and the load-time reconcile that opens a door a restart closed.
 	serveNetbirdDoorStore(host, async (ctx) => {
@@ -2003,10 +2039,10 @@ export default defineFacet((host) => {
 						ctx,
 					),
 				tunnelRevoke: async ({ link }, ctx) => tunnelRevokeNow(link, ctx),
-				tunnelSignIn: async ({ person }, ctx) => tunnelSignInNow(person, ctx),
+				tunnelSignIn: async ({ person, duration }, ctx) => tunnelSignInNow(person, ctx, duration),
 				tunnelInvite: async ({ intendedFor, role }, ctx) =>
 					tunnelInviteNow({ intendedFor, ...(role === undefined ? {} : { role }) }, ctx),
-				signInLink: async ({ via, person }, ctx) => signInAtVia(via, person, ctx),
+				signInLink: async ({ via, person, duration }, ctx) => signInAtVia(via, person, ctx, duration),
 				inviteNewLink: async ({ via, intendedFor, role }, ctx) => inviteNewAtVia(via, intendedFor, role, ctx),
 				revokeLink: async ({ link }, ctx) => revokeLinkNow(link, ctx),
 				removeLink: async ({ link }, ctx) => {

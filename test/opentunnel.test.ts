@@ -580,6 +580,106 @@ it("a sign-in link at the door for the owner (or a person) redeems as them, and 
 	}
 });
 
+it("a sign-in link with its own duration: our own one-use provider, capped by the door, expiring on time, and revoked", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.tunnelStart!({ duration: "8h" }, context)) as TunnelStateData;
+		const ownerPrincipal = await owner(server, context);
+		const mine = (await access.tunnelSignIn!({ duration: "2h" }, context)) as {
+			url: string;
+			hostname: string;
+			svg: string;
+		};
+		const parsed = new URL(mine.url);
+		assert.equal(parsed.pathname, "/_pi-roam/sign-in/remote.roam.link/");
+		const token = parsed.hash.slice(1);
+		assert.ok(token.startsWith(`${ownerPrincipal.person}.`), "the token names its person");
+		assert.equal(mine.hostname, `${routeOf(started.url)}.${FAKE_HOST}`);
+		assert.ok(mine.svg.includes("<svg"));
+		const now = Date.now();
+		let rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const ownerRow = rows.find((entry) => entry.purpose === "owner-login")!;
+		assert.equal(ownerRow.channel, "opentunnel");
+		assert.equal(ownerRow.origin, `https://${FAKE_HOST}`);
+		assert.ok(
+			ownerRow.expiresAt !== null &&
+				ownerRow.expiresAt > now + 60 * 60_000 &&
+				ownerRow.expiresAt <= now + 2 * 60 * 60_000 + 5_000,
+			"the link lasts the 2 hours asked for",
+		);
+		assert.ok(ownerRow.expiresAt < started.expiresAt!, "the 2 hours end before the 8-hour door closes");
+
+		// The provider's page and stylesheet are served by Pi Roam's sign-in plugin at our provider's prefix.
+		const page = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/remote.roam.link/`);
+		assert.equal(page.status, 200);
+		assert.ok((await page.text()).includes("localStorage"));
+		const css = await fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/remote.roam.link/link.css`);
+		assert.equal(css.status, 200);
+
+		// It redeems once through our provider: a sign-in token for Pi, then no more.
+		const post = (value: string) =>
+			fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/remote.roam.link/`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ token: value }),
+			});
+		const redeemed = await post(token);
+		assert.equal(redeemed.status, 200);
+		const answer = (await redeemed.json()) as { token?: string; open?: string };
+		assert.equal(typeof answer.token, "string", "redeeming signs the browser in");
+		assert.equal(answer.open, "/");
+		assert.equal((await post(token)).status, 403, "the link is one use");
+
+		// 8 hours asked at an 8-hour door: capped to the door's closing time, and revoking kills it at once.
+		const member = await person(server, { name: "Member" }, context);
+		const full = (await access.tunnelSignIn!({ person: member.person, duration: "8h" }, context)) as {
+			url: string;
+		};
+		rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const memberRow = rows.find((entry) => entry.purpose === "recovery" && entry.person === member.person)!;
+		assert.equal(memberRow.expiresAt, started.expiresAt, "the link ends when the open door closes");
+		const memberToken = new URL(full.url).hash.slice(1);
+		assert.equal(((await access.revokeLink!({ link: memberRow.link }, context)) as LedgerEntryData).state, "revoked");
+		assert.equal((await post(memberToken)).status, 403, "the revoked link signs nobody in");
+
+		// A short time really expires: a 2-second link refuses after its time passes.
+		const short = (await access.tunnelSignIn!({ person: member.person, duration: "2s" }, context)) as {
+			url: string;
+		};
+		const shortToken = new URL(short.url).hash.slice(1);
+		await sleep(2200);
+		assert.equal((await post(shortToken)).status, 403, "the expired link signs nobody in");
+
+		// A newer sign-in link of either kind replaces the person's earlier one, as Pi Roam's device links do.
+		const dflt = (await access.tunnelSignIn!({ person: member.person }, context)) as { url: string };
+		assert.equal(
+			new URL(dflt.url).pathname,
+			"/_pi-roam/sign-in/link/",
+			"without a duration it is Pi Roam's device link",
+		);
+		const dfltToken = new URL(dflt.url).hash.slice(1);
+		const longer = (await access.tunnelSignIn!({ person: member.person, duration: "2h" }, context)) as {
+			url: string;
+		};
+		const corePost = (value: string) =>
+			fetch(`http://127.0.0.1:${server.port}/_pi-roam/sign-in/link/`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ token: value }),
+			});
+		assert.equal((await corePost(dfltToken)).status, 403, "the longer-lived link replaces the earlier device link");
+		const longerToken = new URL(longer.url).hash.slice(1);
+		await access.tunnelSignIn!({ person: member.person }, context);
+		assert.equal((await post(longerToken)).status, 403, "a newer device link replaces the earlier longer-lived link");
+
+		await assert.rejects(access.tunnelSignIn!({ duration: "31d" }, context), /Not a duration/);
+		await access.tunnelStop!({}, context);
+	} finally {
+		await server.close(context);
+	}
+});
+
 it("invites a new person (Guest): a Pi invite on its own door route, one use, the door's remaining time, named and signed in on redeem", async () => {
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {

@@ -21,9 +21,10 @@ DNS-rebinding guard intact) and Remote Roam opens the doors you choose:
 
 And the invites and credentials that travel those doors — each a link and a QR code:
 
-- **Sign-in links** — one-time, 10 minutes, for **you** (owner login) or any existing person (a recovery link
-  when they are locked out), at the tailnet address, the OpenTunnel door, or the NetBird door: opening it signs
-  that browser in as them, with all their roles (no new person is ever made).
+- **Sign-in links** — one-time, 10 minutes by default (or 30 minutes, 1, 2, 8 or 24 hours chosen beside it; at
+  an open OpenTunnel door, never past the door's close), for **you** (owner login) or any existing person (a
+  recovery link when they are locked out), at the tailnet address, the OpenTunnel door, or the NetBird door:
+  opening it signs that browser in as them, with all their roles (no new person is ever made).
 - **Invite links for a new person** — with a role (**Participant**, **Viewer**, **Editor** or **Admin**) and a
   door: a fresh random OpenTunnel route, the tailnet address, or the NetBird door; the person appears under
   **People** once they open it and sign in.
@@ -128,8 +129,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
       WireGuard tunnel. There is no NetBird config beyond the Pi having joined and, in **Remote Access →
       NetBird**, the state being ready: **Test** re-checks and opens or closes the door with the Pi's address.
       The door's address appears in the NetBird area with a **Copy** button (and a QR code). **Links & QR** →
-      **Where it opens: NetBird** then makes a **Sign-in link** (one-time, 10 minutes, for the owner or a person)
-      and **Invite someone new** at that address, while the door is open — setup keys are still made there too
+      **Where it opens: NetBird** then makes a **Sign-in link** (one-time, 10 minutes by default, or a time
+      chosen beside it, for the owner or a person) and **Invite someone new** at that address, while the door is open — setup keys are still made there too
       (they join devices to the mesh). While the door is not open (the Pi is not a peer), those link kinds are
       disabled with the reason; **Setup key** stays. Its ledger rows sit on channel **NetBird**: a sign-in row
       is revocable (the device link is forgotten) like a tailnet or OpenTunnel one, and a setup-key row revokes
@@ -143,9 +144,10 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   - **Signing in through the door.** The door shows Pi Roam's signed-out page until a browser is signed in at its
     address. Sign-in links and invites are made in the **Links & QR** tab (below), where **Where it opens** is
     chosen first:
-    pick **OpenTunnel** to get a one-time, 10-minute **Sign-in link** (or **Invite someone new**) at the door's
-    **own address** — open it on the device and that browser is signed in there (ledger: `owner-login` or
-    `recovery`, channel **OpenTunnel**, origin the tunnel's host only) — or **NetBird**, while the NetBird door
+    pick **OpenTunnel** to get a one-time **Sign-in link** (10 minutes by default; **Valid for** offers up to
+    24 hours, capped at the door's closing time) or **Invite someone new** at the door's **own address** — open
+    it on the device and that browser is signed in there (ledger: `owner-login` or `recovery`, channel
+    **OpenTunnel**, origin the tunnel's host only) — or **NetBird**, while the NetBird door
     is open, for the same at `https://<100.x address>:<port>` (channel **NetBird**).
 - **The guest funnel, in the Share dialog.** Wherever you share a place or a thing, a "Tailscale guests" section
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
@@ -172,9 +174,11 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     (Serve off / OpenTunnel off / NetBird door not open). On NetBird, while the door is not open — the Pi is not
     a peer — the sign-in link and invite kinds are disabled with that reason, and **Setup key** stays: a setup
     key joins a device to your mesh, it doesn't travel through the door.
-  - **What it is** — **Sign-in link** (a one-time, 10-minute link that signs a browser in as *You (the owner)* or
-    any existing person with all their roles, through Pi Roam's own `DeviceLinks` store — no new person is ever
-    created); **Invite someone new** (a name and a role: **Participant** default, **Viewer**, **Editor**,
+  - **What it is** — **Sign-in link** (a one-time link that signs a browser in as *You (the owner)* or any
+    existing person with all their roles — no new person is ever created; **Valid for** picks 10 minutes
+    (default: Pi Roam's own `DeviceLinks` link), 30 minutes, 1, 2, 8 or 24 hours, other times being the plugin's
+    own one-use sign-in provider `/_pi-roam/sign-in/remote.roam.link/`, capped at an open OpenTunnel door's
+    closing time); **Invite someone new** (a name and a role: **Participant** default, **Viewer**, **Editor**,
     **Admin** — Admin reaches private places too; Pi Roam's own one-use invite to this Pi, on the chosen door:
     on OpenTunnel a fresh random route `…/_pi-roam/invite/#…` lasting the door's remaining time, on the tailnet
     `https://<hostname>/_pi-roam/invite/#…` or at the NetBird door's address lasting 7 days); or **Setup key**
@@ -211,8 +215,8 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `relabel` / `relabel-link` too; only that claim changes.
 - **Revoking.** Every live link that can be ended here has a **Revoke** button on its ledger row (through
   `revokeLink` / `revoke-link`): an OpenTunnel link route (the route stops being served at once), a tailnet,
-  funnel or NetBird-door sign-in link (the person's unused device link is forgotten — owner included — so its
-  token stops working), a NetBird setup key (the key is revoked in NetBird; a device that already joined stays
+  funnel or NetBird-door sign-in link (the person's unused sign-in links are forgotten — Pi Roam's device link
+  and the plugin's longer-lived link, owner included — so its token stops working), a NetBird setup key (the key is revoked in NetBird; a device that already joined stays
   until its peer is removed), or the tailcat bridge row (the bridge stops). Rows managed elsewhere say where
   instead: the open OpenTunnel door's own address (*stop or rotate it in the OpenTunnel tab*) and Share invites
   (*revoke it in Share*). `tunnelRevoke` /
@@ -224,9 +228,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   `invite-link` (with `intendedFor` and `person` for the ledger), `ledger`, `relabel-link`, `who`,
   `alias-person`, `tailcat-bridge`, `opentunnel` (read / `on` / `on: false` / `rotate` / `extend` / `install`),
   `opentunnel-link` (a link on its own OpenTunnel address), `opentunnel-revoke` (revoke one),
-  `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person),
-  `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the builder's
-  sign-in link, `via` tailnet, opentunnel or netbird), `invite-new` (the builder's invite, `via` chosen —
+  `opentunnel-signin` (a one-time sign-in link at the door's address, for the owner or a person, with optional
+  `duration`), `opentunnel-invite` (a new person's one-use invite on its own door route), `signin-link` (the
+  builder's sign-in link, `via` tailnet, opentunnel or netbird, with optional `duration`), `invite-new` (the builder's invite, `via` chosen —
   tailnet, OpenTunnel or NetBird), `headscale` (check with its device list / `configure` / `clear` / `join-key`
   with `for` and `days` / `remove-device` / `authorize`), `revoke-link`
   (revoke a live link by its ledger row) and `remove-link` (take a non-live row out of the ledger) — the panel's
