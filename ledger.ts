@@ -7,6 +7,7 @@ import {
 	arr,
 	EpochMs,
 	epochNow,
+	epochOf,
 	eq,
 	evolveTable,
 	type FacetHost,
@@ -68,7 +69,11 @@ const LinksV2 = evolveTable(LinksV1, (t) => t.add("netbirdKey", opt(str())));
  * Version 3 adds `headscaleKey` — a Headscale join key row's key id. Again an `opt` column, additive the same way:
  * rows written before it (every row of 0.1.0's earlier commits) keep reading with it simply absent.
  */
-const Links = evolveTable(LinksV2, (t) => t.add("headscaleKey", opt(str())));
+const LinksV3 = evolveTable(LinksV2, (t) => t.add("headscaleKey", opt(str())));
+/** Version 4 adds `uses` — how many times the link has been put to use. Additive (an `opt` column). */
+const LinksV4 = evolveTable(LinksV3, (t) => t.add("uses", opt(int())));
+/** Version 5 adds `lastUsedAt` — when the link was last used. Additive (an `opt` column). */
+const Links = evolveTable(LinksV4, (t) => t.add("lastUsedAt", opt(EpochMs)));
 
 /**
  * The ledger's writes and reads: `log` records a freshly minted link (answering its new id), and a newer link of a
@@ -89,6 +94,11 @@ export const LedgerStore = roamPlugin.local("ledger", {
 		remove: method(obj({ link: LinkId }), nul()),
 		/** Moves the listed rows' closing time out to `expiresAt` (the door's own row and its live links, on extend). */
 		extend: method(obj({ links: arr(LinkId, { max: 200 }), expiresAt: EpochMs }), nul()),
+		/**
+		 * Notes activity on a row: without `uses`, one more use at `at` (now by default); with `uses`, an absolute count
+		 * (the newest tally) and the latest `at` that goes with it — `max` keeps a later count or time. Answers null.
+		 */
+		activity: method(obj({ link: LinkId, at: opt(EpochMs), uses: opt(int({ min: 0 })) }), nul()),
 	},
 });
 
@@ -109,6 +119,8 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			replacedAt?: EpochMs;
 			netbirdKey?: string;
 			headscaleKey?: string;
+			uses?: number;
+			lastUsedAt?: EpochMs;
 		}): LedgerRowData => ({
 			link: row.link,
 			purpose: row.purpose,
@@ -119,6 +131,8 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			madeAt: row.madeAt,
 			expiresAt: row.expiresAt ?? null,
 			replacedAt: row.replacedAt ?? null,
+			lastUsedAt: row.lastUsedAt ?? null,
+			uses: row.uses ?? 0,
 			...(row.netbirdKey === undefined ? {} : { netbirdKey: row.netbirdKey }),
 			...(row.headscaleKey === undefined ? {} : { headscaleKey: row.headscaleKey }),
 		});
@@ -183,6 +197,18 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 			extend: ({ links: rows, expiresAt }, ctx) =>
 				self.tx(async (tx) => {
 					for (const link of rows) tx.updateWhere(links, (row) => eq(row.link, link), { expiresAt });
+					return null;
+				}, ctx),
+			activity: ({ link, at, uses }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(links, { link });
+					if (row === undefined) return null;
+					const oldUses = row.uses ?? 0;
+					const oldLast = row.lastUsedAt ?? 0;
+					const nextUses = uses === undefined ? oldUses + 1 : Math.max(oldUses, uses);
+					const nextLast = Math.max(oldLast, at ?? (uses === undefined ? epochNow() : 0));
+					if (nextUses === oldUses && nextLast === oldLast) return null;
+					tx.update(links, { link }, { uses: nextUses, lastUsedAt: epochOf(nextLast) });
 					return null;
 				}, ctx),
 		};

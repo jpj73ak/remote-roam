@@ -299,7 +299,7 @@ it("unset: no configuration — the status part is unset with no URL, a check is
 			error: "",
 			peers: 0,
 			self: null,
-			door: { open: false, origin: "", error: "" },
+			door: { open: false, origin: "", error: "", visits: [] },
 		});
 
 		await assert.rejects(access.netbirdPeers!({}, context), /NetBird is not set up/);

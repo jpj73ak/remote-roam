@@ -68,12 +68,23 @@ export const StatusFields = {
  * The NetBird door: Pi Roam answering on this Pi's own NetBird address, behind a TLS certificate the plugin makes
  * itself (NetBird gives peer addresses no TLS of their own). Open while this Pi is a peer of its NetBird network and
  * the door could bind that address; `origin` is `https://<NetBird IP>:<port>` while open, `""` otherwise; `error` is
- * a plain sentence when the door could not open (say, the address would not bind), `""` otherwise.
+ * a plain sentence when the door could not open (say, the address would not bind), `""` otherwise; `visits` is its
+ * in-memory connection log (time, client address, open/close), empty while closed.
  */
 export const NetbirdDoor = obj({
 	open: bool(),
 	origin: str(),
 	error: str(),
+	/** Recent connections through the door, newest last (at most 40); empty while the door is closed. */
+	visits: arr(
+		obj({
+			at: int(),
+			event: oneOf("open", "close"),
+			/** The client's address as the door's TLS socket saw it; `""` when unknown. */
+			peer: str({ max: 100 }),
+		}),
+		{ max: 40 },
+	),
 });
 
 /**
@@ -250,6 +261,10 @@ const LedgerFields = {
 	expiresAt: union([nul(), EpochMs]),
 	/** When a newer link of its kind took its place; `null` while none has. */
 	replacedAt: union([nul(), EpochMs]),
+	/** When the link was last put to use (a visit, a connection, a sign-in); `null` while never used. */
+	lastUsedAt: union([nul(), EpochMs]),
+	/** How many times the link has been used (visits, connections, sign-ins); `0` while never used. */
+	uses: int({ min: 0 }),
 	/**
 	 * A NetBird setup key row's key id — a plain id, never the key's plain text (that leaves its mint alone). Absent
 	 * on every other row (and on this kind's older rows, written before the field existed).
@@ -280,6 +295,15 @@ export const WhoRow = obj({
 });
 export type WhoRowData = Static<typeof WhoRow>;
 
+/** One line of the tailcat bridge's access log, kept with the time it arrived and its kind. */
+export const BridgeLogEntry = obj({
+	at: int(),
+	kind: oneOf("peer", "conn", "other"),
+	/** The line without its `[peer]`/`[conn]` tag (the whole line for an unlabelled one). */
+	text: str({ max: 600 }),
+});
+export type BridgeLogEntryData = Static<typeof BridgeLogEntry>;
+
 /**
  * The tailcat bridge: this Pi's own port shared behind one tailcat address — no account, no public door. The
  * address is a secret capability, alive only while this run is: it dies with the process and with its time.
@@ -287,6 +311,8 @@ export type WhoRowData = Static<typeof WhoRow>;
 export const BridgeState = obj({
 	/** Whether a bridge is running now. */
 	on: bool(),
+	/** The bridge's owner-given name (the ledger's `intendedFor`); `""` with none. */
+	intendedFor: str({ max: 300 }),
 	/** The tailcat address (`tc…`); `""` with none. Never kept in the ledger: it is the capability itself. */
 	address: str(),
 	/** When the bridge closes of itself (epoch ms); `null` with none. */
@@ -296,8 +322,8 @@ export const BridgeState = obj({
 	/** The address as a QR code: terminal block characters, and SVG markup. */
 	qr: str(),
 	svg: str(),
-	/** The tailcat access log, newest last: who connected (by node key) and whether by DERP or a direct path. */
-	log: arr(str(), { max: 20 }),
+	/** The tailcat access log, newest last: timestamped lines tagged `peer`, `conn` or `other` (node key/path). */
+	log: arr(BridgeLogEntry, { max: 30 }),
 	/** Why the bridge is not up, or why it stopped before its time; `null` when all is well. */
 	error: union([nul(), str()]),
 });

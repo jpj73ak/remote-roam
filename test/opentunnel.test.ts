@@ -324,6 +324,10 @@ it("a link on its own OpenTunnel route: rewritten onto it, recorded as invite (o
 		assert.equal(visit.door, false);
 		assert.equal(visit.label, "Real Name (Member)", "the visit is named by the link's owner-given name");
 		assert.equal(visit.peer, "198.51.100.7:40000");
+		const visitedRows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const visitedRow = visitedRows.find((entry) => entry.link === invite!.link)!;
+		assert.equal(visitedRow.uses, 1, "the link's ledger row counts the visit");
+		assert.ok(visitedRow.lastUsedAt !== null, "and keeps when it was last used");
 
 		// Revoking the link: its route leaves the routes file (the door's stays), the ledger row reads `revoked`.
 		const after = (await access.tunnelRevoke!({ link: invite!.link }, context)) as TunnelStateData;
@@ -641,6 +645,10 @@ it("a sign-in link with its own duration: our own one-use provider, capped by th
 		assert.equal(typeof answer.token, "string", "redeeming signs the browser in");
 		assert.equal(answer.open, "/");
 		assert.equal((await post(token)).status, 403, "the link is one use");
+		const usedRows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		const usedOwnerRow = usedRows.find((entry) => entry.link === ownerRow.link)!;
+		assert.equal(usedOwnerRow.uses, 1, "the sign-in link's ledger row notes the sign-in");
+		assert.ok(usedOwnerRow.lastUsedAt !== null);
 
 		// 8 hours asked at an 8-hour door: capped to the door's closing time, and revoking kills it at once.
 		const member = await person(server, { name: "Member" }, context);

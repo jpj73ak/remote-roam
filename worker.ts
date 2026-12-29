@@ -61,7 +61,7 @@ function netbirdOut(status: StatusData): NetbirdStatusData {
 			error: "",
 			peers: 0,
 			self: null,
-			door: { open: false, origin: "", error: "" },
+			door: { open: false, origin: "", error: "", visits: [] },
 		}
 	);
 }

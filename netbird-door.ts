@@ -46,10 +46,17 @@ function doorDir(): string {
 }
 
 /** The door's state, as the contract's NetBird part carries it. */
+export type NetbirdDoorVisit = {
+	readonly at: number;
+	readonly event: "open" | "close";
+	readonly peer: string;
+};
+
 export type NetbirdDoorState = {
 	readonly open: boolean;
 	readonly origin: string;
 	readonly error: string;
+	readonly visits: NetbirdDoorVisit[];
 };
 
 /** The door's working state, held on the global object under a well-known key. `pi-roam apply` reloads this
@@ -66,6 +73,8 @@ type DoorWorking = {
 	listener: tls.Server | undefined;
 	/** Every socket of the door (its TLS sides and their loopback pipes), destroyed on close. */
 	sockets: Set<net.Socket>;
+	/** Recent connections through the door, newest last. */
+	visits: NetbirdDoorVisit[];
 	/** One door step at a time: an open while another runs would double-bind the address. */
 	flight: Promise<unknown>;
 };
@@ -77,14 +86,23 @@ const W: DoorWorking = (doorGlobals[DOOR_STATE_KEY] ??= {
 	failure: "",
 	listener: undefined,
 	sockets: new Set<net.Socket>(),
+	visits: [],
 	flight: Promise.resolve(),
 });
+// An `apply` reload adopts a door whose shared state came from an older module instance: give it the visit log.
+if (!Array.isArray(W.visits)) W.visits = [];
+
+/** Notes one connection event of the door's log (the newest 40 are kept). */
+function recordVisit(event: "open" | "close", peer: string): void {
+	W.visits.push({ at: Date.now(), event, peer });
+	while (W.visits.length > 40) W.visits.shift();
+}
 
 /** The door's state now: open with its origin, or closed with the plain sentence of why it could not open. */
 export function netbirdDoorState(): NetbirdDoorState {
 	return W.bound === undefined
-		? { open: false, origin: "", error: W.failure }
-		: { open: true, origin: W.origin, error: "" };
+		? { open: false, origin: "", error: W.failure, visits: [] }
+		: { open: true, origin: W.origin, error: "", visits: [...W.visits] };
 }
 
 /** One door step at a time: an open while another runs would double-bind the address. */
@@ -273,6 +291,7 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 			return netbirdDoorState();
 		}
 		await doClose();
+		W.visits = [];
 		let pair: { readonly key: string; readonly cert: string };
 		try {
 			pair = await doorCert(want.address);
@@ -283,6 +302,9 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 		let listened: true | Error;
 		try {
 			made = tls.createServer({ key: pair.key, cert: pair.cert }, (outer) => {
+				const peer = outer.remoteAddress ?? "";
+				recordVisit("open", peer);
+				outer.once("close", () => recordVisit("close", peer));
 				const inner = net.connect(want.port, "127.0.0.1");
 				W.sockets.add(outer);
 				W.sockets.add(inner);

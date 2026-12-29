@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import QRCode from "qrcode";
 import { ICONS } from "./assets.ts";
-import { killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
+import { type BridgeReading, killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
 import {
 	ACCESS_KIND,
 	type AccessId,
@@ -438,6 +438,35 @@ async function revokedLinks(ctx: Ctx<PiRoamPrincipal>): Promise<ReadonlyMap<stri
 }
 
 /**
+ * Records each route's visit tally in the ledger: every `connection-opened` of this session, grouped by the door's
+ * own row or a link's row (a revoked link's route included), with the latest visit's time. Idempotent — the tally is
+ * absolute, so reading the door again does not count the same visits twice.
+ */
+async function recordTunnelVisits(state: TunnelDoorData, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	if (state.startedAt === 0) return;
+	const opened = readVisits(5000).filter((visit) => visit.at >= state.startedAt && visit.event === "open");
+	if (opened.length === 0) return;
+	const byRoute = new Map<string, LinkId>();
+	if (state.doorRoute !== "" && state.doorLink !== null) byRoute.set(state.doorRoute, state.doorLink);
+	for (const entry of state.links) byRoute.set(entry.route, entry.link);
+	for (const entry of state.revoked) if (!byRoute.has(entry.route)) byRoute.set(entry.route, entry.link);
+	const tallies = new Map<LinkId, { uses: number; last: number }>();
+	for (const visit of opened) {
+		const link = byRoute.get(visit.route);
+		if (link === undefined) continue;
+		const tally = tallies.get(link) ?? { uses: 0, last: 0 };
+		tally.uses += 1;
+		tally.last = Math.max(tally.last, visit.at);
+		tallies.set(link, tally);
+	}
+	if (tallies.size === 0) return;
+	const ledger = await ctx.get(LedgerStore, {});
+	for (const [link, tally] of tallies) {
+		await ledger.activity({ link, uses: tally.uses, at: epochOf(tally.last) }, ctx);
+	}
+}
+
+/**
  * The door's state now: the stored session, the daemon's own status, the access log (each visit resolved to the door
  * or the link's owner-given name), and each live per-link route joined to its ledger row.
  */
@@ -445,6 +474,7 @@ async function tunnelAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData>
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
 	const state = await io.read(ctx);
+	if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
 	const active = state.startedAt > 0 && state.expiresAt > Date.now();
 	const hostname = state.hostname !== "" ? state.hostname : (readIdentity()?.hostname ?? "");
 	let phase: TunnelStateData["phase"] = "off";
@@ -536,6 +566,7 @@ async function closeTunnelExpired(): Promise<void> {
 	try {
 		const state = await io.read(BACKGROUND_CONTEXT);
 		if (state.startedAt === 0 || state.expiresAt > Date.now()) return;
+		await recordTunnelVisits(state, BACKGROUND_CONTEXT).catch(() => {});
 		await runDown().catch(() => {});
 		try {
 			writeRoutes({});
@@ -697,6 +728,7 @@ async function tunnelStopNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
 	const state = await io.read(ctx);
+	if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
 	disarmTunnel();
 	await runDown().catch(() => {});
 	try {
@@ -750,6 +782,7 @@ async function tunnelRotateNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateDa
 	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
 		throw new Error("OpenTunnel is not open: start it first.");
 	}
+	if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
 	if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
 	const taken = new Set<string>([state.doorRoute, ...state.links.map((link) => link.route)]);
 	const route = randomRoute(taken);
@@ -825,6 +858,7 @@ async function tunnelRevokeNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
 	const state = await io.read(ctx);
+	if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
 	const entry = state.links.find((row) => String(row.link) === String(link));
 	if (entry === undefined) {
 		if (state.doorLink !== null && String(state.doorLink) === String(link)) {
@@ -1165,6 +1199,15 @@ async function signInAtVia(
 	if (known === null) throw new Error("That person is no longer in this Pi.");
 	const links = await ctx.get(DeviceLinks, {});
 	const longer = await ctx.get(SignInLinks, {});
+	const alias = (await (await ctx.get(WhoStore, {})).of({ person: known.person }, ctx)).alias;
+	const theOwner = String(known.person) === String(owner.person);
+	const ledgerLink = {
+		purpose: theOwner ? ("owner-login" as const) : ("recovery" as const),
+		person: known.person,
+		intendedFor: alias === "" ? known.name : `${alias} (${known.name})`,
+		channel: door.channel,
+		origin: door.ledgerOrigin,
+	};
 	let token: string;
 	let expiresAt: EpochMs;
 	let url: string;
@@ -1173,29 +1216,18 @@ async function signInAtVia(
 		await longer.forget({ persons: [known.person] }, ctx);
 		({ token, expiresAt } = await links.mint({ person: known.person }, ctx));
 		url = deviceLinkUrl(door.origin, token);
+		await io.log({ ...ledgerLink, expiresAt }, ctx);
 	} else {
 		// A duration of our own (at the OpenTunnel door, never past the door's closing time): our own one-use link.
 		const now = Date.now();
 		const until = door.tunnel === undefined ? now + ms : Math.min(now + ms, door.tunnel.expiresAt);
 		if (until <= now) throw new Error("The open door is closing: start it again first.");
 		await links.forget({ persons: [known.person] }, ctx);
-		({ token, expiresAt } = await longer.mint({ person: known.person, expiresAt: epochOf(until) }, ctx));
+		const link = await io.log({ ...ledgerLink, expiresAt: epochOf(until) }, ctx);
+		({ token, expiresAt } = await longer.mint({ person: known.person, expiresAt: epochOf(until), link }, ctx));
 		url = longerSignInUrl(door.origin, token);
 	}
 	const codes = await qrOf(url);
-	const alias = (await (await ctx.get(WhoStore, {})).of({ person: known.person }, ctx)).alias;
-	const theOwner = String(known.person) === String(owner.person);
-	await io.log(
-		{
-			purpose: theOwner ? "owner-login" : "recovery",
-			person: known.person,
-			intendedFor: alias === "" ? known.name : `${alias} (${known.name})`,
-			channel: door.channel,
-			origin: door.ledgerOrigin,
-			expiresAt,
-		},
-		ctx,
-	);
 	return { url, hostname: new URL(door.origin).host, ...codes };
 }
 
@@ -1394,9 +1426,21 @@ function originOnly(url: string): string {
 	}
 }
 
+/** Notes the bridge's current log tally on its newest ledger row (idempotent: the count is absolute). */
+async function recordBridgeActivity(reading: BridgeReading, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	if (reading.log.length === 0) return;
+	const ledger = await ctx.get(LedgerStore, {});
+	const rows = await ledger.recent({ limit: 20 }, ctx);
+	const row = rows.find((entry) => entry.purpose === "bridge" && entry.channel === "bridge");
+	if (row === undefined) return;
+	const last = reading.log[reading.log.length - 1];
+	await ledger.activity({ link: row.link, uses: reading.log.length, at: last.at }, ctx);
+}
+
 /** The bridge's state with its address as a QR code (the panel's block characters and SVG). */
-async function bridgeAnswer(): Promise<BridgeStateData> {
+async function bridgeAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<BridgeStateData> {
 	const reading = readBridge();
+	if (reading.on) await recordBridgeActivity(reading, ctx);
 	if (reading.address === "") return { ...reading, qr: "", svg: "" };
 	const codes = await qrOf(reading.address);
 	return { ...reading, ...codes };
@@ -2008,19 +2052,20 @@ export default defineFacet((host) => {
 						owner: String(known.person) === String(owner.person),
 					};
 				},
-				bridge: async (_input, _ctx) => bridgeAnswer(),
+				bridge: async (_input, ctx) => await bridgeAnswer(ctx),
 				bridgeStart: async ({ duration, intendedFor }, ctx) => {
 					const ms = durationMs(duration);
 					if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 					if (port === 0) throw new Error("pi-roam: the server does not listen yet");
-					const reading = await startBridge(port, ms);
+					const named = (intendedFor ?? "").trim();
+					const reading = await startBridge(port, ms, named);
 					// The ledger records the bridge and who it is for — never the address, which is the capability itself.
 					await ledger.log(
 						{
 							link: {
 								purpose: "bridge",
 								person: null,
-								intendedFor: (intendedFor ?? "").trim(),
+								intendedFor: named,
 								channel: "bridge",
 								origin: "",
 								expiresAt: reading.expiresAt === null ? null : epochOf(reading.expiresAt),
@@ -2028,11 +2073,13 @@ export default defineFacet((host) => {
 						},
 						ctx,
 					);
-					return bridgeAnswer();
+					return await bridgeAnswer(ctx);
 				},
-				bridgeStop: async (_input, _ctx) => {
+				bridgeStop: async (_input, ctx) => {
+					const before = readBridge();
+					if (before.on) await recordBridgeActivity(before, ctx);
 					stopBridge();
-					return bridgeAnswer();
+					return await bridgeAnswer(ctx);
 				},
 				tunnel: async (_input, ctx) => tunnelAnswer(ctx),
 				tunnelStart: async ({ duration, intendedFor }, ctx) => tunnelStartNow(duration, intendedFor, ctx),

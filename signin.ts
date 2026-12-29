@@ -10,11 +10,13 @@ import {
 	contribute,
 	EpochMs,
 	epochNow,
+	evolveTable,
 	type FacetHost,
 	inArray,
 	method,
 	nul,
 	obj,
+	opt,
 	PersonId,
 	type PiRoamPrincipal,
 	SIGN_IN_STORAGE,
@@ -36,6 +38,8 @@ import {
 	type SignInProvider,
 	SignInProviders,
 } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { type LinkId, LinkId as LinkIdSchema } from "./contract.ts";
+import { LedgerStore } from "./ledger.ts";
 import { messages } from "./messages.ts";
 import { roamPlugin } from "./plugin.ts";
 
@@ -46,11 +50,13 @@ export const SIGN_IN_PROVIDER = roamPlugin.id("link");
 export const LONG_SIGN_IN_PATH = `${SIGN_IN_PREFIX}${SIGN_IN_PROVIDER}/`;
 
 /** One row per person with an unused longer-lived sign-in link: its secret's hash and when it stops working. */
-const Table = roamPlugin.table("sign-in-links", {
+const TableV1 = roamPlugin.table("sign-in-links", {
 	version: 1,
 	columns: { person: PersonId, hash: str(), expiresAt: EpochMs },
 	key: ["person"],
 });
+/** Version 2 adds its ledger row id, so redeeming the link can note the activity on that row. */
+const Table = evolveTable(TableV1, (t) => t.add("link", opt(LinkIdSchema)));
 
 /**
  * The longer-lived sign-in links (server only; it checks no caller): `mint`, a new link's token for person `person`
@@ -61,8 +67,11 @@ export const SignInLinks = roamPlugin.local("sign-in-links", {
 	version: 1,
 	params: {},
 	members: {
-		mint: method(obj({ person: PersonId, expiresAt: EpochMs }), obj({ token: str(), expiresAt: EpochMs })),
-		redeem: method(str(), union([PersonId, nul()])),
+		mint: method(
+			obj({ person: PersonId, expiresAt: EpochMs, link: opt(LinkIdSchema) }),
+			obj({ token: str(), expiresAt: EpochMs }),
+		),
+		redeem: method(str(), union([nul(), obj({ person: PersonId, link: opt(LinkIdSchema) })])),
 		forget: method(obj({ persons: arr(PersonId) })),
 	},
 });
@@ -79,11 +88,16 @@ export function serveSignInLinks(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(SignInLinks, (_params, self) => {
 		const links = self.table(Table);
 		return {
-			mint: ({ person, expiresAt }, ctx) =>
+			mint: ({ person, expiresAt, link }, ctx) =>
 				self.tx(async (tx) => {
 					// 128 bits: a link used once within its stated time, and short enough for an easy QR scan.
 					const secret = newToken(16);
-					tx.put(links, { person, hash: hashToken(secret), expiresAt });
+					tx.put(links, {
+						person,
+						hash: hashToken(secret),
+						expiresAt,
+						...(link === undefined ? {} : { link }),
+					});
 					return { token: `${person}.${secret}`, expiresAt };
 				}, ctx),
 			redeem: (token, ctx) => {
@@ -93,7 +107,11 @@ export function serveSignInLinks(host: FacetHost<PiRoamPrincipal>): void {
 					const row = await tx.get(links, { person: parsed.person });
 					if (row === undefined || !matchesHash(parsed.secret, row.hash)) return null;
 					tx.delete(links, { person: parsed.person });
-					return epochNow() < row.expiresAt ? parsed.person : null;
+					if (epochNow() >= row.expiresAt) return null;
+					return {
+						person: parsed.person,
+						...(row.link === undefined ? {} : { link: row.link }),
+					};
 				}, ctx);
 			},
 			forget: ({ persons }, ctx) =>
@@ -152,8 +170,9 @@ function tokenParts(token: string): { readonly person: PersonId; readonly secret
 async function redeem(request: HttpRequest, ctx: Ctx): Promise<HttpResponse> {
 	const body = (await request.json()) as { readonly token?: unknown } | null;
 	if (typeof body?.token !== "string") return refused(undefined);
-	const person = await (await ctx.get(SignInLinks, {})).redeem(body.token, ctx);
-	if (person === null) return refused(await signedInPerson(ctx));
+	const redeemed = await (await ctx.get(SignInLinks, {})).redeem(body.token, ctx);
+	if (redeemed === null) return refused(await signedInPerson(ctx));
+	const person = redeemed.person;
 	const named = await (await ctx.get(People, {})).named({ person }, ctx);
 	if (named === null) return refused(await signedInPerson(ctx));
 	const flow = await ctx.get(SignInFlow, {});
@@ -170,6 +189,9 @@ async function redeem(request: HttpRequest, ctx: Ctx): Promise<HttpResponse> {
 		ctx,
 	);
 	if (done.kind !== "signed-in") return refused(await signedInPerson(ctx));
+	if (redeemed.link !== undefined) {
+		await (await ctx.get(LedgerStore, {})).activity({ link: redeemed.link as LinkId }, ctx);
+	}
 	return { kind: "json", value: { token: done.issued.token, open: "/" } };
 }
 

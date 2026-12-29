@@ -87,8 +87,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
     `serve` shares this Pi's own port behind a single-use address (`tc…`), encrypted and hole-punched, a relay
     only as the fallback. A **Valid for** picker offers 10 minutes up to 3 months; a fresh ephemeral key every run (`--key=new`); the
     panel shows the address, the guest's one line (`tailcat forward --open-browser <address> 0:<port>`), its QR
-    code and the access log (node key; via DERP or direct). It closes of itself at its time and dies with Pi
-    Roam's shutdown; a second start replaces the first. The ledger notes a bridge row — never the address. The
+    code and the access log under the bridge's name (each line timestamped and tagged `peer`/`connection`; node
+    key, via DERP or direct). It closes of itself at its time and dies with Pi Roam's shutdown; a second start
+    replaces the first. The ledger notes a bridge row — never the address. The
     binary is looked for at `$TAILCAT_BIN`, `~/.cache/pi-remote-roam/tailcat`, then `PATH` (static builds on
     tailcat's GitHub releases; the cache copy is the fallback).
   - **OpenTunnel** — a public HTTPS address with **no Tailscale account and no guest software**:
@@ -128,7 +129,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
       warning once per device — click through it (**Advanced → Proceed**); the traffic itself rides the NetBird
       WireGuard tunnel. There is no NetBird config beyond the Pi having joined and, in **Remote Access →
       NetBird**, the state being ready: **Test** re-checks and opens or closes the door with the Pi's address.
-      The door's address appears in the NetBird area with a **Copy** button (and a QR code). **Links & QR** →
+      The door's address appears in the NetBird area with a **Copy** button (and a QR code), beside a
+      **Connection log** of the door's latest opens/closes (time, client address, connected/disconnected).
+      **Links & QR** →
       **Where it opens: NetBird** then makes a **Sign-in link** (one-time, 10 minutes by default, or a time
       chosen beside it, for the owner or a person) and **Invite someone new** at that address, while the door is open — setup keys are still made there too
       (they join devices to the mesh). While the door is not open (the Pi is not a peer), those link kinds are
@@ -204,9 +207,13 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   you type (`Real Name (Member)`) or a person of this Pi it is bound to — the door it was made to travel (**Tailnet**,
   **Funnel**, **Bridge**, **OpenTunnel** or **NetBird**), the origin it opens at (never the link's secret; an
   OpenTunnel row keeps the tunnel host, not
-  the random route), when it was made, when it stops working of itself, and where it now stands (`live`, `expired`,
+  the random route), when it was made, when it stops working of itself, where it now stands (`live`, `expired`,
   `replaced` by a newer link of its kind — a fresh owner login, a newer recovery link for the same person — or
-  `revoked`: an OpenTunnel address taken away before its time by a revoke, a rotation or a stop). A link made
+  `revoked`: an OpenTunnel address taken away before its time by a revoke, a rotation or a stop), and, once it has
+  been used, its activity: **used N times · last when**. OpenTunnel rows count connections on the door's or the
+  link's own route; a Tailcat bridge row counts its access-log lines; a longer-lived sign-in row notes its
+  redemption. (The default 10-minute Pi Roam device link and Pi Roam's own invite links do not report redemptions
+  back to this plugin, so those rows stay without a count.) A link made
   without a name is kept, listed apart under **Unnamed links**, so it is never lost and never mistaken for a named
   one (a door started without a name is not an unnamed link: its row reads **Anyone with the door link**). The
   ledger shows **live links** first, then a collapsed **History** of expired, replaced and revoked rows

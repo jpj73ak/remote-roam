@@ -198,9 +198,21 @@ it("the door opens on this Pi's NetBird address: Pi Roam's page answers there ov
 		assert.equal(part.door.error, "");
 
 		// The page answers through the door: Pi Roam's own HTML, on the admitted host.
-		const page = await doorFetch(origin, "/");
+		const page = await doorFetch(origin, "/", { Connection: "close" });
 		assert.equal(page.status, 200, `the door serves Pi Roam's page (got ${page.status})`);
 		assert.ok(page.contentType.includes("text/html"), `the page is HTML (${page.contentType})`);
+		let visits = (await access.netbirdCheck!({}, context)) as NetbirdStatusData;
+		for (let i = 0; i < 50 && !visits.door.visits.some((visit) => visit.event === "close"); i++) {
+			await sleep(20);
+			visits = (await access.netbirdCheck!({}, context)) as NetbirdStatusData;
+		}
+		const opened = visits.door.visits.find((visit) => visit.event === "open");
+		assert.notEqual(opened, undefined, "the connection log notes a connection opening");
+		assert.ok(opened!.peer !== "", "the connection log names the client address");
+		assert.ok(
+			visits.door.visits.some((visit) => visit.event === "close"),
+			"and notes it closing",
+		);
 
 		// Another path of the same origin (the PWA manifest, a public route): not refused either.
 		const manifest = await doorFetch(origin, "/_remote-roam/manifest.webmanifest");

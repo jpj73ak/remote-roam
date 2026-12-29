@@ -2,6 +2,16 @@
 
 ### Added
 
+- **Per-link activity in the ledger, a cleaner bridge log, and a NetBird door connection log.** Ledger rows gain
+  `uses` and `lastUsedAt` and show **used N times · last when** once used: OpenTunnel rows count connection-opened
+  events on the door's or link's route (the tallies are idempotent, updated while the door is read, stopped,
+  rotated, revoked or expires); Tailcat bridge rows count their access-log lines; longer-lived sign-in links note
+  their redemption. The default 10-minute Pi Roam device link and Pi Roam's own invite links do not report
+  redemptions back, so those stay uncounted. The Tailcat bridge's access log is now structured
+  `{ at, kind, text }` with `peer`/`conn` parsing, a timestamp and the bridge's name, instead of raw lines. The
+  NetBird door keeps its latest 40 connection events (timestamp, client address, open/close) in memory while open
+  and shows them in its **Connection log**.
+
 - **One “Valid for” picker on every door, up to 3 months.** The funnel, tailcat bridge and OpenTunnel door
   (open, extend, and the Share dialog's guest funnel) and sign-in links now share one time picker: 10 or 15
   minutes, 30 minutes, 1, 2, 4, 8, 12 or 16 hours, 1, 2, 5, 7 or 14 days, or 1, 2 or 3 months (30-day months; at

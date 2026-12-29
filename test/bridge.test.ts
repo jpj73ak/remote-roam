@@ -93,12 +93,15 @@ it("the bridge starts on Pi Roam's port: address, command, QR, the ledger's brid
 		assert.ok(started.svg.includes("<svg"), "the address comes as a QR code too");
 		assert.equal(started.error, null);
 		// The access-log line reaches the state a beat after the address (stderr vs stdout): wait for it.
-		let logged: readonly string[] = [];
+		let logged: BridgeStateData["log"] = [];
 		for (let i = 0; i < 200 && logged.length === 0; i++) {
 			logged = ((await access.bridge!({}, context)) as BridgeStateData).log;
 			if (logged.length === 0) await sleep(50);
 		}
-		assert.deepEqual(logged, ["[peer] allowed key=nodekey:fake"], "the access log is kept");
+		assert.equal(logged.length, 1, "the access log is kept");
+		assert.equal(logged[0].kind, "peer");
+		assert.equal(logged[0].text, "allowed key=nodekey:fake");
+		assert.ok(logged[0].at > 0, "the log line carries when it arrived");
 
 		// The ledger: a bridge row for Real Name (Member), never the address itself.
 		const entries = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
@@ -108,6 +111,8 @@ it("the bridge starts on Pi Roam's port: address, command, QR, the ledger's brid
 		assert.equal(entries[0].intendedFor, "Real Name (Member)");
 		assert.equal(entries[0].expiresAt, started.expiresAt);
 		assert.equal(entries[0].state, "live");
+		assert.equal(entries[0].uses, 1, "the bridge's ledger row notes its access-log activity");
+		assert.ok(entries[0].lastUsedAt !== null);
 		assert.ok(
 			!JSON.stringify(entries[0]).includes(started.address),
 			"the address is a secret and is not kept in the ledger",

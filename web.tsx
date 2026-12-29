@@ -527,6 +527,12 @@ function LedgerRow({
 						: entry.channel === "headscale"
 							? t("headscaleLedgerNote")
 							: "";
+	const activity =
+		entry.lastUsedAt === null || entry.uses === 0
+			? ""
+			: entry.uses === 1
+				? t("ledgerUsedOnce").replace("{when}", whenOf(entry.lastUsedAt))
+				: t("ledgerUsed").replace("{n}", String(entry.uses)).replace("{when}", whenOf(entry.lastUsedAt));
 	const save = async () => {
 		if (onRelabel === undefined) return;
 		setSaving(true);
@@ -620,6 +626,11 @@ function LedgerRow({
 				>
 					{t("ledgerRemove")}
 				</Button>
+			)}
+			{activity !== "" && (
+				<span style={MUTED} data-ledger-activity={entry.uses}>
+					{activity}
+				</span>
 			)}
 			{note !== "" && <span style={MUTED}>{note}</span>}
 		</Row>
@@ -1443,14 +1454,40 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 													}}
 													dangerouslySetInnerHTML={{ __html: bridge.svg }}
 												/>
-												<span style={MUTED}>{t("bridgeLog")}</span>
+												<span style={MUTED}>
+													{bridge.intendedFor === ""
+														? t("bridgeLog")
+														: `${t("bridgeLog")} — ${bridge.intendedFor}`}
+												</span>
 												{bridge.log.length === 0 ? (
 													<span style={MUTED}>{t("bridgeLogEmpty")}</span>
 												) : (
-													bridge.log.map((line, index) => (
-														<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
-															{line}
-														</code>
+													bridge.log.map((entry) => (
+														<Row
+															key={`${entry.at}-${entry.kind}-${entry.text}`}
+															gap={6}
+															data-bridge-log={entry.kind}
+														>
+															<span style={MUTED}>
+																{new Date(entry.at).toLocaleTimeString([], {
+																	hour: "2-digit",
+																	minute: "2-digit",
+																	second: "2-digit",
+																})}
+															</span>
+															<Chip.Root variant="outline" density="compact">
+																<Chip.Label>
+																	{t(
+																		entry.kind === "peer"
+																			? "bridgeLogPeer"
+																			: entry.kind === "conn"
+																				? "bridgeLogConn"
+																				: "bridgeLogOther",
+																	)}
+																</Chip.Label>
+															</Chip.Root>
+															<code style={{ ...MONO, overflowWrap: "anywhere" }}>{entry.text}</code>
+														</Row>
 													))
 												)}
 											</Stack>
@@ -2154,6 +2191,36 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 														<code style={{ ...MONO, overflowWrap: "anywhere" }}>{nb.door.origin}</code>
 														<NetbirdDoorQr origin={nb.door.origin} />
 														<span style={MUTED}>{t("netbirdDoorLine")}</span>
+														<span style={MUTED}>{t("netbirdDoorLog")}</span>
+														{nb.door.visits.length === 0 ? (
+															<span style={MUTED}>{t("netbirdDoorLogEmpty")}</span>
+														) : (
+															nb.door.visits.map((visit) => (
+																<Row
+																	key={`${visit.at}-${visit.event}-${visit.peer}`}
+																	gap={6}
+																	data-netbird-visit={visit.event}
+																>
+																	<span style={MUTED}>
+																		{new Date(visit.at).toLocaleTimeString([], {
+																			hour: "2-digit",
+																			minute: "2-digit",
+																			second: "2-digit",
+																		})}
+																	</span>
+																	<Chip.Root variant="outline" density="compact">
+																		<Chip.Label>
+																			{t(
+																				visit.event === "open"
+																					? "netbirdDoorVisitOpen"
+																					: "netbirdDoorVisitClose",
+																			)}
+																		</Chip.Label>
+																	</Chip.Root>
+																	<code style={{ ...MONO }}>{visit.peer}</code>
+																</Row>
+															))
+														)}
 													</Stack>
 												)}
 												{!nb.door.open && nb.self !== null && nb.door.error !== "" && (

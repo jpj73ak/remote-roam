@@ -8,6 +8,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { cacheRoot } from "./cache.ts";
+import type { BridgeLogEntryData } from "./contract.ts";
 
 /** The plugin's own cache folder (the funnel's marker lives here too). */
 function cacheDir(): string {
@@ -31,10 +32,11 @@ const LOG_KEPT = 20;
 /** A bridge run as this process keeps it. */
 type Run = {
 	readonly child: ChildProcess;
+	readonly intendedFor: string;
 	readonly address: string;
 	readonly expiresAt: number;
 	readonly command: string;
-	readonly log: string[];
+	readonly log: BridgeLogEntryData[];
 };
 
 let current: Run | undefined;
@@ -47,10 +49,11 @@ let lastError: string | null = null;
 /** What the bridge is doing now, as the panel and the tools read it (no QR here: the server adds that). */
 export type BridgeReading = {
 	readonly on: boolean;
+	readonly intendedFor: string;
 	readonly address: string;
 	readonly expiresAt: number | null;
 	readonly command: string;
-	readonly log: string[];
+	readonly log: BridgeLogEntryData[];
 	readonly error: string | null;
 };
 
@@ -115,10 +118,11 @@ export function stopBridge(): void {
 export function readBridge(): BridgeReading {
 	const run = current;
 	if (run === undefined) {
-		return { on: false, address: "", expiresAt: null, command: "", log: [], error: lastError };
+		return { on: false, intendedFor: "", address: "", expiresAt: null, command: "", log: [], error: lastError };
 	}
 	return {
 		on: true,
+		intendedFor: run.intendedFor,
 		address: run.address,
 		expiresAt: run.expiresAt,
 		command: run.command,
@@ -132,7 +136,7 @@ export function readBridge(): BridgeReading {
  * waits for its address on stdout (`{"listenAddr":"tc…"}`), keeps the `[peer]`/`[conn]` access-log lines from
  * stderr, and arms its closing time. A bridge already running is stopped first: every run gets a fresh address.
  */
-export async function startBridge(port: number, durationMs: number): Promise<BridgeReading> {
+export async function startBridge(port: number, durationMs: number, intendedFor = ""): Promise<BridgeReading> {
 	const bin = tailcatBin();
 	if (bin === undefined) {
 		throw new Error(`tailcat is not installed: put the \`tailcat\` binary on PATH or in ${binCopy()}`);
@@ -141,7 +145,7 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
 	const child = spawn(bin, ["serve", "--json", "--key=new", "--log", String(port)], {
 		stdio: ["ignore", "pipe", "pipe"],
 	});
-	const log: string[] = [];
+	const log: BridgeLogEntryData[] = [];
 	let errText = "";
 	let started = false;
 	let address: string;
@@ -178,7 +182,10 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
 					if (line === "") continue;
 					// The access log: `[peer] allowed key=…`, `[conn] open … via=derp:…`. The startup notes are not.
 					if (line.startsWith("[")) {
-						log.push(line);
+						const at = Date.now();
+						const kind = line.startsWith("[peer]") ? "peer" : line.startsWith("[conn]") ? "conn" : "other";
+						const text = kind === "other" ? line : line.slice(6).trim();
+						log.push({ at, kind, text });
 						if (log.length > LOG_KEPT) log.shift();
 					} else if (errText.length < 600) {
 						errText += `${line} `;
@@ -195,7 +202,7 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
 		throw error;
 	}
 	const expiresAt = Date.now() + durationMs;
-	const run: Run = { child, address, expiresAt, command: guestCommand(address, port), log };
+	const run: Run = { child, intendedFor, address, expiresAt, command: guestCommand(address, port), log };
 	current = run;
 	lastError = null;
 	// Its own time ends it (the dead-man's switch). An exit before that is the child failing: said, not swallowed.

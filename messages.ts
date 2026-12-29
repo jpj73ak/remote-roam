@@ -240,6 +240,9 @@ export const messages = roamPlugin.messages({
 		bridgeGuest: "Your guest runs",
 		bridgeLog: "Access log",
 		bridgeLogEmpty: "No connection yet.",
+		bridgeLogPeer: "peer",
+		bridgeLogConn: "connection",
+		bridgeLogOther: "log",
 		// OpenTunnel: a public HTTPS door through opentunnel.xyz's blind relay, no Tailscale needed.
 		wayTunnel: "OpenTunnel",
 		wayTunnelHint: "public HTTPS via opentunnel.xyz — no Tailscale needed; anyone with the link",
@@ -321,6 +324,13 @@ export const messages = roamPlugin.messages({
 			"Pi Roam is reachable over your NetBird network at this address. Your browser shows a certificate warning once — it is this plugin's own certificate.",
 		netbirdDoorError: "The door could not open: {error}",
 		netbirdDoorCopy: "Copy NetBird door address",
+		netbirdDoorLog: "Connection log",
+		netbirdDoorLogEmpty: "No connection yet.",
+		netbirdDoorVisitOpen: "connected",
+		netbirdDoorVisitClose: "disconnected",
+		// Links & QR: a row's activity, when it has been used.
+		ledgerUsedOnce: "used once · last {when}",
+		ledgerUsed: "used {n} times · last {when}",
 		netbirdConnected: "connected",
 		netbirdLastSeen: "last seen {when}",
 		netbirdRemove: "Remove…",
