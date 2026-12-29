@@ -153,7 +153,7 @@ the browser goes. Nothing here installs, configures or replaces a model provider
   opens the funnel for **15 min · 1 h · 8 h · 24 h** (or closes it now) — so "send someone a link" and "let them
   reach the Pi" are one screen apart.
 - **People tab — one row per person (owner only).** **Who's who** — your own words for
-  who the people here really are (**Member is Real Name**): one alias per person, listed by their own name with a field
+  who the people here really are (**a nickname is their real name**): one alias per person, listed by their own name with a field
   to say who they are, and Save.
   The alias is your claim alone: the person's own name stays theirs (Pi Roam lets only the person rename
   themselves), and only Admin reads it. **Remove person…** — two-step, calling Pi Roam's own

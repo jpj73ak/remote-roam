@@ -76,7 +76,7 @@ export const messages = roamPlugin.messages({
 		signInPageNextBefore: "Next time, open Pi at",
 		signInPageNextAfter: "this browser stays signed in.",
 		signInPageContinue: "Continue to Pi",
-		inviteNewFor: "Who is it for? e.g. Guest",
+		inviteNewFor: "Who is it for? (optional)",
 		inviteNewMake: "Invite link & QR",
 		inviteNewHint: "one use — a new person joins with the role and is signed in there",
 		inviteUrlMake: "Rewrite link & QR",
@@ -89,7 +89,7 @@ export const messages = roamPlugin.messages({
 			"Sign someone in or invite a newcomer: open the Links & QR tab and choose OpenTunnel there as where it opens.",
 		// The link ledger: who each link or QR is for, the door it travels, and where it stands.
 		inviteFor: "Who is this for?",
-		inviteForPlaceholder: "e.g. Real Name (Member)",
+		inviteForPlaceholder: "e.g. Guest (a note)",
 		inviteForPerson: "Or bind to a person",
 		inviteForNew: "Someone not in this Pi",
 		ledgerTitle: "Link ledger",
@@ -125,8 +125,8 @@ export const messages = roamPlugin.messages({
 		// Who's who: the owner's own words for who the people here really are.
 		whoTitle: "People",
 		whoLine:
-			"Who the people here really are, in your words — Member is Real Name. A person's own name stays theirs; beside each: Remove. To sign someone in on another device, make a Sign-in link in Links & QR.",
-		whoPlaceholder: "Who they are, e.g. Real Name",
+			"Who the people here really are, in your words — a nickname is their real name. A person's own name stays theirs; beside each: Remove. To sign someone in on another device, make a Sign-in link in Links & QR.",
+		whoPlaceholder: "Who they are, in your words",
 		whoSave: "Save",
 		whoLink: "Sign-in link",
 		// Adding a person: an invite link for someone new, on a chosen door.
@@ -192,7 +192,7 @@ export const messages = roamPlugin.messages({
 		headscaleJoinTitle: "Join a device",
 		headscaleJoinLine:
 			"A one-off, preapproved auth key for a device to join your Headscale network. The key is shown once and kept nowhere here.",
-		headscaleJoinForPlaceholder: "Who is it for? (e.g. Guest)",
+		headscaleJoinForPlaceholder: "Who is it for? (optional)",
 		headscaleJoinFor: "Who the join key is for",
 		headscaleJoinDays: "Days the key lasts",
 		headscaleDay1: "1 day",
@@ -364,6 +364,6 @@ export const messages = roamPlugin.messages({
 			"Removing takes their account away everywhere: every role and group membership naming them goes, their sign-ins end, and the invite links they made are revoked. This cannot be undone.",
 		recoveryFor: "One-time sign-in link for {name}:",
 		recoveryNote: "Call this link in the ledger (optional)",
-		recoveryNotePlaceholder: "e.g. Real Name (Member)",
+		recoveryNotePlaceholder: "e.g. why this link was made",
 	},
 });

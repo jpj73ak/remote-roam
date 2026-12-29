@@ -444,7 +444,10 @@ it("revoking the key's ledger row revokes the key in NetBird; the live row is re
 	try {
 		const access = await accessOf(server);
 		await configureAt(access, standin);
-		const minted = (await access.netbirdSetupKey!({ intendedFor: "Guest" }, context)) as { link: LinkId; key: string };
+		const minted = (await access.netbirdSetupKey!({ intendedFor: "Guest" }, context)) as {
+			link: LinkId;
+			key: string;
+		};
 
 		// The live row cannot be removed: revoke it first.
 		await assert.rejects(access.removeLink!({ link: minted.link }, context), /still live/);
