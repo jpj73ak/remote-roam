@@ -217,7 +217,7 @@ function funnel() {
 		name: "funnel",
 		description:
 			"Opens this Pi to the whole internet (outside the tailnet too) with `tailscale funnel --bg <port>`, closing " +
-			"of itself after `duration` (`30m`, `2h`, `8h`; default `1h`, at most `30d`); `on: false` closes it now. A " +
+			"of itself after `duration` (e.g. `15m`, `2h`, `8h`, `1d`, `7d`, `90d`; default `1h`, at most `90d`); `on: false` closes it now. A " +
 			"timer and Pi Roam's shutdown both close it, so the port is never left public by accident. Funnel is " +
 			"Tailscale's hosted service: refused when the Pi's client is joined to Headscale. Answers `{ ...status }`.",
 		parameters: obj({ on: opt(bool()), duration: opt(Duration) }),
@@ -386,7 +386,7 @@ function bridge() {
 		description:
 			"The tailcat bridge: this Pi's own port shared behind one tailcat address — no account, no public door (an " +
 			"encrypted, hole-punched path for one person; nothing is publicly exposed). `on: true` starts it for " +
-			"`duration` (`30m`, `2h`, `8h`; default `1h`) — a fresh ephemeral address each run, closing of itself and " +
+			"`duration` (e.g. `15m`, `2h`, `8h`, `1d`, `7d`, `90d`; default `1h`, at most `90d`) — a fresh ephemeral address each run, closing of itself and " +
 			"dying with Pi Roam's shutdown, recorded in the ledger (`intendedFor`: who it is for). `on: false` stops it " +
 			"now. Without `on`: reads its state. Answers the state: `{ on, address, expiresAt, command, qr, svg, log, " +
 			"error }` — `command` is what the guest runs (`tailcat forward --open-browser <address> 0:<port>`).",
@@ -419,11 +419,11 @@ function openTunnel() {
 			"Tailscale needed, no guest software; anyone with the URL reaches Pi Roam's sign-in. Without options: reads " +
 			"its state (`on`, `phase`: off/provisioning/on/error, `hostname`, `url`, `expiresAt`, `qr`, `svg`, `links` " +
 			"each with its own address, `visits` the access log, `connections`, `installed`, `error`). `on: true` opens " +
-			"it for `duration` (`30m`, `2h`, `8h`; default `1h`) on a fresh random door address (until its time, dead " +
+			"it for `duration` (e.g. `15m`, `2h`, `8h`, `1d`, `7d`, `90d`; default `1h`, at most `90d`) on a fresh random door address (until its time, dead " +
 			"with Pi Roam's shutdown; recorded in the ledger as a `door` row, `intendedFor`: who it is for). `on: false` " +
 			"closes it now (every address dies, its links revoked). `rotate: true` puts the door on a fresh address (the " +
 			"old one dies, its ledger row revoked). `extend: true` adds `duration` to the open door's remaining time " +
-			"(its address and links keep; the closing time moves out, at most 30 days ahead; the ledger rows follow). " +
+			"(its address and links keep; the closing time moves out, at most 90 days ahead; the ledger rows follow). " +
 			"`install: true` downloads the checksum-verified `opentunnel` " +
 			"binary into this plugin's cache when it is missing.",
 		parameters: obj({
@@ -518,7 +518,8 @@ function openTunnelSignIn() {
 		name: "opentunnel-signin",
 		description:
 			"A one-time sign-in link at the open OpenTunnel door's own address, for `person` (the owner by " +
-			"default), lasting `duration` (`30m`, `2h`, `8h`, at most `30d`; 10 minutes by default, and never past " +
+			"default), lasting `duration` (10 minutes by default; e.g. `15m`, `2h`, `1d`, `30d`, `90d`, at most `90d`; " +
+			"never past " +
 			"the door's closing time): the door only shows Pi Roam's signed-out page until a browser is signed in " +
 			"there — opening this link on a device signs that browser in as them through the door. Minted through " +
 			"Pi Roam's own device links (10 minutes) or the plugin's own longer-lived links, recorded in the ledger — " +
@@ -575,7 +576,8 @@ function signInLink() {
 		description:
 			"Makes a one-time sign-in link at the door `via`: `tailnet` (this Pi's `https://<hostname>` " +
 			"address), `opentunnel` (the open OpenTunnel door's own address) or `netbird` (the open NetBird door's " +
-			"own address), for `person` (the owner by default), lasting `duration` (`30m`, `2h`, `8h`, at most `30d`; " +
+			"own address), for `person` (the owner by default), lasting `duration` (10 minutes by default; e.g. `15m`, " +
+			"`2h`, `1d`, `30d`, `90d`, at most `90d`; " +
 			"10 minutes by default, and at the open OpenTunnel door never past the door's closing time). Opening it " +
 			"on a device signs that browser in as them there. Recorded in the ledger — `owner-login` for the owner, " +
 			"`recovery` for another person, on that door's channel (for OpenTunnel the tunnel's host only, never its " +

@@ -370,6 +370,14 @@ it("extending the door moves its closing time out: the door and its live link ro
 
 		await access.tunnelStop!({}, context);
 		await assert.rejects(access.tunnelExtend!({ duration: "30m" }, context), /not open/);
+
+		// Three months is the ceiling, and a long door's timer does not overflow Node's 24.8-day timer limit.
+		const long = (await access.tunnelStart!({ duration: "90d" }, context)) as TunnelStateData;
+		assert.ok(long.expiresAt !== null && long.expiresAt > Date.now() + 89 * 86_400_000);
+		await sleep(150);
+		const still = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(still.on, true, "a 90-day door stays open");
+		await access.tunnelStop!({}, context);
 	} finally {
 		await server.close(context);
 	}
@@ -673,7 +681,7 @@ it("a sign-in link with its own duration: our own one-use provider, capped by th
 		await access.tunnelSignIn!({ person: member.person }, context);
 		assert.equal((await post(longerToken)).status, 403, "a newer device link replaces the earlier longer-lived link");
 
-		await assert.rejects(access.tunnelSignIn!({ duration: "31d" }, context), /Not a duration/);
+		await assert.rejects(access.tunnelSignIn!({ duration: "91d" }, context), /Not a duration/);
 		await access.tunnelStop!({}, context);
 	} finally {
 		await server.close(context);

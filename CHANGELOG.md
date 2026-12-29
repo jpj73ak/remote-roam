@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- **One “Valid for” picker on every door, up to 3 months.** The funnel, tailcat bridge and OpenTunnel door
+  (open, extend, and the Share dialog's guest funnel) and sign-in links now share one time picker: 10 or 15
+  minutes, 30 minutes, 1, 2, 4, 8, 12 or 16 hours, 1, 2, 5, 7 or 14 days, or 1, 2 or 3 months (30-day months; at
+  most 90 days). Long timers re-arm in safe steps past Node's ~24.8-day timer limit, so a 90-day door or bridge
+  stays open instead of closing at once. `durationMs` accepts up to `90d`; OpenTunnel extend caps at 90 days
+  ahead. New and changed layout: each row shows **Valid for** + the same dropdown + one action button (or
+  **Extend by** + dropdown + **Extend** on an open door), instead of separate per-duration buttons.
+
 ### Fixed
 
 - **A NetBird setup-key row can be revoked after NetBird is not set up.** Clearing or losing the NetBird

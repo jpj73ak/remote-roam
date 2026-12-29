@@ -136,6 +136,22 @@ it("the bridge starts on Pi Roam's port: address, command, QR, the ledger's brid
 	}
 });
 
+it("a 90-day bridge does not overflow Node's timer and stays open", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.bridgeStart!({ duration: "90d" }, context)) as BridgeStateData;
+		assert.equal(started.on, true);
+		assert.ok(started.expiresAt !== null && started.expiresAt > Date.now() + 89 * 86_400_000);
+		await sleep(150);
+		const still = (await access.bridge!({}, context)) as BridgeStateData;
+		assert.equal(still.on, true, "a 90-day bridge stays open");
+		await access.bridgeStop!({}, context);
+	} finally {
+		await server.close(context);
+	}
+});
+
 it("the bridge closes of itself at its time (the dead-man's switch)", async () => {
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {

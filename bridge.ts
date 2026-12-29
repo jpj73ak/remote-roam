@@ -39,6 +39,8 @@ type Run = {
 
 let current: Run | undefined;
 let timer: NodeJS.Timeout | undefined;
+/** Node timers hold at most this many milliseconds (~24.8 days); longer waits re-arm in steps. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 /** Why the last bridge stopped of itself (the child died before its time); `null` after a clean stop or start. */
 let lastError: string | null = null;
 
@@ -198,12 +200,17 @@ export async function startBridge(port: number, durationMs: number): Promise<Bri
 	lastError = null;
 	// Its own time ends it (the dead-man's switch). An exit before that is the child failing: said, not swallowed.
 	disarm();
-	timer = setTimeout(
-		() => {
-			if (current === run) stopBridge();
-		},
-		Math.max(1_000, durationMs),
-	);
+	const arm = () => {
+		if (current !== run) return;
+		const left = expiresAt - Date.now();
+		if (left <= 0) {
+			timer = undefined;
+			stopBridge();
+			return;
+		}
+		timer = setTimeout(arm, Math.min(left, MAX_TIMEOUT_MS));
+	};
+	arm();
 	child.on("exit", (code, signal) => {
 		if (current !== run) return;
 		current = undefined;

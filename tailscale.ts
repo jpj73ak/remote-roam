@@ -192,14 +192,14 @@ export async function funnelOff(): Promise<void> {
 	}
 }
 
-/** Parses a duration (`30m`, `2h`, `8h`) to milliseconds; at most 30 days. */
+/** Parses a duration (`30m`, `2h`, `8h`, `90d`) to milliseconds; at most 90 days (3 months). */
 export function durationMs(duration: string): number | undefined {
 	const match = /^([1-9][0-9]*)([smhd])$/.exec(duration);
 	if (match === null) return undefined;
 	const n = Number(match[1]);
 	const unit = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[match[2] as "s" | "m" | "h" | "d"];
 	const ms = n * unit;
-	return ms > 30 * 86_400_000 ? undefined : ms;
+	return ms > 90 * 86_400_000 ? undefined : ms;
 }
 
 /** Rewrites a link made for `http://127.0.0.1:<port>` (or any loopback origin) to `origin`, keeping its path and hash. */

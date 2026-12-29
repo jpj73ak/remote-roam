@@ -136,6 +136,9 @@ function liveServer(): boolean {
 	return runtimeRef?.value.listening?.() !== undefined;
 }
 
+/** Node timers hold at most this many milliseconds (~24.8 days); longer waits re-arm in steps. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /** The one armed timer, and the safety net that runs every minute. */
 let armedTimer: NodeJS.Timeout | undefined;
 let guardTimer: NodeJS.Timeout | undefined;
@@ -171,13 +174,16 @@ async function closeFunnel(): Promise<void> {
 function armFunnelExpiry(until: number): void {
 	armedUntil = until;
 	if (armedTimer !== undefined) clearTimeout(armedTimer);
-	armedTimer = setTimeout(
-		() => {
+	const arm = () => {
+		const left = until - Date.now();
+		if (left <= 0) {
 			armedTimer = undefined;
 			void closeFunnel().catch(() => {});
-		},
-		Math.max(1_000, until - Date.now()),
-	);
+			return;
+		}
+		armedTimer = setTimeout(arm, Math.min(left, MAX_TIMEOUT_MS));
+	};
+	arm();
 	if (guardTimer === undefined) {
 		guardTimer = setInterval(() => {
 			if (armedUntil !== 0 && Date.now() >= armedUntil) void closeFunnel().catch(() => {});
@@ -550,14 +556,17 @@ async function closeTunnelExpired(): Promise<void> {
 function armTunnelExpiry(until: number): void {
 	disarmTunnel();
 	tunnelArmedUntil = until;
-	tunnelTimer = setTimeout(
-		() => {
+	const arm = () => {
+		const left = until - Date.now();
+		if (left <= 0) {
 			tunnelTimer = undefined;
 			void closeTunnelExpired();
-		},
-		Math.max(1_000, until - Date.now()),
-	);
-	tunnelTimer.unref?.();
+			return;
+		}
+		tunnelTimer = setTimeout(arm, Math.min(left, MAX_TIMEOUT_MS));
+		tunnelTimer.unref?.();
+	};
+	arm();
 	tunnelGuard = setInterval(() => {
 		if (tunnelArmedUntil !== 0 && Date.now() >= tunnelArmedUntil) void closeTunnelExpired();
 	}, 60_000);
@@ -616,7 +625,7 @@ async function tunnelStartNow(
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
 	const ms = durationMs(duration);
-	if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+	if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 	if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
 	const state = await io.read(ctx);
 	if (state.startedAt > 0 && state.expiresAt > Date.now()) {
@@ -708,7 +717,7 @@ async function tunnelStopNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData
 }
 
 /**
- * Extends the open door by `duration`: its closing time moves out (at most 30 days ahead), the timer re-arms, and
+ * Extends the open door by `duration`: its closing time moves out (at most 90 days ahead), the timer re-arms, and
  * the ledger rows that follow the door — its own `door` row and its live links — move with it. The address, its
  * routes and the access log keep as they stand.
  */
@@ -716,13 +725,13 @@ async function tunnelExtendNow(duration: string, ctx: Ctx<PiRoamPrincipal>): Pro
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
 	const ms = durationMs(duration);
-	if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+	if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 	const state = await io.read(ctx);
 	if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
 		throw new Error("OpenTunnel is not open: start it first.");
 	}
-	// The added time moves the closing time out, never past 30 days ahead of now.
-	const expiresAt = Math.min(state.expiresAt + ms, Date.now() + 30 * 86_400_000);
+	// The added time moves the closing time out, never past 90 days ahead of now.
+	const expiresAt = Math.min(state.expiresAt + ms, Date.now() + 90 * 86_400_000);
 	await io.write({ ...state, expiresAt }, ctx);
 	armTunnelExpiry(expiresAt);
 	const ledger = await ctx.get(LedgerStore, {});
@@ -1133,7 +1142,7 @@ async function tunnelSignInNow(
  * A one-time sign-in link for `person` (the owner by default) at the door `via`: the tailnet's address or the open
  * door's own address. Without `duration` (or with `"10m"` left to Pi Roam's default) it is a device link through Pi
  * Roam's own `DeviceLinks` store (as the recovery links are), lasting Pi Roam's 10 minutes. Any other duration (any
- * valid `duration`, up to 30 days; at the open OpenTunnel door, never past the door's closing time) is one of this
+ * valid `duration`, up to 90 days; at the open OpenTunnel door, never past the door's closing time) is one of this
  * plugin's own longer-lived sign-in links. Recorded in the ledger as `owner-login` for the owner or `recovery` for
  * another person, on that door's channel, origin the tunnel's host only for OpenTunnel (never its route). Answers the
  * URL, its host and its QR.
@@ -1147,7 +1156,7 @@ async function signInAtVia(
 	const io = tunnelIo;
 	if (io === undefined) throw new Error("OpenTunnel is not ready");
 	const ms = duration === undefined ? undefined : durationMs(duration);
-	if (duration !== undefined && ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+	if (duration !== undefined && ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 	const door = await linkDoor(via, ctx);
 	const people = await ctx.get(People, {});
 	const owner = await people.owner({}, ctx);
@@ -1884,7 +1893,7 @@ export default defineFacet((host) => {
 				},
 				funnelStart: async ({ duration }, ctx) => {
 					const ms = durationMs(duration);
-					if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+					if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 					// Funnel rides Tailscale's hosted ingress: a Headscale-joined client cannot offer it.
 					if ((await readTailscaleControl()).server === "headscale") {
 						throw new Error(
@@ -2002,7 +2011,7 @@ export default defineFacet((host) => {
 				bridge: async (_input, _ctx) => bridgeAnswer(),
 				bridgeStart: async ({ duration, intendedFor }, ctx) => {
 					const ms = durationMs(duration);
-					if (ms === undefined) throw new Error(`Not a duration, or past 30 days: ${duration}`);
+					if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 					if (port === 0) throw new Error("pi-roam: the server does not listen yet");
 					const reading = await startBridge(port, ms);
 					// The ledger records the bridge and who it is for — never the address, which is the capability itself.

@@ -214,15 +214,12 @@ function GuestFunnelPart(_props: SharePartProps) {
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const control = held?.can.control;
 	const action = useAction(held);
+	const [duration, setDuration] = useState("1h");
 	if (row === undefined || held === undefined || control === undefined) return null;
 	const open = held.data.funnelOn === true;
 	const closes = held.data.funnelExpiresAt ?? null;
 	const closesAt =
 		closes === null ? "" : new Date(closes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-	const run = (duration?: string) => () =>
-		void action.run((ctx) =>
-			duration === undefined ? control.funnelStop({}, ctx) : control.funnelStart({ duration }, ctx),
-		);
 	return (
 		<Stack gap="small" data-share-part="guest-funnel">
 			<Text kind="title">{t("funnelTitle")}</Text>
@@ -235,20 +232,21 @@ function GuestFunnelPart(_props: SharePartProps) {
 					: t("funnelClosed")}
 			</Text>
 			<Stack gap="small" direction="row">
-				<Button pending={action.pending} disabled={action.pending} onClick={run("15m")}>
-					{t("funnel15m")}
-				</Button>
-				<Button pending={action.pending} disabled={action.pending} onClick={run("1h")}>
-					{t("funnel1h")}
-				</Button>
-				<Button pending={action.pending} disabled={action.pending} onClick={run("8h")}>
-					{t("funnel8h")}
-				</Button>
-				<Button pending={action.pending} disabled={action.pending} onClick={run("24h")}>
-					{t("funnel24h")}
+				<span style={MUTED}>{t("validFor")}</span>
+				<DurationSelect value={duration} onChange={setDuration} label={t("validFor")} />
+				<Button
+					pending={action.pending}
+					disabled={action.pending}
+					onClick={() => void action.run((ctx) => control.funnelStart({ duration }, ctx))}
+				>
+					{t("funnelOn")}
 				</Button>
 				{open && (
-					<Button pending={action.pending} disabled={action.pending} onClick={run()}>
+					<Button
+						pending={action.pending}
+						disabled={action.pending}
+						onClick={() => void action.run((ctx) => control.funnelStop({}, ctx))}
+					>
 						{t("funnelOff")}
 					</Button>
 				)}
@@ -423,15 +421,54 @@ const STATE_WORDS = {
 	revoked: "ledgerStateRevoked",
 } as const;
 
-/** How long a sign-in link lasts: 10 minutes (Pi Roam's own default) or a time of the owner's choosing. */
-const SIGN_IN_DURATIONS = [
-	{ value: "10m", key: "signInDuration10m", ms: 10 * 60_000 },
-	{ value: "30m", key: "signInDuration30m", ms: 30 * 60_000 },
-	{ value: "1h", key: "signInDuration1h", ms: 60 * 60_000 },
-	{ value: "2h", key: "signInDuration2h", ms: 2 * 60 * 60_000 },
-	{ value: "8h", key: "signInDuration8h", ms: 8 * 60 * 60_000 },
-	{ value: "24h", key: "signInDuration24h", ms: 24 * 60 * 60_000 },
+/** Every time a door, bridge or link can be opened for: 10 minutes to 3 months (months are 30 days). */
+const DURATION_CHOICES = [
+	{ value: "10m", key: "duration10m", ms: 10 * 60_000 },
+	{ value: "15m", key: "duration15m", ms: 15 * 60_000 },
+	{ value: "30m", key: "duration30m", ms: 30 * 60_000 },
+	{ value: "1h", key: "duration1h", ms: 60 * 60_000 },
+	{ value: "2h", key: "duration2h", ms: 2 * 60 * 60_000 },
+	{ value: "4h", key: "duration4h", ms: 4 * 60 * 60_000 },
+	{ value: "8h", key: "duration8h", ms: 8 * 60 * 60_000 },
+	{ value: "12h", key: "duration12h", ms: 12 * 60 * 60_000 },
+	{ value: "16h", key: "duration16h", ms: 16 * 60 * 60_000 },
+	{ value: "1d", key: "duration1d", ms: 24 * 60 * 60_000 },
+	{ value: "2d", key: "duration2d", ms: 2 * 24 * 60 * 60_000 },
+	{ value: "5d", key: "duration5d", ms: 5 * 24 * 60 * 60_000 },
+	{ value: "7d", key: "duration7d", ms: 7 * 24 * 60 * 60_000 },
+	{ value: "14d", key: "duration14d", ms: 14 * 24 * 60 * 60_000 },
+	{ value: "30d", key: "duration30d", ms: 30 * 24 * 60 * 60_000 },
+	{ value: "60d", key: "duration60d", ms: 60 * 24 * 60 * 60_000 },
+	{ value: "90d", key: "duration90d", ms: 90 * 24 * 60 * 60_000 },
 ] as const;
+
+/** One shared time picker for the funnel, bridge, OpenTunnel and sign-in links: the same look and choices everywhere. */
+function DurationSelect({
+	value,
+	onChange,
+	label,
+}: {
+	readonly value: string;
+	readonly onChange: (value: string) => void;
+	readonly label: string;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<select
+			value={value}
+			onChange={(event) => onChange(event.target.value)}
+			aria-label={label}
+			data-duration-select
+			style={{ ...SURFACE, minWidth: 0 }}
+		>
+			{DURATION_CHOICES.map((choice) => (
+				<option key={choice.value} value={choice.value}>
+					{t(choice.key)}
+				</option>
+			))}
+		</select>
+	);
+}
 
 /** When something in the ledger happened, short ("27 Dec, 22:10"). */
 function whenOf(ms: number): string {
@@ -854,11 +891,15 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const revokeAction = useAction(held);
 	const revokeRun = revokeAction.overlap;
 	const [tab, setTab] = useState("tailscale");
+	const [funnelDuration, setFunnelDuration] = useState("1h");
 	const [bridge, setBridge] = useState<BridgeStateData | undefined>(undefined);
 	const [bridgeFor, setBridgeFor] = useState("");
+	const [bridgeDuration, setBridgeDuration] = useState("30m");
 	const [bridgeError, setBridgeError] = useState<string | null>(null);
 	const [tunnel, setTunnel] = useState<TunnelStateData | undefined>(undefined);
 	const [tunnelFor, setTunnelFor] = useState("");
+	const [tunnelDuration, setTunnelDuration] = useState("30m");
+	const [tunnelExtendDuration, setTunnelExtendDuration] = useState("30m");
 	const [tunnelError, setTunnelError] = useState<string | null>(null);
 	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
 	// NetBird: the part lives in no stored row — `netbirdCheck` answers it fresh — so the panel keeps the last answer
@@ -1332,23 +1373,22 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												</Button>
 											) : (
 												<Row gap={6}>
+													<span style={MUTED}>{t("validFor")}</span>
+													<DurationSelect
+														value={funnelDuration}
+														onChange={setFunnelDuration}
+														label={t("validFor")}
+													/>
 													<Button
 														hierarchy="secondary"
 														pending={action.pending}
 														onClick={() =>
-															void action.run((ctx) => control.funnelStart({ duration: "1h" }, ctx))
+															void action.run((ctx) =>
+																control.funnelStart({ duration: funnelDuration }, ctx),
+															)
 														}
 													>
 														{t("funnelOn")}
-													</Button>
-													<Button
-														hierarchy="secondary"
-														pending={action.pending}
-														onClick={() =>
-															void action.run((ctx) => control.funnelStart({ duration: "8h" }, ctx))
-														}
-													>
-														{t("funnelOnLong")}
 													</Button>
 												</Row>
 											)}
@@ -1430,26 +1470,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												style={{ ...FIELD, flex: "1 1 120px" }}
 											/>
 											<Row gap={6}>
+												<span style={MUTED}>{t("validFor")}</span>
+												<DurationSelect
+													value={bridgeDuration}
+													onChange={setBridgeDuration}
+													label={t("validFor")}
+												/>
 												<Button
 													hierarchy="secondary"
 													pending={bridgeAction.pending}
-													onClick={() => void startBridgeNow("30m")}
+													onClick={() => void startBridgeNow(bridgeDuration)}
 												>
-													{t("bridge30m")}
-												</Button>
-												<Button
-													hierarchy="secondary"
-													pending={bridgeAction.pending}
-													onClick={() => void startBridgeNow("2h")}
-												>
-													{t("bridge2h")}
-												</Button>
-												<Button
-													hierarchy="secondary"
-													pending={bridgeAction.pending}
-													onClick={() => void startBridgeNow("8h")}
-												>
-													{t("bridge8h")}
+													{t("bridgeStart")}
 												</Button>
 											</Row>
 										</Row>
@@ -1809,29 +1841,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											>
 												{t("tunnelRotate")}
 											</Button>
+											<span style={MUTED}>{t("tunnelExtendFor")}</span>
+											<DurationSelect
+												value={tunnelExtendDuration}
+												onChange={setTunnelExtendDuration}
+												label={t("tunnelExtendFor")}
+											/>
 											<Button
 												hierarchy="secondary"
 												pending={tunnelAction.pending}
-												onClick={() => void extendTunnelNow("30m")}
-												aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore30m"))}
+												onClick={() => void extendTunnelNow(tunnelExtendDuration)}
 											>
-												{t("tunnelMore30m")}
-											</Button>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void extendTunnelNow("2h")}
-												aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore2h"))}
-											>
-												{t("tunnelMore2h")}
-											</Button>
-											<Button
-												hierarchy="secondary"
-												pending={tunnelAction.pending}
-												onClick={() => void extendTunnelNow("8h")}
-												aria-label={t("tunnelExtendAria").replace("{duration}", t("tunnelMore8h"))}
-											>
-												{t("tunnelMore8h")}
+												{t("tunnelExtend")}
 											</Button>
 											<Button
 												hierarchy="secondary"
@@ -1879,26 +1900,18 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 														style={{ ...FIELD, flex: "1 1 120px" }}
 													/>
 													<Row gap={6}>
+														<span style={MUTED}>{t("validFor")}</span>
+														<DurationSelect
+															value={tunnelDuration}
+															onChange={setTunnelDuration}
+															label={t("validFor")}
+														/>
 														<Button
 															hierarchy="secondary"
 															pending={tunnelAction.pending}
-															onClick={() => void startTunnelNow("30m")}
+															onClick={() => void startTunnelNow(tunnelDuration)}
 														>
-															{t("tunnel30m")}
-														</Button>
-														<Button
-															hierarchy="secondary"
-															pending={tunnelAction.pending}
-															onClick={() => void startTunnelNow("2h")}
-														>
-															{t("tunnel2h")}
-														</Button>
-														<Button
-															hierarchy="secondary"
-															pending={tunnelAction.pending}
-															onClick={() => void startTunnelNow("8h")}
-														>
-															{t("tunnel8h")}
+															{t("tunnelStart")}
 														</Button>
 													</Row>
 												</>
@@ -2373,7 +2386,7 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 			? tunnelOn
 			: tailnetOn;
 	// The chosen sign-in time, and when the open OpenTunnel door closes sooner than it: the link ends with it.
-	const signDurationMs = SIGN_IN_DURATIONS.find((choice) => choice.value === signDuration)?.ms ?? 0;
+	const signDurationMs = DURATION_CHOICES.find((choice) => choice.value === signDuration)?.ms ?? 0;
 	const doorClosesAt = via === "opentunnel" && tunnel?.on === true ? (tunnel.expiresAt ?? null) : null;
 	const signCappedAt = doorClosesAt !== null && doorClosesAt - Date.now() < signDurationMs ? doorClosesAt : null;
 	const viaWord = (choice: LinkVia) =>
@@ -2592,19 +2605,8 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 										</option>
 									))}
 							</select>
-							<span style={MUTED}>{t("signInValidFor")}</span>
-							<select
-								value={signDuration}
-								onChange={(event) => setSignDuration(event.target.value)}
-								aria-label={t("signInValidFor")}
-								style={{ ...SURFACE, minWidth: 0 }}
-							>
-								{SIGN_IN_DURATIONS.map((choice) => (
-									<option key={choice.value} value={choice.value}>
-										{t(choice.key)}
-									</option>
-								))}
-							</select>
+							<span style={MUTED}>{t("validFor")}</span>
+							<DurationSelect value={signDuration} onChange={setSignDuration} label={t("validFor")} />
 							<Button
 								hierarchy="secondary"
 								pending={link.pending}

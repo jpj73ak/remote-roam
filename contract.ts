@@ -376,7 +376,7 @@ export type InviteRole = Static<typeof InviteRole>;
 export const LinkVia = oneOf("tailnet", "opentunnel", "netbird");
 export type LinkVia = Static<typeof LinkVia>;
 
-/** A funnel duration: `30m`, `2h`, `8h`; at most 30 days. */
+/** A duration: `30m`, `2h`, `8h`, `90d`; at most 90 days (3 months). */
 export const Duration = str({ min: 2, max: 9, pattern: "^[1-9][0-9]*[smhd]$" });
 
 /** The access thing: one in Pi, seeded when the kind registers, fixed there. */
@@ -439,7 +439,7 @@ export const AccessKind = roamPlugin.thing("access", {
 		/** The tailcat bridge's state: on (address, guest command, QR, access log, closing time) or off. */
 		bridge: method(obj({}), BridgeState),
 		/**
-		 * Starts the tailcat bridge for `duration` (`30m`, `2h`, `8h`; at most `30d`) on this Pi's own port: a fresh
+		 * Starts the tailcat bridge for `duration` (`30m`, `2h`, `8h`; at most `90d`) on this Pi's own port: a fresh
 		 * ephemeral tailcat address each run, recorded in the ledger (`intendedFor`: who it is for; the address itself
 		 * never). It closes of itself after `duration` and dies with Pi Roam's shutdown; a bridge already running is
 		 * replaced (its address dies). Answers the bridge's state.
@@ -450,7 +450,7 @@ export const AccessKind = roamPlugin.thing("access", {
 		/** The OpenTunnel door's state: closed, starting or open (address, QR, closing time), its per-link addresses, its access log, errors. */
 		tunnel: method(obj({}), TunnelState),
 		/**
-		 * Opens the OpenTunnel door for `duration` (`30m`, `2h`, `8h`; at most `30d`): creates the tunnel on first use
+		 * Opens the OpenTunnel door for `duration` (`30m`, `2h`, `8h`; at most `90d`): creates the tunnel on first use
 		 * (waiting for its certificate), serves this Pi on a fresh random address — recorded in the ledger as a `door`
 		 * row for `intendedFor` — and closes of itself after `duration`; it also dies with Pi Roam's shutdown. An
 		 * open door is refused: stop it first, or rotate its address. Answers the door's state.
@@ -485,7 +485,7 @@ export const AccessKind = roamPlugin.thing("access", {
 		/**
 		 * A one-time sign-in link at the open door's own address, for `person` (the owner by default): opening it on a
 		 * device signs that browser in as them through the door — the door only shows Pi Roam's signed-out page until a
-		 * browser is signed in there. `duration` (`30m`, `2h`, `8h`, at most `30d`; 10 minutes by default) says how long
+		 * browser is signed in there. `duration` (`30m`, `2h`, `8h`, at most `90d`; 10 minutes by default) says how long
 		 * it lasts; at the door it never outlasts the door. The default is a device link minted through Pi Roam's own
 		 * `DeviceLinks` store; another duration is one of the plugin's own longer-lived sign-in links. Recorded in the
 		 * ledger — `owner-login` for the owner, `recovery` for another, channel `opentunnel`, origin the tunnel's host
@@ -504,7 +504,7 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * A one-time sign-in link for `person` (the owner by default) at the door `via`: the tailnet's address
 		 * (`https://<hostname>`), the open OpenTunnel door's own address, or the open NetBird door's own address
 		 * (`https://<NetBird IP>:<port>`) — opening it signs that browser in as them there. `duration` (`30m`, `2h`, `8h`,
-		 * at most `30d`; 10 minutes by default) says how long it lasts; at the open OpenTunnel door it never outlasts the
+		 * at most `90d`; 10 minutes by default) says how long it lasts; at the open OpenTunnel door it never outlasts the
 		 * door. Without `duration` it is Pi Roam's own device link (through `DeviceLinks`, 10 minutes); another duration
 		 * is one of the plugin's own longer-lived sign-in links. Recorded in the ledger bound to that person: `owner-login`
 		 * for the owner, `recovery` for another person; channel `opentunnel` at the door (origin the tunnel's host only)
