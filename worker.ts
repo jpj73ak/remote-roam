@@ -631,10 +631,11 @@ function revokeLink() {
 		name: "revoke-link",
 		description:
 			"Revokes a live link by its ledger row (`link` from `ledger`): an OpenTunnel link route (its route dies at " +
-			"once), a tailnet/funnel recovery sign-in link (the person's unused device link is forgotten), or a tailcat " +
-			"bridge row (the bridge stops); a sign-in link for the owner included. Answers the row as it now stands " +
-			"(`revoked`). Not the open door's own address (rotate or stop the door with `opentunnel`) and not a Share " +
-			"invite (revoke it in Share).",
+			"once), a tailnet/funnel recovery sign-in link (the person's unused device link is forgotten), a tailcat " +
+			"bridge row (the bridge stops), or a NetBird setup key (revoked in NetBird when its configuration is saved, " +
+			"otherwise marked revoked here so the row can be cleared); a sign-in link for the owner included. Answers " +
+			"the row as it now stands (`revoked`). Not the open door's own address (rotate or stop the door with " +
+			"`opentunnel`) and not a Share invite (revoke it in Share).",
 		parameters: obj({ link: LinkId }),
 		structuredOutputSchema: LedgerEntry,
 		execute: async ({ link }, _api, context) =>

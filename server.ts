@@ -1294,12 +1294,13 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 	}
 	if (row.channel === "netbird" && row.netbirdKey !== undefined) {
 		const config = readNetbirdConfig();
-		if (config === undefined) {
-			throw new Error("NetBird is not set up: its setup key cannot be revoked without the configuration.");
+		if (config !== undefined) {
+			// Revoking a setup key stops NEW devices from joining with it; a device that already joined stays joined until
+			// its peer is removed — that is NetBird's own rule.
+			await netbirdApi(config).revokeSetupKey(row.netbirdKey);
 		}
-		// Revoking a setup key stops NEW devices from joining with it; a device that already joined stays joined until
-		// its peer is removed — that is NetBird's own rule.
-		await netbirdApi(config).revokeSetupKey(row.netbirdKey);
+		// Without a saved NetBird configuration there is no server to call back: the row is still revoked here, so
+		// a forgotten configuration never pins a live setup-key row in the ledger (issue #2).
 		const state = await io.read(ctx);
 		const list = [...state.revoked];
 		addRevoked(list, [{ link, route: "" }], now);

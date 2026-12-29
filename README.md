@@ -216,8 +216,9 @@ the browser goes. Nothing here installs, configures or replaces a model provider
 - **Revoking.** Every live link that can be ended here has a **Revoke** button on its ledger row (through
   `revokeLink` / `revoke-link`): an OpenTunnel link route (the route stops being served at once), a tailnet,
   funnel or NetBird-door sign-in link (the person's unused sign-in links are forgotten — Pi Roam's device link
-  and the plugin's longer-lived link, owner included — so its token stops working), a NetBird setup key (the key is revoked in NetBird; a device that already joined stays
-  until its peer is removed), or the tailcat bridge row (the bridge stops). Rows managed elsewhere say where
+  and the plugin's longer-lived link, owner included — so its token stops working), a NetBird setup key (revoked in NetBird when its configuration is saved; without it, marked revoked
+  here so the row can be cleared — a device that already joined stays until its peer is removed), or the tailcat
+  bridge row (the bridge stops). Rows managed elsewhere say where
   instead: the open OpenTunnel door's own address (*stop or rotate it in the OpenTunnel tab*) and Share invites
   (*revoke it in Share*). `tunnelRevoke` /
   `opentunnel-revoke` remain for one OpenTunnel route.

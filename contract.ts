@@ -526,7 +526,8 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * Revokes a live link by its ledger row and answers the row as it now stands (`revoked`): an OpenTunnel link
 		 * route (its route dies at once), a recovery or owner sign-in link on the tailnet, the funnel or the NetBird door
 		 * (the person's unused device link is forgotten), a tailcat bridge row (the bridge stops), or a NetBird setup key
-		 * (revoked in NetBird; a device that already joined stays joined until its peer is removed). Not the open door's
+		 * (revoked in NetBird when its configuration is saved; without it, marked revoked here so the row can be cleared;
+		 * a device that already joined stays joined until its peer is removed). Not the open door's
 		 * own address (rotate or stop it in Ways in), not an owner sign-in link (10 minutes; a new one replaces it), not
 		 * a Share invite (revoke it in Share).
 		 */

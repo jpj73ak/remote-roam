@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Fixed
+
+- **A NetBird setup-key row can be revoked after NetBird is not set up.** Clearing or losing the NetBird
+  configuration used to leave a live setup key row in the ledger whose Revoke refused ("its setup key cannot be
+  revoked without the configuration"), and live rows cannot be removed. Revoking now still calls NetBird when a
+  configuration is saved; without one, the row is marked `revoked` locally so it moves to history and can be
+  removed. Fixes #2.
+
 ### Added
 
 - **A sign-in link's time is chosen.** Links & QR's **Sign-in link** gains a **Valid for** selector — 10 minutes

@@ -338,7 +338,7 @@ export const messages = roamPlugin.messages({
 		netbirdKeyHint: "Install the NetBird app on the device and join with this key.",
 		netbirdLedgerKey: "Setup key",
 		netbirdLedgerChannel: "NetBird",
-		netbirdLedgerNote: "kills the key; a device that joined stays until its peer is removed",
+		netbirdLedgerNote: "revoked in NetBird when set up; a device that joined stays until its peer is removed",
 		// Links & QR, one flow: who it is for, the link, the QR.
 		linksLine:
 			"Make a link or QR: first choose where it opens (its door), then what it is — a sign-in link, an invite for someone new, or an invite link from Share.",

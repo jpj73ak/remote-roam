@@ -469,6 +469,42 @@ it("revoking the key's ledger row revokes the key in NetBird; the live row is re
 	}
 });
 
+it("revoking a setup-key row when NetBird is not set up marks it revoked here, so the row can be removed", async () => {
+	const standin = await startStandin();
+	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
+	try {
+		const access = await accessOf(server);
+		await configureAt(access, standin);
+		const minted = (await access.netbirdSetupKey!({ intendedFor: "Guest" }, context)) as {
+			link: LinkId;
+			key: string;
+		};
+		const keyId = standin.plains.entries().find(([, plain]) => plain === minted.key)?.[0];
+		assert.notEqual(keyId, undefined, "the minted key is the stand-in's own");
+
+		// Forget NetBird's configuration: the key row stays live, but there is no management server to call.
+		const cleared = (await access.netbirdClear!({}, context)) as NetbirdStatusData;
+		assert.equal(cleared.state, "unset");
+
+		const revoked = (await access.revokeLink!({ link: minted.link }, context)) as LedgerEntryData;
+		assert.equal(revoked.state, "revoked", "the row is revoked locally without a configuration");
+		assert.equal(
+			standin.keys.find((key) => key.id === keyId)!.revoked,
+			false,
+			"no NetBird call is made without a configuration",
+		);
+		await assert.rejects(access.revokeLink!({ link: minted.link }, context), /not live/);
+
+		// The revoked row is history now: Remove takes it out of the ledger.
+		assert.equal(await access.removeLink!({ link: minted.link }, context), null);
+		const entries = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(entries.length, 0);
+	} finally {
+		await server.close(context);
+		await stopStandin(standin);
+	}
+});
+
 it("a key past its own time reads expired and clears as history; a joined device stays joined (NetBird's rule, not ours to undo)", async () => {
 	const standin = await startStandin();
 	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
