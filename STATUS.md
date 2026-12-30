@@ -10,7 +10,7 @@ step-by-step release commands; `CHANGELOG.md` has the user-facing record.
 | Name | **Remote Roam** — the ways into a Pi Roam server: Tailscale (Serve / Funnel), Headscale (self-hosted control server, devices and join keys), the tailcat bridge, the OpenTunnel door, the self-hosted NetBird mesh and its door |
 | npm | `remote-roam@0.2.3` — **published 2026-12-30** (`latest`; the old `tailscale-roam` was removed from npm on 2026-12-28) |
 | Pi Roam plugin | `remote.roam` (was `tailscale.roam`); panel thing: **Remote Access** |
-| GitHub | `jpj73ak/remote-roam` — renamed from `tailscale-roam` (old URLs redirect); `main` pushed |
+| GitHub | `jpj73ak/remote-roam` — renamed from `tailscale-roam` (old URLs redirect); `main` pushed; release `v0.2.3` published |
 | Version | **0.2.3** — the current release as Remote Roam |
 | Git | `main` is pushed to `origin/main` (`https://github.com/jpj73ak/remote-roam.git`) |
 
@@ -70,7 +70,8 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
 
 ## Verified
 
-- **Published**: `remote-roam@0.2.3` is the npm `latest` (published 2026-12-30). The old package
+- **Published**: `remote-roam@0.2.3` is the npm `latest` (published 2026-12-30), and GitHub release `v0.2.3`
+  (tag `v0.2.3`) carries the notes and redacted screenshots. The old package
   `tailscale-roam` was removed from npm on 2026-12-28. `remote-roam@0.1.0` was installed clean from the registry
   into a scratch Pi on 2026-12-28 (`--pi npmcheck`): built, loaded, `plugin check` no findings; scratch removed.
   The clean-room check has not been repeated for 0.2.3.

@@ -5,8 +5,10 @@ The repository is push-ready; these are the steps only you can do (they need you
 ## Where things stand (2026-12-30)
 
 - **GitHub**: the repository is **`jpj73ak/remote-roam`** (renamed from `tailscale-roam`; the old URL redirects
-  301), and `main` is pushed. `.github/workflows/ci.yml` runs `npm ci`, `npm run check` and `npm test` on Node
-  26.15.1 for pushes to `main` and pull requests. `package-lock.json` is tracked for the CI install.
+  301), and `main` is pushed. Release **`v0.2.3`** is published
+  (<https://github.com/jpj73ak/remote-roam/releases/tag/v0.2.3>) with the release notes and redacted screenshots.
+  `.github/workflows/ci.yml` runs `npm ci`, `npm run check` and `npm test` on Node 26.15.1 for pushes to `main`
+  and pull requests. `package-lock.json` is tracked for the CI install.
 - **npm**: **`remote-roam@0.2.3` is published** (2026-12-30) and is the `latest` dist-tag. The old package
   `tailscale-roam` was removed from the owner's npm account on 2026-12-28. The 0.1.0 clean-room install was done on
   2026-12-28; the clean-room check has not been repeated for 0.2.3. What remains below is the clean-room check for
@@ -37,7 +39,9 @@ rewritten to `pi.example.ts.net` before the history was published anywhere.
 
 The repository was renamed to `jpj73ak/remote-roam` (GitHub redirects the old URL) and `main` was pushed; the
 topics stay set. A fresh clone uses `https://github.com/jpj73ak/remote-roam.git`. CI runs on every push to `main`
-and every pull request.
+and every pull request. Release **`v0.2.3`** is published at
+<https://github.com/jpj73ak/remote-roam/releases/tag/v0.2.3> (tag `v0.2.3`), with notes and the redacted panel
+screenshots.
 
 ## 2. package.json — done (0.2.3)
 
