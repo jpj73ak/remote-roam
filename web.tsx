@@ -1083,13 +1083,6 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			void reloadTunnel();
 		} else if (answer.kind === "failed") setTunnelError(answer.error);
 	};
-	const installTunnelNow = async () => {
-		if (control === undefined) return;
-		setTunnelError(null);
-		const answer = await tunnelRun((ctx) => control.tunnelInstall({}, ctx));
-		if (answer.kind === "done") setTunnel(answer.value);
-		else if (answer.kind === "failed") setTunnelError(answer.error);
-	};
 	// NetBird: the part comes from its own check (`netbirdCheck` answers it fresh; the thing's stored state keeps
 	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
 	const checkNetbirdNow = useCallback(async () => {
@@ -2000,16 +1993,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 												</span>
 											</span>
 											{tunnel?.installed === false ? (
-												<>
-													<span style={MUTED}>{t("tunnelMissing")}</span>
-													<Button
-														hierarchy="secondary"
-														pending={tunnelAction.pending}
-														onClick={() => void installTunnelNow()}
-													>
-														{t("tunnelDownload")}
-													</Button>
-												</>
+												<span style={MUTED}>{t("tunnelMissing")}</span>
 											) : (
 												<>
 													<input
@@ -2289,6 +2273,14 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 															</a>
 														</Row>
 														<span style={MUTED}>{t("netbirdDoorCertHint")}</span>
+														{nb.door.caFingerprint !== "" && (
+															<Stack gap="small">
+																<span style={MUTED}>{t("netbirdDoorCaFingerprint")}</span>
+																<code style={{ ...MONO, overflowWrap: "anywhere" }}>
+																	{nb.door.caFingerprint}
+																</code>
+															</Stack>
+														)}
 														<span style={MUTED}>{t("netbirdDoorLog")}</span>
 														{nb.door.visits.length === 0 ? (
 															<span style={MUTED}>{t("netbirdDoorLogEmpty")}</span>

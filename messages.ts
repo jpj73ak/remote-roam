@@ -282,8 +282,8 @@ export const messages = roamPlugin.messages({
 		tunnelVisitClose: "left",
 		tunnelVisitDoor: "Door",
 		tunnelVisitIn: "{n} open now",
-		tunnelDownload: "Download opentunnel (3 MB)",
-		tunnelMissing: "The opentunnel binary is not installed on this machine.",
+		tunnelMissing:
+			"The opentunnel CLI is not installed on this server — install it on PATH or set $OPENTUNNEL_BIN (see the README's Requirements).",
 		tunnelLinkMint: "OpenTunnel link & QR",
 		tunnelLinkHint:
 			"a fresh random OpenTunnel address for this link — a Share invite link's too (its row's Show link), for a newcomer to join through the door",
@@ -328,6 +328,7 @@ export const messages = roamPlugin.messages({
 		netbirdDoorCertDownload: "Download CA certificate",
 		netbirdDoorCertHint:
 			"the plugin's local root CA — install it once on each device to stop the browser's certificate warning",
+		netbirdDoorCaFingerprint: "CA fingerprint",
 		netbirdDoorLog: "Connection log",
 		netbirdDoorLogEmpty: "No connection yet.",
 		netbirdDoorVisitOpen: "connected",

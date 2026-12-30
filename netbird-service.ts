@@ -117,33 +117,48 @@ function netbirdRemember(part: NetbirdCore): NetbirdCore {
 }
 
 /**
- * Calls the NetBird management API now and answers its fresh state part — never a thrown fetch error: an
- * unreachable server or a refused token comes back as `unreachable` with netbird.ts's own plain sentence naming it.
+ * One NetBird management API round trip: calls `peers` once and answers the fresh state part together with the
+ * peer list (empty when unset or unreachable) — never a thrown fetch error: an unreachable server or a refused
+ * token comes back as `unreachable` with netbird.ts's own plain sentence naming it.
  */
-export async function netbirdCheckNow(): Promise<NetbirdCore> {
+export async function netbirdSnapshotNow(): Promise<{
+	readonly part: NetbirdCore;
+	readonly list: NetbirdPeerData[];
+}> {
 	const config = readNetbirdConfig();
 	if (config === undefined) {
-		return netbirdRemember({ state: "unset", url: "", error: "", peers: 0, self: null });
+		const part = netbirdRemember({ state: "unset", url: "", error: "", peers: 0, self: null });
+		return { part, list: [] };
 	}
 	const url = originOnly(config.url);
 	try {
 		const peers = await netbirdApi(config).peers();
-		return netbirdRemember({
+		const part = netbirdRemember({
 			state: "ready",
 			url,
 			error: "",
 			peers: peers.length,
 			self: netbirdSelfOf(peers),
 		});
+		return { part, list: peers };
 	} catch (failure) {
-		return netbirdRemember({
+		const part = netbirdRemember({
 			state: "unreachable",
 			url,
 			error: String((failure as Error).message ?? failure).slice(0, 300),
 			peers: 0,
 			self: null,
 		});
+		return { part, list: [] };
 	}
+}
+
+/**
+ * Calls the NetBird management API now and answers its fresh state part — never a thrown fetch error: an
+ * unreachable server or a refused token comes back as `unreachable` with netbird.ts's own plain sentence naming it.
+ */
+export async function netbirdCheckNow(): Promise<NetbirdCore> {
+	return (await netbirdSnapshotNow()).part;
 }
 
 /** The NetBird network's peers; the read itself brings the last known check up to date. */

@@ -22,7 +22,13 @@ import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList }
 import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { ACCESS_KIND, AccessKind, type LedgerEntryData, type LinkId, type NetbirdStatusData } from "../contract.ts";
 import { clearNetbirdConfig } from "../netbird.ts";
-import { closeNetbirdDoor, netbirdDoorCaPem, netbirdDoorState, openNetbirdDoor } from "../netbird-door.ts";
+import {
+	closeNetbirdDoor,
+	netbirdDoorAdoptable,
+	netbirdDoorCaPem,
+	netbirdDoorState,
+	openNetbirdDoor,
+} from "../netbird-door.ts";
 
 const TOKEN = "nbp_door_token_1234567890";
 
@@ -257,7 +263,10 @@ it("the door opens on this Pi's NetBird address: Pi Roam's page answers there ov
 		const caBody = await caRoute.text();
 		assert.ok(caBody.includes("BEGIN CERTIFICATE"), "the body is a certificate");
 		assert.equal(caBody, netbirdDoorCaPem(), "the body is the door's local root CA PEM");
-		new X509Certificate(caBody);
+		const caFingerprint = new X509Certificate(caBody).fingerprint256;
+		assert.match(caFingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/, "the CA fingerprint is colon-separated hex");
+		assert.equal(part.door.caFingerprint, caFingerprint, "the NetBird state carries the CA fingerprint");
+		assert.equal(netbirdDoorState().caFingerprint, caFingerprint, "the door state carries the CA fingerprint");
 
 		// The certificates live in the door's own cache corner, their keys private to the server's user.
 		const dir = join(CACHE, "netbird-door");
@@ -564,6 +573,42 @@ it("a door already listening with our own certificate is adopted, not fought (an
 	}
 });
 
+it("the shared listener registry records an opened listener and drops it on close", async () => {
+	const address = "127.0.0.2";
+	const port = await freePort(address);
+	try {
+		const opened = await openNetbirdDoor({ address, port });
+		assert.equal(opened.open, true, "the door opens");
+		const registry = (globalThis as unknown as Record<symbol, unknown>)[
+			Symbol.for("remote.roam.netbird-door.listeners")
+		];
+		assert.ok(registry instanceof Map, "the listener registry is shared on the global object");
+		assert.ok(registry.has(`${address}:${port}`), "the listening door is registered");
+		await closeNetbirdDoor();
+		assert.equal(registry.has(`${address}:${port}`), false, "closing the door removes it from the registry");
+	} finally {
+		await closeNetbirdDoor();
+	}
+});
+
+it("orphan adoption: our certificate or an unreachable probe with a known listener adopts; a foreign certificate never does", () => {
+	const none = () => false;
+	assert.equal(netbirdDoorAdoptable("ours", "EADDRINUSE", false, none), true, "our certificate on the address");
+	assert.equal(netbirdDoorAdoptable("ours", "EADDRNOTAVAIL", false, none), false, "only EADDRINUSE can be adopted");
+	assert.equal(netbirdDoorAdoptable("unreachable", "EADDRINUSE", true, none), true, "a registered listener");
+	assert.equal(
+		netbirdDoorAdoptable("unreachable", "EADDRINUSE", false, () => true),
+		true,
+		"an in-process socket",
+	);
+	assert.equal(netbirdDoorAdoptable("unreachable", "EADDRINUSE", false, none), false, "an unknown listener");
+	assert.equal(
+		netbirdDoorAdoptable("foreign", "EADDRINUSE", true, () => true),
+		false,
+		"a foreign certificate is never adopted",
+	);
+});
+
 it("a foreign listener on the door's address is not adopted: the door fails EADDRINUSE, plainly", async () => {
 	const address = "127.0.0.2";
 	const port = await freePort(address);
@@ -607,11 +652,13 @@ it("a foreign listener on the door's address is not adopted: the door fails EADD
 
 it("the CA route answers 404 before any door certificate has been made", async () => {
 	rmSync(join(CACHE, "netbird-door"), { recursive: true, force: true });
+	assert.equal(netbirdDoorState().caFingerprint, "", "no CA yet, no fingerprint");
 	const server = await testServer({ plugins: [fileURLToPath(new URL("../", import.meta.url))] }, context);
 	try {
 		const response = await fetch(`http://127.0.0.1:${server.port}/_remote-roam/netbird-ca.pem`);
 		assert.equal(response.status, 404, "no CA yet, no certificate to download");
 		assert.match(await response.text(), /No NetBird door certificate has been made yet\./);
+		assert.equal(netbirdDoorState().caFingerprint, "", "still no fingerprint before the door opens");
 	} finally {
 		rmSync(join(CACHE, "netbird-door"), { recursive: true, force: true });
 		await server.close(context);
@@ -632,6 +679,12 @@ it("the local root CA is reused when the address changes; only the leaf is reiss
 		const ca = readFileSync(join(dir, "ca.pem"), "utf8");
 		const caCert = new X509Certificate(ca);
 		assert.equal(netbirdDoorCaPem(), ca, "netbirdDoorCaPem returns the CA PEM");
+		assert.equal(netbirdDoorState().open, false, "the door is closed after close");
+		assert.equal(
+			netbirdDoorState().caFingerprint,
+			caCert.fingerprint256,
+			"the CA fingerprint is still reported while the door is closed",
+		);
 
 		const secondAddress = "127.0.0.3";
 		const secondPort = await freePort(secondAddress);

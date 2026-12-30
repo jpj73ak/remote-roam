@@ -38,34 +38,52 @@ function headscaleClient(): {
 }
 
 /**
- * Calls the Headscale API now and answers the fresh state part — never a thrown fetch error: an unreachable server
- * or a refused key comes back as `unreachable` with headscale.ts's own plain sentence naming it.
+ * One Headscale API round trip: fetches the devices and settings in parallel and answers the fresh state part
+ * together with the mapped devices list (empty when unset or unreachable) — never a thrown fetch error: an
+ * unreachable server or a refused key comes back as `unreachable` with headscale.ts's own plain sentence naming it.
  */
-export async function headscaleCheckNow(): Promise<HeadscaleStatusData> {
+export async function headscaleSnapshotNow(): Promise<{
+	readonly part: HeadscaleStatusData;
+	readonly list: HeadscaleDeviceData[];
+}> {
 	const config = readHeadscaleConfig();
-	if (config === undefined) return { ...EMPTY_HEADSCALE };
+	if (config === undefined) return { part: { ...EMPTY_HEADSCALE }, list: [] };
 	const url = originOnly(config.url);
 	try {
 		const api = headscaleApi(config);
 		const [devices, settings] = await Promise.all([api.devices(), api.settings()]);
 		return {
-			state: "ready",
-			url,
-			error: "",
-			devices: devices.length,
-			approvalOn: settings.devicesApprovalOn,
-			httpsEnabled: settings.httpsEnabled,
+			part: {
+				state: "ready",
+				url,
+				error: "",
+				devices: devices.length,
+				approvalOn: settings.devicesApprovalOn,
+				httpsEnabled: settings.httpsEnabled,
+			},
+			list: devices.map((device) => ({ ...device })),
 		};
 	} catch (error) {
 		return {
-			state: "unreachable",
-			url,
-			error: plainFailure(error),
-			devices: 0,
-			approvalOn: false,
-			httpsEnabled: false,
+			part: {
+				state: "unreachable",
+				url,
+				error: plainFailure(error),
+				devices: 0,
+				approvalOn: false,
+				httpsEnabled: false,
+			},
+			list: [],
 		};
 	}
+}
+
+/**
+ * Calls the Headscale API now and answers the fresh state part — never a thrown fetch error: an unreachable server
+ * or a refused key comes back as `unreachable` with headscale.ts's own plain sentence naming it.
+ */
+export async function headscaleCheckNow(): Promise<HeadscaleStatusData> {
+	return (await headscaleSnapshotNow()).part;
 }
 
 /** The Headscale network's devices (a fresh call; a plain error when not set up or unreachable). */

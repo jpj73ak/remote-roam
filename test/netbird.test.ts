@@ -20,6 +20,7 @@ import {
 	type LedgerEntryData,
 	type LinkId,
 	type NetbirdPeerData,
+	type NetbirdSnapshotData,
 	type NetbirdStatusData,
 	type StatusData,
 } from "../contract.ts";
@@ -303,7 +304,7 @@ it("unset: no configuration — the status part is unset with no URL, a check is
 			error: "",
 			peers: 0,
 			self: null,
-			door: { open: false, origin: "", error: "", visits: [] },
+			door: { open: false, origin: "", error: "", visits: [], caFingerprint: "" },
 		});
 
 		await assert.rejects(access.netbirdPeers!({}, context), /NetBird is not set up/);
@@ -380,6 +381,17 @@ it("configure through the control tick: the token never answered, the status rea
 		assert.equal(member.connected, false);
 		assert.equal(member.lastSeen, "");
 		assert.deepEqual(member.groups, []);
+		// netbirdSnapshot answers the fresh part and the list in one GET /api/peers round trip.
+		const before = standin.requests.filter((req) => req.method === "GET" && req.path === "/api/peers").length;
+		const snapshot = (await access.netbirdSnapshot!({}, context)) as NetbirdSnapshotData;
+		assert.equal(snapshot.part.state, "ready");
+		assert.equal(snapshot.part.peers, 3);
+		assert.equal(snapshot.list.length, 3);
+		assert.equal(
+			standin.requests.filter((req) => req.method === "GET" && req.path === "/api/peers").length,
+			before + 1,
+			"the snapshot makes one peers API call",
+		);
 	} finally {
 		await server.close(context);
 		await stopStandin(standin);

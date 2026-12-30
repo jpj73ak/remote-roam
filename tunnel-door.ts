@@ -1,9 +1,9 @@
 // The OpenTunnel door: its stored session and per-link routes, the tunnel lock, the expiry timer and minute guard,
 // the periodic daemon-presence check, and every door action (answer, start, stop, extend, rotate, link, revoke,
-// install, load reconcile). The `opentunnel` CLI and its files live in `opentunnel.ts`. Runtime state (the lock,
-// timer handles, armed time, last visit tally and active presence check) is shared through the global object under
-// a well-known key, so a reloaded module adopts the running door instead of double-arming or dropping its
-// dead-man's switch.
+// load reconcile). The user-installed `opentunnel` CLI and its files live in `opentunnel.ts`; the plugin finds the
+// CLI and never downloads or installs it. Runtime state (the lock, timer handles, armed time, last visit tally and
+// active presence check) is shared through the global object under a well-known key, so a reloaded module adopts
+// the running door instead of double-arming or dropping its dead-man's switch.
 
 import { type Context, type Ctx, epochOf, type PersonId, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { People } from "@earendil-works/pi-roam/v1/server";
@@ -11,7 +11,7 @@ import type { LedgerRowData, LinkData, LinkId, TunnelLinkData, TunnelStateData, 
 import { LedgerStore, type NewLinkData } from "./ledger.ts";
 import {
 	daemonStatus,
-	downloadOpenTunnel,
+	OPENTUNNEL_MISSING,
 	opentunnelBin,
 	opentunnelInstalled,
 	randomRoute,
@@ -663,11 +663,7 @@ export async function tunnelStartNow(
 		if (state.startedAt > 0 && state.expiresAt > Date.now()) {
 			throw new Error("OpenTunnel is already open — stop it first, or rotate its address.");
 		}
-		if (opentunnelBin() === undefined) {
-			throw new Error(
-				"OpenTunnel is not installed: download the opentunnel binary (Download) or set $OPENTUNNEL_BIN",
-			);
-		}
+		if (opentunnelBin() === undefined) throw new Error(OPENTUNNEL_MISSING);
 		const taken = new Set<string>([
 			state.doorRoute,
 			...state.links.map((link) => link.route),
@@ -947,17 +943,4 @@ export async function tunnelRevokeNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): 
 		throw failure;
 	}
 	return await tunnelAnswer(ctx);
-}
-
-/** Downloads this plugin's copy of the `opentunnel` binary when it is missing (checksum-verified); clears a past error. */
-export async function tunnelInstallNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	return await withTunnelLock(async () => {
-		await downloadOpenTunnel();
-		const io = rt.io;
-		if (io !== undefined) {
-			const state = await io.read(ctx);
-			if (state.error !== "") await io.write({ ...state, error: "" }, ctx);
-		}
-		return await tunnelAnswer(ctx);
-	});
 }

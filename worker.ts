@@ -64,7 +64,7 @@ function netbirdOut(status: StatusData): NetbirdStatusData {
 			error: "",
 			peers: 0,
 			self: null,
-			door: { open: false, origin: "", error: "", visits: [] },
+			door: { open: false, origin: "", error: "", caFingerprint: "", visits: [] },
 		}
 	);
 }
@@ -413,7 +413,7 @@ function bridge() {
 	});
 }
 
-/** remote__roam__access__opentunnel: the OpenTunnel door — state, start, stop, rotate, download the binary. */
+/** remote__roam__access__opentunnel: the OpenTunnel door — state, start, stop, rotate, extend. */
 function openTunnel() {
 	return defineTool({
 		name: "opentunnel",
@@ -427,23 +427,21 @@ function openTunnel() {
 			"closes it now (every address dies, its links revoked). `rotate: true` puts the door on a fresh address (the " +
 			"old one dies, its ledger row revoked). `extend: true` adds `duration` to the open door's remaining time " +
 			"(its address and links keep; the closing time moves out, at most 90 days ahead; the ledger rows follow). " +
-			"`install: true` downloads the checksum-verified `opentunnel` " +
-			"binary into this plugin's cache when it is missing.",
+			"The user installs the `opentunnel` CLI themselves (on PATH or via $OPENTUNNEL_BIN); this plugin never " +
+			"downloads or installs it, and `installed` says whether the CLI is found.",
 		parameters: obj({
 			on: opt(bool()),
 			rotate: opt(bool()),
 			extend: opt(bool()),
-			install: opt(bool()),
 			duration: opt(Duration),
 			intendedFor: opt(str({ min: 1, max: 300 })),
 		}),
 		structuredOutputSchema: TunnelState,
-		execute: async ({ on, rotate, extend, install, duration, intendedFor }, _api, context) =>
+		execute: async ({ on, rotate, extend, duration, intendedFor }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
-					if (install === true) return await ref.tunnelInstall!({}, ctx);
 					if (rotate === true) return await ref.tunnelRotate!({}, ctx);
 					if (extend === true) return await ref.tunnelExtend!({ duration: duration ?? "1h" }, ctx);
 					if (on === false) return await ref.tunnelStop!({}, ctx);
@@ -691,11 +689,10 @@ function netbird() {
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
-					// The tool's read: the fresh state part, and the peers themselves when one is configured.
+					// The tool's read: one snapshot round trip — the fresh state part with its door, and the peers list.
 					const read = async () => {
-						const part = await ref.netbirdCheck!({}, ctx);
-						const list = part.state === "ready" ? await ref.netbirdPeers!({}, ctx) : [];
-						return { ...part, list };
+						const snap = await ref.netbirdSnapshot!({}, ctx);
+						return { ...snap.part, list: snap.list };
 					};
 					if (clear === true) return { ...(await ref.netbirdClear!({}, ctx)), list: [] };
 					if (configure !== undefined) {
@@ -765,9 +762,8 @@ function headscale() {
 					const thing = await seededThing(ctx);
 					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					const read = async () => {
-						const part = await ref.headscaleCheck!({}, ctx);
-						const list = part.state === "ready" ? await ref.headscaleDevices!({}, ctx) : [];
-						return { ...part, list };
+						const snap = await ref.headscaleSnapshot!({}, ctx);
+						return { ...snap.part, list: snap.list };
 					};
 					if (clear === true) return { ...(await ref.headscaleClear!({}, ctx)), list: [] };
 					if (configure !== undefined) {

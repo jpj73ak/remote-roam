@@ -58,6 +58,8 @@ export type NetbirdDoorState = {
 	readonly origin: string;
 	readonly error: string;
 	readonly visits: NetbirdDoorVisit[];
+	/** SHA-256 fingerprint of the local root CA (colon-separated uppercase hex); `""` while no CA exists yet. */
+	readonly caFingerprint: string;
 };
 
 /** The door's working state, held on the global object under a well-known key. `pi-roam apply` reloads this
@@ -81,6 +83,31 @@ type DoorWorking = {
 };
 const DOOR_STATE_KEY = Symbol.for("remote.roam.netbird-door");
 const doorGlobals = globalThis as unknown as Record<symbol, DoorWorking | undefined>;
+
+/** Process-wide registry of the TLS listeners this module opened, keyed by `<address>:<port>` and shared through
+ *  the global object like the door state above. An `apply` reload's fresh instance can recognise an orphaned
+ *  listener of this plugin by this registry even where the OS probe below cannot (macOS has no `/proc`, and
+ *  `ownProcessListens` reads only IPv4). Repaired on reload: a non-Map, non-listener or non-listening entry is
+ *  dropped. */
+const DOOR_LISTENERS_KEY = Symbol.for("remote.roam.netbird-door.listeners");
+const doorListenerGlobals = globalThis as unknown as Record<symbol, Map<string, tls.Server> | undefined>;
+
+function listenerKey(want: { readonly address: string; readonly port: number }): string {
+	return `${want.address}:${want.port}`;
+}
+
+/** The shared listener registry, made when absent and repaired field by field when an older module instance stored
+ *  something else. */
+function sharedDoorListeners(): Map<string, tls.Server> {
+	const existing = doorListenerGlobals[DOOR_LISTENERS_KEY];
+	const map = existing instanceof Map ? existing : new Map<string, tls.Server>();
+	for (const [key, server] of map) {
+		if (!(server instanceof tls.Server) || !server.listening) map.delete(key);
+	}
+	if (map !== existing) doorListenerGlobals[DOOR_LISTENERS_KEY] = map;
+	return map;
+}
+const DOOR_LISTENERS: Map<string, tls.Server> = sharedDoorListeners();
 
 /** The shared door state: adopted when present (a reload shares it), repaired field by field when an older
  *  module instance stored only part of its shape. */
@@ -117,11 +144,13 @@ function recordVisit(event: "open" | "close", peer: string): void {
 	while (W.visits.length > 40) W.visits.shift();
 }
 
-/** The door's state now: open with its origin, or closed with the plain sentence of why it could not open. */
+/** The door's state now: open with its origin, or closed with the plain sentence of why it could not open; the
+ *  current local root CA's fingerprint beside it (non-empty while closed too, once the CA has been made). */
 export function netbirdDoorState(): NetbirdDoorState {
+	const caFingerprint = netbirdDoorCaFingerprint();
 	return W.bound === undefined
-		? { open: false, origin: "", error: W.failure, visits: [] }
-		: { open: true, origin: W.origin, error: "", visits: [...W.visits] };
+		? { open: false, origin: "", error: W.failure, visits: [], caFingerprint }
+		: { open: true, origin: W.origin, error: "", visits: [...W.visits], caFingerprint };
 }
 
 /** One door step at a time: an open while another runs would double-bind the address. */
@@ -337,16 +366,27 @@ async function doorCert(
 	return { key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8"), ca: ca.certPem };
 }
 
-/** The door's local root CA certificate PEM, for the owner to install on their devices, or `undefined` while it has
- *  not been made or cannot be read. Read-only: it never makes or changes anything. */
-export function netbirdDoorCaPem(): string | undefined {
+/** The cached local root CA certificate and its parsed form, or `undefined` while it has not been made, cannot be
+ *  read or is not a certificate. Read-only: it never makes or changes anything. */
+function doorCaCached(): { readonly pem: string; readonly cert: X509Certificate } | undefined {
 	try {
 		const pem = readFileSync(join(doorDir(), CA_CERT_FILE), "utf8");
-		new X509Certificate(pem);
-		return pem;
+		return { pem, cert: new X509Certificate(pem) };
 	} catch {
 		return undefined;
 	}
+}
+
+/** The door's local root CA certificate PEM, for the owner to install on their devices, or `undefined` while it has
+ *  not been made or cannot be read. Read-only: it never makes or changes anything. */
+export function netbirdDoorCaPem(): string | undefined {
+	return doorCaCached()?.pem;
+}
+
+/** The local root CA's SHA-256 fingerprint (colon-separated uppercase hex), or `""` while no valid CA is in the
+ *  cache. Read-only and fast: never makes files and never throws. */
+export function netbirdDoorCaFingerprint(): string {
+	return doorCaCached()?.cert.fingerprint256 ?? "";
 }
 
 /** Node's TLS verification errors that mean a peer answered the handshake with a certificate other than this
@@ -411,7 +451,8 @@ async function doorProbe(
 
 /** Whether this very process holds the listening socket on `want` (Linux `/proc/net/tcp` + `/proc/self/fd`):
  *  true exactly for a listener a previous module instance of this plugin opened in this server process — the
- *  orphan an `apply` reload leaves behind. Another process's listener, or none, answers false. */
+ *  orphan an `apply` reload leaves behind. Another process's listener, or none, answers false. Linux only and
+ *  IPv4 only; the shared listener registry covers macOS and IPv6 for listeners of this module. */
 function ownProcessListens(want: { readonly address: string; readonly port: number }): boolean {
 	try {
 		const parts = want.address.split(".");
@@ -441,6 +482,20 @@ function ownProcessListens(want: { readonly address: string; readonly port: numb
 	}
 }
 
+/** Whether an `EADDRINUSE` listen failure on `want` may be adopted as this plugin's own orphaned listener: never
+ *  when the peer presented a foreign certificate; when the probe reached it and saw our own certificate; or when
+ *  the probe could not reach the address (a host cannot always reach its own NetBird address) and the listener is
+ *  known to be this process's — registered by this module (any OS, IPv4 or IPv6) or bound in this process by the
+ *  Linux `/proc` scan. Exported for a deterministic test of the decision. */
+export function netbirdDoorAdoptable(
+	probe: "ours" | "foreign" | "unreachable",
+	code: string,
+	registered: boolean,
+	ownProcess: () => boolean,
+): boolean {
+	return code === "EADDRINUSE" && (probe === "ours" || (probe === "unreachable" && (registered || ownProcess())));
+}
+
 /** Why something failed, in one plain line. */
 function plainWords(failure: unknown): string {
 	const error = failure instanceof Error ? failure : undefined;
@@ -457,9 +512,11 @@ async function couldNot(why: string): Promise<NetbirdDoorState> {
 }
 
 /** Closes the door now: the listener, every socket of it; the state becomes closed (idempotent), remembering `why`
- *  ("" for a plain close) as the reason it could not be open. */
+ *  ("" for a plain close) as the reason it could not be open. A listener this door opened leaves the shared
+ *  registry; an adopted orphan (not ours to close) stays in it while it keeps listening. */
 async function doClose(why = ""): Promise<void> {
 	const had = W.listener;
+	const bound = W.bound;
 	W.listener = undefined;
 	W.bound = undefined;
 	W.origin = "";
@@ -467,6 +524,8 @@ async function doClose(why = ""): Promise<void> {
 	for (const socket of W.sockets) socket.destroy();
 	W.sockets.clear();
 	if (had !== undefined) {
+		if (bound !== undefined && DOOR_LISTENERS.get(listenerKey(bound)) === had)
+			DOOR_LISTENERS.delete(listenerKey(bound));
 		await new Promise<void>((resolve) => {
 			had.close(() => resolve());
 		});
@@ -557,14 +616,16 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 			// adopted — instead of failing against our own listener and withdrawing the host it admits — when the
 			// listener answering there is ours: either it presents this door's own certificate, or (this host
 			// cannot reach its own NetBird address to ask — the packets leave by the tunnel interface and are
-			// dropped, though a peer connects fine) the listening socket on the address belongs to this very
-			// process, which a foreign process's listener never does. A listener presenting a *foreign*
-			// certificate is never adopted. The socket stays with the orphan (a later close clears the bound
-			// state and the admission; the socket dies with the server process), so `listener` stays undefined.
+			// dropped, though a peer connects fine) the listener is known to belong to this very process: it is in
+			// the shared registry of listeners this module opened (any OS, IPv4 or IPv6) or, on Linux, its socket
+			// is in `/proc`. A listener presenting a *foreign* certificate is never adopted. The socket stays with
+			// the orphan (a later close clears the bound state and the admission; the socket dies with the server
+			// process), so `listener` stays undefined.
 			const probe = await doorProbe(want, pair.cert, pair.ca);
-			const adoptable =
-				(why as NodeJS.ErrnoException).code === "EADDRINUSE" &&
-				(probe === "ours" || (probe === "unreachable" && ownProcessListens(want)));
+			const registered = DOOR_LISTENERS.has(listenerKey(want));
+			const adoptable = netbirdDoorAdoptable(probe, (why as NodeJS.ErrnoException).code ?? "", registered, () =>
+				ownProcessListens(want),
+			);
 			if (adoptable) {
 				W.bound = { address: want.address, port: want.port };
 				W.origin = `https://${want.address}:${want.port}`;
@@ -583,6 +644,7 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 		});
 		made.unref();
 		W.listener = made;
+		DOOR_LISTENERS.set(listenerKey(want), made);
 		W.bound = { address: want.address, port: want.port };
 		W.origin = `https://${want.address}:${want.port}`;
 		W.failure = "";

@@ -53,6 +53,7 @@ import {
 	headscaleDevicesNow,
 	headscaleJoinKeyNow,
 	headscaleRemoveDeviceNow,
+	headscaleSnapshotNow,
 } from "./headscale-service.ts";
 import { LedgerStore, serveLedger } from "./ledger.ts";
 import { netbirdApi, readNetbirdConfig } from "./netbird.ts";
@@ -64,6 +65,7 @@ import {
 	netbirdPeersNow,
 	netbirdRemovePeerNow,
 	netbirdSetupKeyNow,
+	netbirdSnapshotNow,
 	reconcileNetbirdDoor,
 	withNetbird,
 } from "./netbird-service.ts";
@@ -106,7 +108,6 @@ import {
 	tunnelAnswer,
 	tunnelExtendNow,
 	tunnelGetLedgerRow,
-	tunnelInstallNow,
 	tunnelLinkNow,
 	tunnelLogLink,
 	tunnelRevokedLinks,
@@ -1149,7 +1150,6 @@ export default defineFacet((host) => {
 					await removeLinkNow(link, ctx);
 					return null;
 				},
-				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
 				netbirdCheck: async (_input, ctx) => {
 					await netbirdCheckNow();
 					return await reconcileNetbirdDoor(ctx, currentPort());
@@ -1158,6 +1158,11 @@ export default defineFacet((host) => {
 					const peers = await netbirdPeersNow();
 					await reconcileNetbirdDoor(ctx, currentPort());
 					return peers;
+				},
+				netbirdSnapshot: async (_input, ctx) => {
+					const snap = await netbirdSnapshotNow();
+					const part = await reconcileNetbirdDoor(ctx, currentPort());
+					return { part, list: snap.part.state === "ready" ? snap.list : [] };
 				},
 				netbirdSetupKey: async ({ intendedFor, days }, ctx) =>
 					netbirdSetupKeyNow({ intendedFor, ...(days === undefined ? {} : { days }) }, ctx),
@@ -1176,6 +1181,7 @@ export default defineFacet((host) => {
 				},
 				headscaleCheck: async (_input, _ctx) => await headscaleCheckNow(),
 				headscaleDevices: async (_input, _ctx) => await headscaleDevicesNow(),
+				headscaleSnapshot: async (_input, _ctx) => await headscaleSnapshotNow(),
 				headscaleJoinKey: async ({ intendedFor, days }, ctx) =>
 					await headscaleJoinKeyNow({ intendedFor, ...(days === undefined ? {} : { days }) }, ctx),
 				headscaleRemoveDevice: async ({ device }, _ctx) => await headscaleRemoveDeviceNow(device),

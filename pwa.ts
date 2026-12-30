@@ -7,7 +7,7 @@ import { ICONS } from "./assets.ts";
 export const MANIFEST = {
 	name: "Pi Roam",
 	short_name: "Pi Roam",
-	description: "Pi Roam, over this machine's Tailscale.",
+	description: "Pi Roam, through Remote Roam's doors — Tailscale, Headscale, OpenTunnel and NetBird.",
 	start_url: "/",
 	scope: "/",
 	display: "standalone",
