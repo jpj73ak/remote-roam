@@ -1,6 +1,6 @@
 {
 	"name": "remote-roam",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"description": "Remote access for Pi Roam — Tailscale, Headscale, tailcat, OpenTunnel and self-hosted NetBird: serve over the tailnet's MagicDNS hostname, a dead-man's-switch funnel for guests, a tailcat bridge, an OpenTunnel public door with per-link addresses, a self-hosted NetBird network with a self-signed door, setup keys, a self-hosted Headscale network with devices and join keys, people & who's who, a link ledger, recovery sign-in links, and scannable QR codes.",
 	"keywords": [
 		"pi-roam",

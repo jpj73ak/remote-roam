@@ -1,3 +1,15 @@
+## [0.2.1] — 2026-12-30
+
+### Fixed
+
+- **TLS verification for the NetBird door, and no code built into the sign-in link page.** The NetBird door's probe
+  now verifies the listener's certificate against the door's own certificate (trusted as the only anchor, with its
+  fingerprint as the identity check) instead of disabling certificate validation, and reports a certificate failure
+  as a foreign listener; the NetBird door tests verify against the door's own certificate too. The longer-lived
+  sign-in link page carries its route, storage key and failure lines as escaped `data-` attributes that a fixed
+  script reads from the DOM, instead of interpolating values into the inline JavaScript. Addresses the GitHub
+  code-scanning alerts.
+
 ## [0.2.0] — 2026-12-30
 
 ### Added
