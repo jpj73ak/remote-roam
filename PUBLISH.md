@@ -10,7 +10,7 @@ The repository is push-ready; these are the steps only you can do (they need you
 - **npm**: **`remote-roam@0.2.3` is published** (2026-12-30) and is the `latest` dist-tag. The old package
   `tailscale-roam` was removed from the owner's npm account on 2026-12-28. The 0.1.0 clean-room install was done on
   2026-12-28; the clean-room check has not been repeated for 0.2.3. What remains below is the clean-room check for
-  a future release and the README screenshots.
+  a future release and the optional screenshots still worth taking.
 - **In `npm run check` / CI**: `tsc`, Biome and `pi-roam plugin check .` are clean; the full test suite passes
   (85 tests). 0.2.3's changes (the NetBird local CA with fingerprint and download, the NetBird tab dot, the
   OpenTunnel daemon-presence check, CI, frontend devDependencies and the sign-in page test, the backend audit
@@ -80,12 +80,12 @@ by design (`"remote.roam" is also claimed by …/tailscale-roam`) — use `--pi 
 check. Trying Serve/Funnel/doors for real is the remaining live check on a Pi where the plugin is installed from
 npm (a Headscale network needs a live Headscale 0.30 server).
 
-## 6. Screenshots for the README — still pending
+## 6. Screenshots for the README — four added (2026-12-30); two optional more still welcome
 
-Two images sell it: the Settings panel — the **Remote Access** page's five tabs (Tailscale, OpenTunnel, NetBird,
-People, Links & QR), the first three with their state dots, including the **Download CA certificate** row in the
-NetBird door box — and the Share dialog's "Tailscale guests" block. Drop them into `docs/` and reference them in
-README.md.
+Four redacted panel screenshots are in `docs/` and referenced from `README.md`: **Tailscale**, **OpenTunnel**,
+**Links & QR** and **People**. Hostnames, addresses, link routes, the OpenTunnel door QR code and people's names
+were mosaicked before committing. Still optional if wanted later: the **NetBird** tab with the **Download CA
+certificate** row, and the Share dialog's "Tailscale guests" block.
 
 ## Done earlier (as tailscale-roam)
 

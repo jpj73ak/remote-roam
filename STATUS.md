@@ -80,6 +80,9 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
   **not yet tested against a live 0.30 server** (0.30.0-beta.1 as of 2026-12-28). `npm run check` (`tsc`, Biome, `pi-roam plugin check .`) is clean, and CI
   (`.github/workflows/ci.yml`) runs `npm ci`, `npm run check` and `npm test` on Node 26.15.1 for pushes to `main`
   and pull requests. TruffleHog hooks: clean.
+- **README screenshots**: four redacted panel screenshots — Tailscale, OpenTunnel, Links & QR and People — are in
+  `docs/` and referenced from `README.md`; hostnames, addresses, link routes, the door QR code and people's names
+  are blurred.
 - Installed on the owner's Pi: the Remote Access thing seeds; the NetBird config was re-entered; the netbird
   client on that Pi was rejoined with a fresh setup key after the earlier peer was gone (`netbird status` had said
   `NeedsLogin`); the NetBird door came up on the new peer address and a sign-in link opened through it (past the
@@ -91,7 +94,6 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
    row in the NetBird door box), the People tab (Add a person, invited list), the Links & QR tab.
 2. Install the NetBird CA once per device if you want browsers to trust the door without the warning
    (`NETBIRD.md`).
-3. README screenshots (`PUBLISH.md` §6) whenever you like.
 
 ## Known leftovers and follow-ups
 
@@ -111,7 +113,6 @@ CA above; the dot now tracks the door).
 - **Headscale live test**: Phase 2 is built against 0.30's `/api/v2` and tested only against a stand-in API
   server — stand up a live Headscale 0.30 (currently the 0.30.0-beta.1 line) to verify detection, device
   approval/removal and join keys end to end.
-- README screenshots (see `PUBLISH.md` §6).
 
 ## Internal notes
 

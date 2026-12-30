@@ -60,6 +60,20 @@ Pi Roam names two unrelated things "Radius", and this plugin replaces neither on
 The two compose: a Pi signed in to a model provider of any kind keeps its models; this plugin only changes where
 the browser goes. Nothing here installs, configures or replaces a model provider.
 
+## Screenshots
+
+Hostnames, tailnet and door addresses, link routes, the OpenTunnel door QR code and people's names are blurred.
+
+| Tailscale | OpenTunnel |
+| --- | --- |
+| ![Remote Access — Tailscale tab](docs/remote-access-tailscale.png) | ![Remote Access — OpenTunnel tab](docs/remote-access-opentunnel.png) |
+| **Tailscale** — address, Serve / Funnel / tailcat bridge, tailnet peers | **OpenTunnel** — the public blind-TLS door, its QR, and the access log |
+
+| Links & QR | People |
+| --- | --- |
+| ![Remote Access — Links & QR tab](docs/remote-access-links.png) | ![Remote Access — People tab](docs/remote-access-people.png) |
+| **Links & QR** — choose where a link opens and what it is; the link ledger | **People** — who's who, aliases, Add a person and Invited — not yet joined |
+
 ## What it adds
 
 - **The Remote Access page** (Settings → Remote Access): one Admin-only page with five tabs — **Tailscale** ·
