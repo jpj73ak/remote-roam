@@ -8,11 +8,16 @@ step-by-step release commands; `CHANGELOG.md` has the user-facing record.
 | | |
 |---|---|
 | Name | **Remote Roam** — the ways into a Pi Roam server: Tailscale (Serve / Funnel), Headscale (self-hosted control server, devices and join keys), the tailcat bridge, the OpenTunnel door, the self-hosted NetBird mesh and its door |
-| npm | `remote-roam@0.2.1` — **published 2026-12-30** (`latest`; the old `tailscale-roam` was removed from npm on 2026-12-28) |
+| npm | `remote-roam@0.2.3` — **published 2026-12-30** (`latest`; the old `tailscale-roam` was removed from npm on 2026-12-28) |
 | Pi Roam plugin | `remote.roam` (was `tailscale.roam`); panel thing: **Remote Access** |
 | GitHub | `jpj73ak/remote-roam` — renamed from `tailscale-roam` (old URLs redirect); `main` pushed |
-| Version | **0.2.1** — the current release as Remote Roam (unreleased changes on top of it are recorded below and in `CHANGELOG.md` `[Unreleased]`) |
+| Version | **0.2.3** — the current release as Remote Roam |
 | Git | `main` is pushed to `origin/main` (`https://github.com/jpj73ak/remote-roam.git`) |
+
+Remote Roam installs none of the external tools or servers it uses: Tailscale, Headscale, the NetBird stack and
+client, `tailcat`, `opentunnel` and OpenSSL are user-installed prerequisites the plugin only talks to (CLI or
+API). `README.md`'s Requirements lists each by feature and `NETBIRD.md` covers the NetBird side; the plugin
+points at them when something is missing and installs nothing itself.
 
 The rename is deliberate and complete: the package, plugin name, PWA routes, form field names, docs and the
 worker tool namespace (`remote__roam__access__*`) all say Remote Roam / `remote.roam`. Pi Roam keys stored data
@@ -26,7 +31,7 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
 - **Remote Access** — one Admin-only thing, one page with five tabs: **Tailscale** (address, Serve / Funnel /
   tailcat bridge, tailnet peers, and — on Headscale — the Headscale section with its devices and join keys),
   **OpenTunnel** (door, links, access log), **NetBird** (setup, peers, the
-  NetBird door with its **Door certificate** / **Download CA certificate** row), **People** (who's who — alias,
+  NetBird door with its **Door certificate** / **Download CA certificate** row and **CA fingerprint**), **People** (who's who — alias,
   remove; **Add a person** — name + role + door → invite link + QR shown right there; and **Invited — not yet
   joined** — live invite rows of the ledger, **Revoke** on OpenTunnel invites, the Share pointer on tailnet/NetBird
   ones, which only Pi Roam's Share dialog can revoke) and **Links & QR** (the link maker — sign-in link, invite a
@@ -49,7 +54,8 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
   server URL comes from the client), the device list with Approve/Unapprove and two-step Remove, and one-off
   preapproved join keys (shown once with their `tailscale up` command, 1–90 days, ledger-recorded by key id
   only, revocable — which deletes the key on Headscale).
-- **OpenTunnel**: the `opentunnel` CLI in its own sandboxed XDG dirs, per-link routes, dead-man's switch.
+- **OpenTunnel**: the user-installed `opentunnel` CLI (on `PATH`, at `$OPENTUNNEL_BIN`, or an existing cache copy;
+  the plugin never downloads it) in its own sandboxed XDG dirs, per-link routes, dead-man's switch.
 - **NetBird** (self-hosted only): the plugin talks to the management server's REST API through a **service
   user** token (Admin role; the service user is an API identity — the Pi itself is a separate peer joined with
   a setup key). When the Pi is a peer, the plugin opens the **NetBird door**: a TLS listener on the Pi's
@@ -58,16 +64,17 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
   0600). The CA is reused across addresses and renewals; the leaf lasts 397 days and is reissued automatically
   with 30 days to spare. Browsers show a certificate warning until the CA is installed once per device: download
   it from the **NetBird** tab's **Download CA certificate** link or at `/_remote-roam/netbird-ca.pem` (404 before
-  the first door certificate) and follow `NETBIRD.md`; the traffic rides the WireGuard tunnel. `NETBIRD.md` is
-  the owner's guide for the stack (podman, Caddy, the loopback service address) and the CA install.
+  the first door certificate) and follow `NETBIRD.md`; the door box also shows the CA's SHA-256 fingerprint. The
+  traffic rides the WireGuard tunnel. `NETBIRD.md` is the owner's guide for the stack (podman, Caddy, the loopback
+  service address) and the CA install.
 
 ## Verified
 
-- **Published**: `remote-roam@0.2.1` is the npm `latest` (published 2026-12-30; verified with
-  `npm view remote-roam version` → `0.2.1`). The old package `tailscale-roam` was removed from npm on 2026-12-28.
-  `remote-roam@0.1.0` was installed clean from the registry into a scratch Pi on 2026-12-28 (`--pi npmcheck`):
-  built, loaded, `plugin check` no findings; scratch removed. The clean-room check has not been repeated for 0.2.1.
-- **Checks**: the full test suite passes under Node 26 — 83 tests (via Pi Roam's bundled node), including the 7
+- **Published**: `remote-roam@0.2.3` is the npm `latest` (published 2026-12-30). The old package
+  `tailscale-roam` was removed from npm on 2026-12-28. `remote-roam@0.1.0` was installed clean from the registry
+  into a scratch Pi on 2026-12-28 (`--pi npmcheck`): built, loaded, `plugin check` no findings; scratch removed.
+  The clean-room check has not been repeated for 0.2.3.
+- **Checks**: the full test suite passes under Node 26 — 85 tests (via Pi Roam's bundled node), including the 7
   Headscale Phase 2 tests against a stand-in Headscale `/api/v2` server, the new `test/signin-page.test.ts` (the
   served sign-in page run in happy-dom) and the OpenTunnel presence-check and reload-adoption tests. Headscale is
   **not yet tested against a live 0.30 server** (0.30.0-beta.1 as of 2026-12-28). `npm run check` (`tsc`, Biome, `pi-roam plugin check .`) is clean, and CI
@@ -88,12 +95,10 @@ state and the tailcat binary need no move; `REMOTE_ROAM_CACHE` replaces `TAILSCA
 
 ## Known leftovers and follow-ups
 
-- **NetBird door orphan adoption (M1)**: adopting a listener left behind by a module reload reads Linux
-  `/proc/net/tcp` and parses IPv4 addresses only; on macOS, or on an IPv6 NetBird address, a reload that leaves an
-  orphaned listener reports the bind error instead of adopting it.
-- **Worker status refetch (O5)**: configure/clear reuse the fresh status they return, but the NetBird/Headscale
-  worker tools still refetch status and list after remove-peer, remove-device, authorize and setup-key/join-key
-  because those methods return `null` or minted data (deliberate and contract-compatible; recorded as a follow-up).
+- **NetBird door orphan adoption (M1)**: orphan adoption also covers same-process reloads cross-platform (any OS,
+  IPv4 or IPv6) through the shared listener registry; the remaining limitation is the fallback OS probe, which
+  reads Linux `/proc/net/tcp` and parses IPv4 only, so an orphan this host cannot probe over TLS and that is not in
+  the shared registry is not adopted on macOS or on an IPv6 address (the bind error is reported).
 - **Detached OpenTunnel daemon supervision**: the daemon outlives Pi Roam crashes by design; coverage is load-time
   reconcile plus the periodic 30-second daemon-presence check while the door is armed, not a host-level
   supervisor.

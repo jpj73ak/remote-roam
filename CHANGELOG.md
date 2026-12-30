@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.2.3] — 2026-12-30
 
 ### Added
 
@@ -12,6 +12,9 @@
   [NETBIRD.md](NETBIRD.md) / [README.md](README.md) explain installing it once per device to stop the browser
   warning. The door's own probe verifies the listener against that CA and the leaf's fingerprint (building on the
   0.2.1 TLS verification fix).
+- **The NetBird door box shows its CA fingerprint.** The NetBird state carries the local root CA's SHA-256
+  fingerprint (colon-separated uppercase hex, empty until a CA exists), and the door box shows it beside the
+  **Download CA certificate** link so a device can confirm it has the same CA installed.
 
 ### Changed
 
@@ -22,6 +25,20 @@
   who lines, ledger rows and sections, the QR displays and the shared duration picker — are memoised with stable
   callbacks (`React.memo` with split arm/remove callbacks where needed); the NetBird door QR also uses the bounded
   module-level QR cache. No wholesale rewrite.
+- **Fewer redundant NetBird/Headscale requests in the worker tools.** New `netbirdSnapshot` and
+  `headscaleSnapshot` methods answer the fresh state part and the peers/devices list from one API round trip; the
+  NetBird and Headscale worker tools use a snapshot for their reads and after setup-key/join-key minting, peer or
+  device removal and device approval instead of fetching status and list separately.
+
+### Removed
+
+- **Remote Roam no longer downloads or installs OpenTunnel (or any external tool).** The panel's **Download**
+  button, the `tunnelInstall` action and the `opentunnel` worker tool's `install` option are removed; install the
+  `opentunnel` CLI yourself (on `PATH` or at `$OPENTUNNEL_BIN`, or use an existing cache copy), and if it is missing
+  the panel says so and points to the README. [README.md](README.md)'s **Requirements** and
+  [NETBIRD.md](NETBIRD.md) list every external dependency — the Tailscale CLI, a Headscale server, the NetBird stack
+  and client, the OpenTunnel CLI, the tailcat binary and OpenSSL for the NetBird door — and point to installation
+  guides. The plugin has no postinstall or self-install step.
 
 ### Fixed
 
@@ -34,10 +51,16 @@
   cache directories (bridge/funnel, NetBird, Headscale) private to the server's user (0700). Clearing a bridge
   marker now removes it only when it names this run's pid (a marker with another pid, even 0, is left for that
   run).
-- **OpenTunnel download and visit tally hardening.** The binary download caps the checksum list at 1 MiB and the
-  archive at 64 MiB while streaming, refusing an oversized declared or streamed body; tunnel visit tallies write a
-  ledger row only when that row's absolute count or last-use time moved, and a door read asks for the ledger rows
-  of live links older than the newest 100 rows instead of leaving their names blank.
+- **The NetBird door adopts its orphaned listener across reloads and platforms.** A reloaded module instance now
+  recognises the previous instance's listening socket from a shared same-process listener registry on any OS and
+  for IPv4 or IPv6 addresses (with the Linux `/proc` scan as the fallback), instead of failing with `EADDRINUSE`;
+  a listener presenting a foreign certificate is still never adopted.
+- **The PWA manifest describes Remote Roam, not just Tailscale.** The web app manifest's description now names
+  all of Remote Roam's doors — Tailscale, Headscale, OpenTunnel and NetBird — instead of “Pi Roam, over this
+  machine's Tailscale.”
+- **OpenTunnel visit tally and ledger lookup hardening.** Tunnel visit tallies write a ledger row only when that
+  row's absolute count or last-use time moved, and a door read asks for the ledger rows of live links older than
+  the newest 100 rows instead of leaving their names blank.
 - **Ledger, bridge and person lookups cover more rows.** The bridge activity and revoked-row scans now look at up
   to 200 recent ledger rows (matching the current run's expiry); `funnelStart` reuses its control-server read
   instead of reading it twice; `listPeople` is capped at the contract's 1000 rows.

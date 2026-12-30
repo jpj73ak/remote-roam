@@ -1,4 +1,4 @@
-# Publishing checklist — Remote Roam (0.2.1)
+# Publishing checklist — Remote Roam (0.2.3)
 
 The repository is push-ready; these are the steps only you can do (they need your accounts).
 
@@ -7,14 +7,15 @@ The repository is push-ready; these are the steps only you can do (they need you
 - **GitHub**: the repository is **`jpj73ak/remote-roam`** (renamed from `tailscale-roam`; the old URL redirects
   301), and `main` is pushed. `.github/workflows/ci.yml` runs `npm ci`, `npm run check` and `npm test` on Node
   26.15.1 for pushes to `main` and pull requests. `package-lock.json` is tracked for the CI install.
-- **npm**: **`remote-roam@0.2.1` is published** (2026-12-30) and is the `latest` dist-tag (verified with
-  `npm view remote-roam version`). The old package `tailscale-roam` was removed from the owner's npm account on
-  2026-12-28. The 0.1.0 clean-room install was done on 2026-12-28; the clean-room check has not been repeated for
-  0.2.1. What remains below is the clean-room check for a future release and the README screenshots.
+- **npm**: **`remote-roam@0.2.3` is published** (2026-12-30) and is the `latest` dist-tag. The old package
+  `tailscale-roam` was removed from the owner's npm account on 2026-12-28. The 0.1.0 clean-room install was done on
+  2026-12-28; the clean-room check has not been repeated for 0.2.3. What remains below is the clean-room check for
+  a future release and the README screenshots.
 - **In `npm run check` / CI**: `tsc`, Biome and `pi-roam plugin check .` are clean; the full test suite passes
-  (83 tests). Unreleased changes on top of 0.2.1 (the NetBird local CA, the NetBird tab dot, CI, frontend
-  devDependencies and the sign-in page test, the backend audit close-out, the per-door server split and docs) are
-  recorded in `CHANGELOG.md` `[Unreleased]` and `STATUS.md`.
+  (85 tests). 0.2.3's changes (the NetBird local CA with fingerprint and download, the NetBird tab dot, the
+  OpenTunnel daemon-presence check, CI, frontend devDependencies and the sign-in page test, the backend audit
+  close-out, the per-door server split, user-installed external dependencies only, and the docs) are recorded in
+  `CHANGELOG.md` and `STATUS.md`.
 
 ## 0. Secret scan (wired into the hooks)
 
@@ -38,16 +39,16 @@ The repository was renamed to `jpj73ak/remote-roam` (GitHub redirects the old UR
 topics stay set. A fresh clone uses `https://github.com/jpj73ak/remote-roam.git`. CI runs on every push to `main`
 and every pull request.
 
-## 2. package.json — done (0.2.1)
+## 2. package.json — done (0.2.3)
 
-`name` is `remote-roam`, `version` `0.2.1`, `"repository"` is `github:jpj73ak/remote-roam`; `plugin.json`'s
-`name` is `remote.roam`, title **Remote Roam**, version `0.2.1`, and its `description` is character-for-character
+`name` is `remote-roam`, `version` `0.2.3`, `"repository"` is `github:jpj73ak/remote-roam`; `plugin.json`'s
+`name` is `remote.roam`, title **Remote Roam**, version `0.2.3`, and its `description` is character-for-character
 identical to `package.json`'s. No `"private"` (npm would refuse such a package). `package-lock.json` is tracked in
 git so CI can use `npm ci` reproducibly; npm does not include it in the published tarball.
 
-## 3. npm — done (`remote-roam@0.2.1` published 2026-12-30)
+## 3. npm — done (`remote-roam@0.2.3` published 2026-12-30)
 
-`remote-roam@0.2.1` is on npm as `latest`; `tailscale-roam` was unpublished 2026-12-28. For the next release:
+`remote-roam@0.2.3` is on npm as `latest`; `tailscale-roam` was unpublished 2026-12-28. For the next release:
 bump `package.json` and `plugin.json` together, move the changelog's `[Unreleased]` entries under the new version
 with its date, make sure CI is green on the pushed commit, then run `npm publish --access public --otp=<code>` from
 the repo root. If `npm whoami` answers **`401 Unauthorized`** — or `npm publish` fails with **`404 Not Found - PUT
@@ -92,6 +93,6 @@ README.md.
   commit authorship uses GitHub's noreply address (`123202432+jpj73ak@users.noreply.github.com`) — the history
   was rewritten once for that and force-pushed, so no personal email appears in any commit.
 - npm: `tailscale-roam` through `0.2.2` (unpublished 2026-12-28); `remote-roam@0.1.0` published 2026-12-28;
-  `remote-roam@0.2.1` published 2026-12-30.
+  `remote-roam@0.2.1` published 2026-12-30; `remote-roam@0.2.3` published 2026-12-30.
 - Clean-room proof: a scratch Pi installed `tailscale-roam` from the registry, `plugin check` clean, the tests
   passed under Node 26, the PWA routes served — the scratch Pi was removed afterwards.

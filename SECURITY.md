@@ -50,7 +50,9 @@ these areas deserve particular scrutiny:
   Roam's shutdown, register a login service, or admit a host while closed is a problem. The random route names
   (64 bits) are the secret part — they must never reach the ledger or anything below Admin, and a revoked,
   rotated or stopped route must stop being served. The tunnel's token and private key live 0600 in the plugin's
-  own cache; the download must keep verifying the release's SHA-256 before unpacking. The relay sees hostnames,
+  own cache. Remote Roam does not download `opentunnel`: the binary is user-supplied (`PATH`, `$OPENTUNNEL_BIN`,
+  or an existing cache copy) and runs with the plugin's isolated XDG directories, a `PATH` without service
+  managers and a whitelisted environment. The relay sees hostnames,
   visitor addresses, volume and timing (not plaintext): say so wherever the door is offered.
 - **The PWA service worker and asset routes** (`web.tsx`, `worker.ts`, `assets.ts`): caching and
   ranged-read (`kind: "bytes"`) behaviour must not serve stale or truncated content to a different

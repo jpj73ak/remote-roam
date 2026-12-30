@@ -66,9 +66,11 @@ says the same.
   door's state is one document (`TunnelStore`: `get`/`set`/`hosts`); `hosts` derives the admitted host names
   from it and the plugin contributes them to `Http` while open (do not contribute them while closed). The
   dead-man's switch is a timer + minute guard + `onLive` reconcile (adopt an open door, end an expired or
-  service-less one) + the shutdown hook's `stopTunnelSync`. The binary is downloaded only with the release's
-  `SHA256SUMS` checked first, pinned to a version. Tests use a stand-in CLI through `$OPENTUNNEL_BIN` and a
-  temp cache through `$REMOTE_ROAM_CACHE` — or `$TAILSCALE_ROAM_CACHE`, still honoured — (`test/opentunnel.test.ts`).
+  service-less one) + the shutdown hook's `stopTunnelSync`. The plugin never downloads `opentunnel`: it looks for a
+  user-installed binary at `$OPENTUNNEL_BIN`, an existing copy at `~/.cache/pi-remote-roam/opentunnel/opentunnel`,
+  or on `PATH` (tested against v0.7.0), and reports it missing when none is found. Tests use a stand-in CLI
+  through `$OPENTUNNEL_BIN` and a temp cache through `$REMOTE_ROAM_CACHE` — or `$TAILSCALE_ROAM_CACHE`, still
+  honoured — (`test/opentunnel.test.ts`).
 - **The Headscale client speaks 0.30's Tailscale-compatible API** (`headscale.ts`): `/api/v2/tailnet/-/...` and
   `/api/v2/device/...` with the admin API key (`hskey-api-…`) kept in `headscale.json` (0600) beside the NetBird
   config — never in a row, an answer or a log. The server URL comes from the client's own prefs

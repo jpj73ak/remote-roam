@@ -59,6 +59,25 @@ its own user) keeps 80 and 443; NetBird sits behind it like any other site you f
 
 ## Prerequisites
 
+### Plugin dependencies (none installed by Remote Roam)
+
+The plugin installs none of these — not with `pi-roam plugin install`, not from the panel — and has no postinstall
+or self-install step. They are yours to install, configure and get working:
+
+- **The self-hosted NetBird stack** (management, signal, relay, dashboard, Caddy) — stood up and run by you as this
+  guide describes below. The plugin only talks to its management REST API with your service-user token; it never
+  installs, starts, updates or manages the stack.
+- **The official `netbird` client on the Pi, installed and joined to that network** — see **Join this Pi to the
+  network** later in this guide and NetBird's [Linux install
+  guide](https://docs.netbird.io/get-started/install/linux). The plugin does not install or join the client; without
+  it, peer management and setup keys still work, but the NetBird door does not open.
+- **`openssl` on the Pi** — only the NetBird door needs it, to make the local root CA and per-address leaf
+  certificate (`ca.pem`/`ca-key.pem`, `cert.pem`/`key.pem`). It is usually preinstalled on Linux and macOS (the
+  `openssl` package otherwise); without it the door cannot make its certificate, while NetBird management and the
+  other doors still work.
+
+### The stack's prerequisites
+
 - **podman**, plus what rootless podman needs and what NetBird's installer expects. On Debian, one line covers it:
 
   ```sh
