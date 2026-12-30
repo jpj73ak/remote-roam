@@ -12,8 +12,9 @@ Two ways, both fine:
 - **Without npm** (the original state of this machine): `node_modules/@earendil-works/pi-roam` is a **symlink**
   to the running Pi's package (the peer dependency, the same instance the plugin runs against), and
   `node_modules/qrcode`, `dijkstrajs` and `pngjs` are **vendored** from the registry's tarballs (`qrcode`'s
-  dependencies), matching the versions `package.json` declares. No `package-lock.json` ships: `npm install`
-  restores the same tree for anyone who installs the package, and Pi Roam accepts a hand-managed
+  dependencies), matching the versions `package.json` declares. `package-lock.json` is tracked in the
+  repository so CI can run `npm ci` reproducibly (npm does not include the lockfile in the published tarball);
+  `npm install` restores the same tree for anyone who installs the package, and Pi Roam accepts a hand-managed
   `node_modules` without one.
 
 ## Commands

@@ -1,3 +1,66 @@
+## [Unreleased]
+
+### Added
+
+- **A plugin-local root CA for the NetBird door, with a downloadable certificate.** The door now keeps its own root
+  CA in the cache directory (0700), `ca.pem` with its key `ca-key.pem` (0600), and signs a per-address leaf
+  certificate with it (`cert.pem`/`key.pem`, 0600): the leaf lasts 397 days and is renewed automatically with 30
+  days to spare, the CA is reused across addresses and renewals, and an old self-signed or corrupt leaf is replaced.
+  The CA is public to download once it exists: a new public route `GET /_remote-roam/netbird-ca.pem` serves it as
+  the attachment `remote-roam-netbird-ca.pem` (404 before the first door certificate), the **NetBird** tab's door
+  box gains a **Door certificate** row with **Download CA certificate**, and
+  [NETBIRD.md](NETBIRD.md) / [README.md](README.md) explain installing it once per device to stop the browser
+  warning. The door's own probe verifies the listener against that CA and the leaf's fingerprint (building on the
+  0.2.1 TLS verification fix).
+
+### Changed
+
+- **The NetBird tab's dot now means “the NetBird door is open”.** Green while the door is open (mirroring
+  **OpenTunnel**), amber while the door reports an error or NetBird is unreachable, and no dot otherwise. The
+  accessible tab label follows the same state.
+- **The Remote Access panel re-renders less.** The heavy row components — tailnet peer rows, NetBird peer rows,
+  who lines, ledger rows and sections, the QR displays and the shared duration picker — are memoised with stable
+  callbacks (`React.memo` with split arm/remove callbacks where needed); the NetBird door QR also uses the bounded
+  module-level QR cache. No wholesale rewrite.
+
+### Fixed
+
+- **The OpenTunnel door watches its detached daemon.** While a door session is armed, a lightweight 30-second
+  check (unref'd, never overlapping, cancelled on close/expiry, generation-guarded against stale runs) verifies the
+  `opentunnel` daemon still answers; if it is gone, the door runs the same cleanup as the load-time reconcile —
+  recording visits, emptying routes, revoking the door's and links' ledger rows, clearing the stored state and
+  disarming all timers.
+- **Private cache directories and tighter bridge identity.** A shared `ensurePrivateDir` helper creates the plugin's
+  cache directories (bridge/funnel, NetBird, Headscale) private to the server's user (0700). Clearing a bridge
+  marker now removes it only when it names this run's pid (a marker with another pid, even 0, is left for that
+  run).
+- **OpenTunnel download and visit tally hardening.** The binary download caps the checksum list at 1 MiB and the
+  archive at 64 MiB while streaming, refusing an oversized declared or streamed body; tunnel visit tallies write a
+  ledger row only when that row's absolute count or last-use time moved, and a door read asks for the ledger rows
+  of live links older than the newest 100 rows instead of leaving their names blank.
+- **Ledger, bridge and person lookups cover more rows.** The bridge activity and revoked-row scans now look at up
+  to 200 recent ledger rows (matching the current run's expiry); `funnelStart` reuses its control-server read
+  instead of reading it twice; `listPeople` is capped at the contract's 1000 rows.
+
+### Internal
+
+- **CI and a tracked lockfile.** `.github/workflows/ci.yml` runs `npm ci`, `npm run check` and `npm test` on Node
+  26.15.1 for pushes to `main` and pull requests, with read-only repository permissions. `package-lock.json` is
+  now tracked for reproducible CI installs; npm still does not include it in the published tarball.
+- **Frontend test dependencies and a sign-in page behaviour test.** React, `react-dom`, their types,
+  `@earendil-works/elanor-react` and happy-dom are declared as direct devDependencies so `tsc` works from a clean
+  install. The new `test/signin-page.test.ts` serves the longer-lived sign-in link page, parses it with happy-dom
+  and runs its inline script with a stubbed `fetch`, covering the `data-` attribute wiring, fragment/path token
+  reading, the bearer header and the 200, 403, still-signed-in and failed answers.
+- **Per-door modules with reload-safe shared state.** `server.ts` (about 2600 lines) is split into per-door
+  modules — `tunnel-door.ts` (the OpenTunnel door and its timers/presence check), `netbird-service.ts`,
+  `headscale-service.ts`, `bridge-service.ts`, `qr.ts`, `pwa.ts` and `util.ts` — leaving `server.ts` as facet
+  wiring, status refresh, the funnel dead-man switch and shared link/ledger glue. Door runtimes (tunnel lock,
+  timers, armed time, last visit tally, NetBird last check, bridge lock, server runtime/funnel timers) are shared
+  through `globalThis` `Symbol.for` keys and repaired field by field on adoption, so a plugin reload adopts the
+  running doors instead of double-arming timers or dropping them; the OpenTunnel door's presence check and its
+  reload adoption are covered by tests in `test/opentunnel.test.ts`.
+
 ## [0.2.1] — 2026-12-30
 
 ### Fixed

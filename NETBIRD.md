@@ -404,14 +404,18 @@ joining are a machine-level change you make yourself, once:
    <name> at <100.x address>" (peers get addresses in NetBird's own range, `100.64.0.0/10` by default): its name,
    its NetBird address, whether its connections are direct or relayed, and every other peer.
 5. **The door opens by itself.** The plugin starts a TLS listener on the Pi's NetBird address, on the same port
-   number as Pi Roam's own loopback port, behind a **self-signed** certificate it makes for that address with
-   `openssl` (kept in the plugin's cache under `~/.cache/pi-remote-roam/netbird-door/` — an existing
-   `~/.cache/pi-tailscale-roam` keeps being used; the key is 0600). The door's address —
-   `https://<100.x address>:<port>` —
-   appears in the NetBird area with a **Copy** button (and a QR code). Your browsers show the certificate's
-   warning once per device: click through it (**Advanced → Proceed**) — the traffic itself rides the NetBird
-   WireGuard tunnel. There is no NetBird config beyond this: the Pi joined, and in **Remote Access → NetBird**
-   the state is ready (**Test** re-checks and opens or closes the door with the Pi's address).
+   number as Pi Roam's own loopback port, behind a leaf certificate for that address signed by the plugin's own
+   local root CA (kept in the plugin's cache under `~/.cache/pi-remote-roam/netbird-door/` — an existing
+   `~/.cache/pi-tailscale-roam` keeps being used). `ca.pem` is the public root CA and `ca-key.pem` its key (0600);
+   the leaf is `cert.pem` with its key `key.pem` (0600) beside them, all made with `openssl`. The CA is made once
+   and reused across address changes and leaf renewals; the per-address leaf is valid about 13 months (397 days)
+   and is reissued automatically when it is within 30 days of expiry or the address changes. The door's address —
+   `https://<100.x address>:<port>` — appears in the NetBird area with a **Copy** button (and a QR code), beside a
+   **Door certificate** row with a **Download CA certificate** link. Your browsers show a certificate warning until
+   the CA is installed on the device: click through it (**Advanced → Proceed**) or install the CA once (below) —
+   the traffic itself rides the NetBird WireGuard tunnel. There is no NetBird config beyond this: the Pi joined,
+   and in **Remote Access → NetBird** the state is ready (**Test** re-checks and opens or closes the door with the
+   Pi's address).
 6. **Links over NetBird.** While the door is open, **Remote Access → Links & QR tab** → **Where it opens:
    NetBird** makes a **Sign-in link** (one-time, 10 minutes, for the owner or a person) and **Invite someone
    new** at the door's address. While the door is not open (the Pi is not a peer), those link kinds are disabled
@@ -420,6 +424,31 @@ joining are a machine-level change you make yourself, once:
 None of this cares where the NetBird stack lives: the Pi can host the stack itself, on this same machine (the
 rest of this guide), or be just a client of someone else's NetBird network. The panel, the door and the links
 work the same either way — the plugin doesn't care which.
+
+## Install the CA once per device
+
+The door's leaf certificate is signed by the plugin's local root CA, so installing that one certificate on a device
+makes its browser trust the door's address without the warning. While the door is open, download it in the panel
+(**Remote Access → NetBird → Download CA certificate**) or from the address you open Pi Roam on:
+
+```
+https://<Pi Roam's host>:<port>/_remote-roam/netbird-ca.pem
+```
+
+(That is the same address you reach Pi Roam at — whichever door or loopback address your device uses; a phone has
+to open it on Pi Roam's own address, not `127.0.0.1`.) It is saved as `remote-roam-netbird-ca.pem`; the PEM is
+public (never the CA key). Install it as a trusted root in the device's settings:
+
+- **Phones (Android)**: Settings → Security → Encryption & credentials → Install a certificate → CA certificate,
+  after copying the file to the device.
+- **Phones (iOS / iPadOS)**: open the downloaded file to add the profile, then enable full trust for the root in
+  Settings → General → About → Certificate Trust Settings.
+- **Desktops (Linux, macOS, Windows)**: import the file into the system trust store as a trusted root CA (on macOS,
+  Keychain Access and mark it always trusted; on Windows, Trusted Root Certification Authorities) and restart the
+  browser.
+
+Each device needs this once. Leaf renewals and NetBird address changes reuse the same CA, so nothing has to be
+redone; only if the CA files in the cache are lost or replaced do you download and install the new CA.
 
 ## Keeping it up
 

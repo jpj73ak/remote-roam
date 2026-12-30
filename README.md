@@ -16,8 +16,9 @@ DNS-rebinding guard intact) and Remote Roam opens the doors you choose:
 - **OpenTunnel** — a public HTTPS **blind-TLS door** with random per-link routes, a live access log, extension,
   rotation, and a dead-man's switch — no Tailscale account and no guest software.
 - **NetBird** — your own self-hosted WireGuard mesh: the panel manages its peers and **setup keys**, and when
-  the Pi is a peer it answers over the mesh at `https://<100.x address>:<port>` behind its own self-signed TLS
-  door.
+  the Pi is a peer it answers over the mesh at `https://<100.x address>:<port>` behind a TLS door whose leaf
+  certificate is signed by the plugin's own local root CA (download and install it once per device from the
+  panel's NetBird tab to stop the certificate warning).
 
 And the invites and credentials that travel those doors — each a link and a QR code:
 
@@ -124,11 +125,14 @@ the browser goes. Nothing here installs, configures or replaces a model provider
       `sudo netbird up --management-url https://<your-netbird-host> --setup-key '<key minted in the panel>'`.
       When the Pi has joined, the panel's NetBird tab says "This Pi is on the network as <name> at <100.x
       address>", and the plugin opens the door by itself: a TLS listener on the Pi's NetBird address, on the
-      same port number as Pi Roam's own loopback port, behind a **self-signed** certificate the plugin makes for
-      that address with `openssl` (kept in the plugin's cache, the key 0600). Your browsers show its certificate
-      warning once per device — click through it (**Advanced → Proceed**); the traffic itself rides the NetBird
-      WireGuard tunnel. There is no NetBird config beyond the Pi having joined and, in **Remote Access →
-      NetBird**, the state being ready: **Test** re-checks and opens or closes the door with the Pi's address.
+      same port number as Pi Roam's own loopback port, behind a leaf certificate for that address signed by the
+      plugin's own local root CA (`ca.pem`/`ca-key.pem` in the plugin's cache, the key 0600; the leaf is valid
+      about 13 months and renewed automatically). Your browsers show a certificate warning until you install
+      that CA once per device — download it from the panel's **NetBird** tab (**Download CA certificate**) or
+      `/_remote-roam/netbird-ca.pem`, then click through it (**Advanced → Proceed**) if you would rather not; the
+      traffic itself rides the NetBird WireGuard tunnel. There is no NetBird config beyond the Pi having joined
+      and, in **Remote Access → NetBird**, the state being ready: **Test** re-checks and opens or closes the door
+      with the Pi's address.
       The door's address appears in the NetBird area with a **Copy** button (and a QR code), beside a
       **Connection log** of the door's latest opens/closes (time, client address, connected/disconnected).
       **Links & QR** →
@@ -337,12 +341,14 @@ finding and rewrite before pushing.
   passes through verbatim (visitors can send `Host: localhost`, as with the funnel; Pi Roam's own sign-in still
   decides). The Download button pins a release and verifies its `SHA256SUMS` before anything is unpacked.
 - The **NetBird door** listens only on this Pi's own NetBird address, and only on your mesh: the TLS listener
-  terminates in this process with a **self-signed** certificate the plugin made for that address with `openssl`
-  (kept in its cache under `~/.cache/pi-remote-roam/netbird-door/`, the key 0600), then forwards to Pi Roam's
-  loopback listener — Pi Roam itself still never rebinds. Browsers warn once per device about the certificate
-  (**Advanced → Proceed**); the traffic itself rides the NetBird WireGuard tunnel. Pi Roam admits the door's
-  `<address>:<port>` host only **while the door is open**, and the door opens only when this Pi is a peer on
-  your NetBird network and the panel's check says ready — **Test** re-checks and opens or closes it to match.
+  terminates in this process with a leaf certificate for that address signed by the plugin's own local root CA
+  (in its cache under `~/.cache/pi-remote-roam/netbird-door/`: `ca.pem`, `ca-key.pem` 0600, `cert.pem`, `key.pem`
+  0600), then forwards to Pi Roam's loopback listener — Pi Roam itself still never rebinds. The CA is reused
+  across addresses and leaf renewals; download it from the panel (**NetBird → Download CA certificate**) or at
+  `/_remote-roam/netbird-ca.pem` and install it once per device to stop the browser warning (otherwise click
+  through it, **Advanced → Proceed**); the traffic itself rides the NetBird WireGuard tunnel. Pi Roam admits the
+  door's `<address>:<port>` host only **while the door is open**, and the door opens only when this Pi is a peer
+  on your NetBird network and the panel's check says ready — **Test** re-checks and opens or closes it to match.
 
 ## Install
 
@@ -374,9 +380,9 @@ git clone https://github.com/jpj73ak/remote-roam.git ~/.config/pi/plugins/remote
 keys a plugin's stored data by its plugin name, so the renamed plugin starts with fresh data — the access thing
 is seeded anew, and the old link ledger and who's-who notes are not carried over (the old rows stay in the
 database, unused). Everything outside the database keeps working: the old cache dir is still used, so the NetBird
-configuration, the NetBird door's certificate, the OpenTunnel state and the tailcat binary need no move. New
-installs use `~/.cache/pi-remote-roam`; the cache is set by `REMOTE_ROAM_CACHE`, with `TAILSCALE_ROAM_CACHE`
-still honoured.
+configuration, the NetBird door's CA and leaf certificates, the OpenTunnel state and the tailcat binary need no
+move. New installs use `~/.cache/pi-remote-roam`; the cache is set by `REMOTE_ROAM_CACHE`, with
+`TAILSCALE_ROAM_CACHE` still honoured.
 
 ## Requirements
 
@@ -398,13 +404,15 @@ If the plugin saves you a config headache or two, a beer is always appreciated �
 
 ## Status
 
-0.1.0 (the first release as Remote Roam), experimental: tested on one Linux machine against Tailscale 1.106,
-tailcat 0.8.0 and opentunnel 0.7.0, with one tailnet — 66 tests in all. Headscale detection and the Funnel
-refusal are covered by tests with a stand-in `tailscale` CLI, and Headscale Phase 2 by tests against a stand-in
-Headscale `/api/v2` server; neither has yet been run against a live Headscale server (0.30+ needed for Serve's
-HTTPS; 0.30.0-beta.1 is the current 0.30 line as of 2026-12-28). The dead-man's switch's paths (timer, marker
-file, document, shutdown hooks — the funnel's, the bridge's and the OpenTunnel door's) are the parts a second
-machine would test best. Issues and PRs welcome — see [CHANGELOG.md](CHANGELOG.md) for what changed.
+0.2.1 (the current release as Remote Roam; npm `latest`, published 2026-12-30), experimental: tested on one
+Linux machine against Tailscale 1.106, tailcat 0.8.0 and opentunnel 0.7.0, with one tailnet — the full test
+suite passes. Headscale detection and the Funnel refusal are covered by tests with a stand-in `tailscale` CLI,
+and Headscale Phase 2 by tests against a stand-in Headscale `/api/v2` server; neither has yet been run against a
+live Headscale server (0.30+ needed for Serve's HTTPS; 0.30.0-beta.1 is the current 0.30 line as of 2026-12-28).
+The dead-man's switch's paths (timer, marker file, document, shutdown hooks — the funnel's, the bridge's and the
+OpenTunnel door's) are the parts a second machine would test best. CI runs `npm ci`, `npm run check` and
+`npm test` on Node 26.15.1 for pushes to `main` and pull requests. Issues and PRs welcome — see
+[CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Developing
 
