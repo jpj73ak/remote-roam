@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - run: npm ci
+      # The plugin build copies the host app's published API files (sign-in's provider contract, for one) only when
+      # the host package lies outside the plugin root, as it does on a real Pi where the plugin's peer dependency is
+      # linked from the running Pi. npm ci installs it inside the repo's node_modules; link it from a copy outside
+      # the root so the build and tests exercise the real layout.
+      - name: Link the host package from outside the plugin root
+        run: |
+          mkdir -p "$RUNNER_TEMP/pi-host"
+          cp -a node_modules "$RUNNER_TEMP/pi-host/node_modules"
+          rm -rf node_modules/@earendil-works/pi-roam
+          ln -s "$RUNNER_TEMP/pi-host/node_modules/@earendil-works/pi-roam" node_modules/@earendil-works/pi-roam
+      - run: npm run check
+      - run: npm test

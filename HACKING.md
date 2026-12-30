@@ -12,9 +12,13 @@ Two ways, both fine:
 - **Without npm** (the original state of this machine): `node_modules/@earendil-works/pi-roam` is a **symlink**
   to the running Pi's package (the peer dependency, the same instance the plugin runs against), and
   `node_modules/qrcode`, `dijkstrajs` and `pngjs` are **vendored** from the registry's tarballs (`qrcode`'s
-  dependencies), matching the versions `package.json` declares. No `package-lock.json` ships: `npm install`
-  restores the same tree for anyone who installs the package, and Pi Roam accepts a hand-managed
-  `node_modules` without one.
+  dependencies), matching the versions `package.json` declares. `package-lock.json` is tracked in the
+  repository so CI can run `npm ci` reproducibly (npm does not include the lockfile in the published tarball);
+  `npm install` restores the same tree for anyone who installs the package, and Pi Roam accepts a hand-managed
+  `node_modules` without one. CI keeps that layout after `npm ci`: it copies `node_modules` aside and links
+  `node_modules/@earendil-works/pi-roam` to the copy outside the repo, because the plugin build only copies the
+  host app's published API files (such as the sign-in provider contract) when the host package lies outside the
+  plugin root — as the symlink above, and a real Pi's peer-dependency link, do.
 
 ## Commands
 
@@ -62,9 +66,11 @@ says the same.
   door's state is one document (`TunnelStore`: `get`/`set`/`hosts`); `hosts` derives the admitted host names
   from it and the plugin contributes them to `Http` while open (do not contribute them while closed). The
   dead-man's switch is a timer + minute guard + `onLive` reconcile (adopt an open door, end an expired or
-  service-less one) + the shutdown hook's `stopTunnelSync`. The binary is downloaded only with the release's
-  `SHA256SUMS` checked first, pinned to a version. Tests use a stand-in CLI through `$OPENTUNNEL_BIN` and a
-  temp cache through `$REMOTE_ROAM_CACHE` — or `$TAILSCALE_ROAM_CACHE`, still honoured — (`test/opentunnel.test.ts`).
+  service-less one) + the shutdown hook's `stopTunnelSync`. The plugin never downloads `opentunnel`: it looks for a
+  user-installed binary at `$OPENTUNNEL_BIN`, an existing copy at `~/.cache/pi-remote-roam/opentunnel/opentunnel`,
+  or on `PATH` (tested against v0.7.0), and reports it missing when none is found. Tests use a stand-in CLI
+  through `$OPENTUNNEL_BIN` and a temp cache through `$REMOTE_ROAM_CACHE` — or `$TAILSCALE_ROAM_CACHE`, still
+  honoured — (`test/opentunnel.test.ts`).
 - **The Headscale client speaks 0.30's Tailscale-compatible API** (`headscale.ts`): `/api/v2/tailnet/-/...` and
   `/api/v2/device/...` with the admin API key (`hskey-api-…`) kept in `headscale.json` (0600) beside the NetBird
   config — never in a row, an answer or a log. The server URL comes from the client's own prefs

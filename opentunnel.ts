@@ -1,17 +1,16 @@
-// The OpenTunnel door's machinery: the `opentunnel` CLI run against this plugin's own XDG directories (never the
-// machine's own, never a login service), its control socket, its routes file, its access log, and the download of
-// its static binary (checksum-verified against the release's SHA256SUMS). The door's stored state is one document,
-// read and written through `TunnelStore`; its admitted host names derive from it for Pi Roam's HTTP admission.
-// Server code only: it checks no caller (the access kind's control tick decides who reaches it).
+// The OpenTunnel door's machinery: the user-installed `opentunnel` CLI run against this plugin's own XDG
+// directories (never the machine's own, never a login service), its control socket, its routes file, and its access
+// log. The door's stored state is one document, read and written through `TunnelStore`; its admitted host names
+// derive from it for Pi Roam's HTTP admission. Server code only: it checks no caller (the access kind's control
+// tick decides who reaches it).
 
 import { execFile, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
 	chmodSync,
 	closeSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	openSync,
 	readFileSync,
 	readSync,
@@ -42,7 +41,7 @@ import { roamPlugin } from "./plugin.ts";
 /** The one profile the plugin keeps: one tunnel per Pi. */
 const PROFILE = "pi";
 
-/** The plugin's own root for OpenTunnel: its XDG dirs, its copy of the binary, its empty PATH directory. */
+/** The plugin's own root for OpenTunnel: its XDG dirs, its cache copy of the binary, its empty PATH directory. */
 function otRoot(): string {
 	return join(cacheRoot(), "opentunnel");
 }
@@ -63,7 +62,7 @@ function runtimeHome(): string {
 	return join(otRoot(), "run");
 }
 
-/** This plugin's own copy of the opentunnel binary: what the Download button installs and the fallback lookup finds. */
+/** The plugin's cache copy of the opentunnel binary: a lookup fallback after `$OPENTUNNEL_BIN` and before PATH. */
 export function binCopy(): string {
 	return join(otRoot(), "opentunnel");
 }
@@ -121,7 +120,11 @@ function ensureDirs(): void {
 	ensuredRoot = root;
 }
 
-/** Where `opentunnel` is: `$OPENTUNNEL_BIN`, this plugin's copy in its cache, or on PATH; `undefined` when nowhere. */
+/** The plain instruction when no user-installed `opentunnel` CLI is found. */
+export const OPENTUNNEL_MISSING =
+	"The opentunnel CLI is not installed on this server — install it on PATH or set $OPENTUNNEL_BIN (see the README's Requirements).";
+
+/** Where the user-installed `opentunnel` is: `$OPENTUNNEL_BIN`, this plugin's cache copy, or on PATH; `undefined` when nowhere. */
 export function opentunnelBin(): string | undefined {
 	const set = process.env.OPENTUNNEL_BIN;
 	if (set !== undefined && set !== "" && existsSync(set)) return set;
@@ -146,8 +149,8 @@ export function opentunnelInstalled(): boolean {
  */
 function cliEnv(): NodeJS.ProcessEnv {
 	ensureDirs();
-	// A minimal environment: the machine's other secrets in the Pi Roam server's environment are not the downloaded
-	// binary's to read. Only what a CLI needs to find its home, its locale and (for downloads) TLS certificates.
+	// A minimal environment: the machine's other secrets in the Pi Roam server's environment are not the third-party
+	// binary's to read. Only what a CLI needs to find its home, its locale and TLS certificates.
 	const env: NodeJS.ProcessEnv = {
 		XDG_CONFIG_HOME: configHome(),
 		XDG_DATA_HOME: dataHome(),
@@ -178,11 +181,7 @@ function cliEnv(): NodeJS.ProcessEnv {
 /** Runs `opentunnel --profile pi <args>` in the plugin's own directories; answers its output or throws its words. */
 function runCli(args: readonly string[], timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
 	const bin = opentunnelBin();
-	if (bin === undefined) {
-		return Promise.reject(
-			new Error("OpenTunnel is not installed: download the `opentunnel` binary (Download) or set $OPENTUNNEL_BIN"),
-		);
-	}
+	if (bin === undefined) return Promise.reject(new Error(OPENTUNNEL_MISSING));
 	return new Promise((resolve, reject) => {
 		execFile(
 			bin,
@@ -454,62 +453,6 @@ export function readVisits(limit = 40): TunnelVisitEvent[] {
 		}
 	}
 	return events.slice(-limit);
-}
-
-/** The release the Download button installs: a tested, pinned one; its checksums come from the release's SHA256SUMS. */
-const RELEASE = "v0.7.0";
-const RELEASES = `https://github.com/anomalyco/opentunnel/releases/download/${RELEASE}`;
-
-/**
- * Downloads this plugin's copy of the `opentunnel` binary from GitHub releases into its cache, verifying the
- * archive's SHA-256 against the release's `SHA256SUMS` before anything is unpacked or kept. Never replaces a
- * binary that is already installed (the lookup finds that one first). Answers the installed path.
- */
-export async function downloadOpenTunnel(): Promise<string> {
-	const os = process.platform === "linux" ? "linux" : process.platform === "darwin" ? "darwin" : "";
-	const arch = process.arch === "x64" ? "x64" : process.arch === "arm64" ? "arm64" : "";
-	if (os === "" || arch === "") {
-		throw new Error(`no opentunnel binary is published for this platform (${process.platform} ${process.arch})`);
-	}
-	const asset = `opentunnel-${os}-${arch}.tar.gz`;
-	const sumsResponse = await fetch(`${RELEASES}/SHA256SUMS`, { signal: AbortSignal.timeout(30_000) });
-	if (!sumsResponse.ok) throw new Error(`opentunnel's checksums could not be fetched (HTTP ${sumsResponse.status})`);
-	const sums = await sumsResponse.text();
-	const line = sums
-		.split("\n")
-		.map((row) => row.trim())
-		.find((row) => row.endsWith(asset) || row.endsWith(`*${asset}`));
-	if (line === undefined) throw new Error(`the opentunnel release has no checksum for ${asset}`);
-	const want = line.split(/\s+/)[0]?.toLowerCase() ?? "";
-	if (!/^[0-9a-f]{64}$/.test(want)) throw new Error("the opentunnel release's checksum line is not a SHA-256");
-	const response = await fetch(`${RELEASES}/${asset}`, { signal: AbortSignal.timeout(120_000) });
-	if (!response.ok) throw new Error(`the opentunnel binary could not be downloaded (HTTP ${response.status})`);
-	const bytes = Buffer.from(await response.arrayBuffer());
-	if (bytes.length > 64 * 1024 * 1024) throw new Error("the downloaded opentunnel archive is unexpectedly large");
-	const got = createHash("sha256").update(bytes).digest("hex");
-	if (got !== want)
-		throw new Error("the downloaded opentunnel archive does not match the release's SHA-256: nothing installed");
-	ensureDirs();
-	const dir = mkdtempSync(join(otRoot(), "unpack-"));
-	try {
-		const archive = join(dir, asset);
-		writeFileSync(archive, bytes, { mode: 0o600 });
-		await new Promise<void>((resolve, reject) => {
-			execFile("tar", ["-xzf", archive, "-C", dir, "opentunnel"], { timeout: 30_000 }, (error, _stdout, stderr) => {
-				if (error !== null)
-					reject(new Error(`unpacking the opentunnel archive failed: ${String(stderr).trim().slice(0, 200)}`));
-				else resolve();
-			});
-		});
-		const unpacked = join(dir, "opentunnel");
-		if (!existsSync(unpacked)) throw new Error("the opentunnel archive did not hold the opentunnel binary");
-		chmodSync(unpacked, 0o755);
-		renameSync(unpacked, binCopy());
-		chmodSync(binCopy(), 0o755);
-		return binCopy();
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
 }
 
 // --- The stored state ------------------------------------------------------

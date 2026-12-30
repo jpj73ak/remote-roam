@@ -23,6 +23,7 @@ import {
 	type TunnelStateData,
 	type WhoRowData,
 } from "../contract.ts";
+import { checkTunnelPresence } from "../tunnel-door.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FAKE_ID = "fakeid123456";
@@ -493,6 +494,79 @@ it("the door closes of itself at its time (the dead-man's switch): the service s
 		assert.equal(rows[0].state, "expired", "a row whose own closing time passed reads expired");
 	} finally {
 		await server.close(context);
+	}
+});
+
+it("the periodic presence check closes the door when the detached daemon is gone", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		const started = (await access.tunnelStart!(
+			{ duration: "30m", intendedFor: "Presence" },
+			context,
+		)) as TunnelStateData;
+		const invite = (await access.tunnelLink!(
+			{ url: "http://127.0.0.1:3000/_pi-roam/invite/presence", intendedFor: "Guest" },
+			context,
+		)) as { url: string };
+		assert.ok(started.url !== "" && invite.url !== "");
+		assert.ok(existsSync(socketFile()), "the stand-in daemon is running");
+
+		// The daemon disappears behind the door's back: the stored session still says the door is open.
+		await stopFakeDaemon();
+		assert.equal(existsSync(socketFile()), false);
+
+		assert.equal(await checkTunnelPresence(), true, "the presence check sees the missing daemon and closes the door");
+		const after = (await access.tunnel!({}, context)) as TunnelStateData;
+		assert.equal(after.on, false, "the door reads closed");
+		assert.equal(after.phase, "off");
+		assert.equal(after.url, "");
+		assert.equal(readFileSync(routesFile(), "utf8").trim(), "[routes]", "no route is left");
+		const rows = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
+		assert.equal(rows.length, 2);
+		assert.ok(
+			rows.every((entry) => entry.state === "revoked"),
+			"the door and its link are revoked in the ledger",
+		);
+		assert.equal(await checkTunnelPresence(), false, "a closed door is not touched again");
+		const runtime = (globalThis as unknown as Record<symbol, Record<string, unknown> | undefined>)[
+			Symbol.for("remote.roam.open-tunnel-door")
+		];
+		assert.equal(runtime?.armedUntil, 0, "the armed time is cleared");
+		assert.equal(runtime?.timer, undefined, "the expiry timer is cleared");
+		assert.equal(runtime?.guard, undefined, "the minute guard is cleared");
+		assert.equal(runtime?.presenceTimer, undefined, "the presence check is cleared");
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("a reloaded door module adopts the shared runtime and repairs missing fields", async () => {
+	const key = Symbol.for("remote.roam.open-tunnel-door");
+	const raw = (globalThis as unknown as Record<symbol, Record<string, unknown> | undefined>)[key];
+	assert.ok(raw !== undefined, "the door runtime is shared through the global object");
+	const saved = {
+		armedUntil: raw!.armedUntil,
+		flight: raw!.flight,
+		lastTally: raw!.lastTally,
+	};
+	try {
+		raw!.armedUntil = Number.NaN;
+		raw!.flight = undefined;
+		raw!.lastTally = { startedAt: "broken", tallies: null };
+		const fresh = await import(new URL("../tunnel-door.ts?reload=1", import.meta.url).href);
+		assert.equal(raw!.armedUntil, 0, "an unusable armed time is repaired");
+		assert.equal(typeof (raw!.flight as Promise<unknown>).then, "function", "the lock chain is repaired");
+		assert.equal(raw!.lastTally, undefined, "an unusable tally is forgotten");
+		assert.equal(
+			await fresh.withTunnelLock(async () => true),
+			true,
+			"the fresh module operates on the same shared runtime and lock chain",
+		);
+	} finally {
+		raw!.armedUntil = saved.armedUntil;
+		raw!.flight = saved.flight;
+		raw!.lastTally = saved.lastTally;
 	}
 });
 

@@ -2,9 +2,9 @@
 // (the dead-man's switch's memory across a restart of Pi Roam). Server code only: every command is the owner's.
 
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cacheRoot } from "./cache.ts";
+import { cacheRoot, ensurePrivateDir } from "./cache.ts";
 import type { PeerData } from "./contract.ts";
 
 /** How long one `tailscale` call may take. */
@@ -179,7 +179,7 @@ export function markerRead(): number | null {
 /** Writes the marker: the funnel the plugin opened closes at `until` (epoch ms). */
 export function markerWrite(until: number): void {
 	try {
-		mkdirSync(markerDir(), { recursive: true });
+		ensurePrivateDir(markerDir());
 		writeFileSync(markerPath(), JSON.stringify({ until }), { mode: 0o600 });
 	} catch {
 		// No marker then: the in-process timer still closes the funnel.

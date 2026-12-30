@@ -5,9 +5,9 @@
 // decides who reaches it).
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join, resolve } from "node:path";
-import { cacheRoot } from "./cache.ts";
+import { cacheRoot, ensurePrivateDir } from "./cache.ts";
 import type { BridgeLogEntryData } from "./contract.ts";
 
 /** The plugin's own cache folder (the funnel's marker lives here too). */
@@ -102,12 +102,7 @@ function writeMarker(run: {
 	readonly expiresAt: number;
 }): void {
 	try {
-		mkdirSync(cacheDir(), { recursive: true, mode: 0o700 });
-		try {
-			chmodSync(cacheDir(), 0o700);
-		} catch {
-			// Not ours to chmod (a mount point, say).
-		}
+		ensurePrivateDir(cacheDir());
 		const marker: Marker = {
 			pid: run.pid,
 			bin: run.bin,
@@ -127,7 +122,8 @@ function writeMarker(run: {
 function clearMarker(pid?: number): void {
 	if (pid !== undefined) {
 		const marker = readMarker();
-		if (marker !== undefined && marker.pid !== 0 && marker.pid !== pid) return;
+		// Only this run's marker: a marker that names another pid (even 0) is left for that run.
+		if (marker !== undefined && marker.pid !== pid) return;
 	}
 	try {
 		rmSync(markerPath(), { force: true });

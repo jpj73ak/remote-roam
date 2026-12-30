@@ -2,7 +2,7 @@
 // certificate, OpenTunnel's state, the tailcat binary, the funnel marker), so a rename never splits the state
 // between two directories and an existing install keeps its live files where they are.
 
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -20,4 +20,19 @@ export function cacheRoot(): string {
 	const fresh = join(homedir(), ".cache", "pi-remote-roam");
 	const old = join(homedir(), ".cache", "pi-tailscale-roam");
 	return existsSync(fresh) || !existsSync(old) ? fresh : old;
+}
+
+/** Directories already made private (0700) by this process. */
+const privateDirs = new Set<string>();
+
+/** Creates `dir` (and its parents) private to the server's user (0700); a directory already ours is chmodded once. */
+export function ensurePrivateDir(dir: string): void {
+	if (privateDirs.has(dir) && existsSync(dir)) return;
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	try {
+		chmodSync(dir, 0o700);
+	} catch {
+		// Not ours to chmod (a mount point, say).
+	}
+	privateDirs.add(dir);
 }

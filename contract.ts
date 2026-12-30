@@ -69,12 +69,16 @@ export const StatusFields = {
  * itself (NetBird gives peer addresses no TLS of their own). Open while this Pi is a peer of its NetBird network and
  * the door could bind that address; `origin` is `https://<NetBird IP>:<port>` while open, `""` otherwise; `error` is
  * a plain sentence when the door could not open (say, the address would not bind), `""` otherwise; `visits` is its
- * in-memory connection log (time, client address, open/close), empty while closed.
+ * in-memory connection log (time, client address, open/close), empty while closed; `caFingerprint` names the local
+ * root CA that signs the door's leaf certificate, so a person can check the CA they installed is the current one.
  */
 export const NetbirdDoor = obj({
 	open: bool(),
 	origin: str(),
 	error: str(),
+	/** SHA-256 fingerprint of the plugin's local root CA, colon-separated uppercase hex (e.g. `AB:CD:…`); `""` while no
+	 *  CA exists in the cache yet (and non-empty while closed once one does). */
+	caFingerprint: str(),
 	/** Recent connections through the door, newest last (at most 40); empty while the door is closed. */
 	visits: arr(
 		obj({
@@ -122,6 +126,15 @@ export const NetbirdPeer = obj({
 	groups: arr(str({ max: 200 }), { max: 50 }),
 });
 export type NetbirdPeerData = Static<typeof NetbirdPeer>;
+
+/** What `netbirdSnapshot` answers: one check's NetBird state part and the peers list together. */
+export const NetbirdSnapshot = obj({
+	/** The fresh NetBird part, with its door state, as `netbirdCheck` answers it. */
+	part: NetbirdStatus,
+	/** The network's peers when the check was `ready`; empty otherwise. */
+	list: arr(NetbirdPeer, { max: 1000 }),
+});
+export type NetbirdSnapshotData = Static<typeof NetbirdSnapshot>;
 
 /**
  * The control server this Pi's `tailscale` client is joined to: `tailscale` (Tailscale's own control plane) or
@@ -171,6 +184,15 @@ export const HeadscaleStatusFields = {
 };
 export const HeadscaleStatus = obj(HeadscaleStatusFields);
 export type HeadscaleStatusData = Static<typeof HeadscaleStatus>;
+
+/** What `headscaleSnapshot` answers: one check's Headscale state part and the devices list together. */
+export const HeadscaleSnapshot = obj({
+	/** The fresh Headscale part, as `headscaleCheck` answers it. */
+	part: HeadscaleStatus,
+	/** The network's devices when the check was `ready`; empty otherwise. */
+	list: arr(HeadscaleDevice, { max: 1000 }),
+});
+export type HeadscaleSnapshotData = Static<typeof HeadscaleSnapshot>;
 
 /** The whole state: what the panel and the tools read. The NetBird part is the last known check, never a fresh call. */
 export const Status = obj({ ...StatusFields, peers: Peers, netbird: opt(NetbirdStatus), control: opt(ControlServer) });
@@ -384,7 +406,7 @@ export const TunnelState = obj({
 	visits: arr(TunnelVisit, { max: 40 }),
 	/** Connections open right now, as the tunnel's own status says. */
 	connections: int(),
-	/** Whether the `opentunnel` binary is on this machine (`$OPENTUNNEL_BIN`, the plugin's copy, or PATH). */
+	/** Whether a user-installed `opentunnel` CLI was found (`$OPENTUNNEL_BIN`, the plugin's cache copy, or PATH). */
 	installed: bool(),
 	/** Why the door is not running, or why it stopped; `null` when all is well. */
 	error: union([nul(), str()]),
@@ -563,8 +585,6 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * owner clears. A live row is refused — revoke it, or wait for it to end. Answers null.
 		 */
 		removeLink: method(obj({ link: LinkId }), nul()),
-		/** Downloads the `opentunnel` binary (this plugin's copy, checksum-verified) when it is missing. Answers the door's state. */
-		tunnelInstall: method(obj({}), TunnelState),
 		/**
 		 * Calls the NetBird management API now and answers the fresh NetBird part of the state: `ready` (with the peers
 		 * count and this Pi's own peer when found) or `unreachable` with a plain sentence naming the server — never a
@@ -578,6 +598,11 @@ export const AccessKind = roamPlugin.thing("access", {
 		 * friendly plain error when NetBird is not set up.
 		 */
 		netbirdPeers: method(obj({}), arr(NetbirdPeer, { max: 1000 })),
+		/**
+		 * One API round trip for the NetBird network: checks the management server now and answers the fresh NetBird
+		 * part (with its door state) together with the peers list (empty unless `ready`).
+		 */
+		netbirdSnapshot: method(obj({}), NetbirdSnapshot),
 		/**
 		 * Mints a one-off NetBird setup key named `Pi — <intendedFor>` — `days` to live (1 to 365, 7 by default; one day
 		 * is NetBird's own floor), one use, no groups — for a device to join the NetBird network with. Recorded in the
@@ -611,6 +636,11 @@ export const AccessKind = roamPlugin.thing("access", {
 		headscaleCheck: method(obj({}), HeadscaleStatus),
 		/** The Headscale network's devices (address, user, online, last seen, approved), when configured. */
 		headscaleDevices: method(obj({}), arr(HeadscaleDevice, { max: 1000 })),
+		/**
+		 * One API round trip for the Headscale network: checks the server now and answers the fresh Headscale part
+		 * together with the devices list (empty unless `ready`).
+		 */
+		headscaleSnapshot: method(obj({}), HeadscaleSnapshot),
 		/**
 		 * Mints a one-off Headscale join key (auth key, preapproved) described `Pi — <intendedFor>`, lasting `days`
 		 * (1 to 90, 7 by default) for a device to join the Headscale network with. Recorded in the ledger: purpose
@@ -689,16 +719,17 @@ export const AccessKind = roamPlugin.thing("access", {
 				"inviteNewLink",
 				"revokeLink",
 				"removeLink",
-				"tunnelInstall",
 				"netbirdSetupKey",
 				"netbirdRemovePeer",
 				"netbirdConfigure",
 				"netbirdClear",
+				"netbirdSnapshot",
 				"headscaleJoinKey",
 				"headscaleRemoveDevice",
 				"headscaleAuthorizeDevice",
 				"headscaleConfigure",
 				"headscaleClear",
+				"headscaleSnapshot",
 			],
 		},
 	},
@@ -736,7 +767,7 @@ export const SignInRecovery = roamPlugin.remote("sign-in-recovery", {
 	state: {},
 	methods: {
 		/** The people of this Pi (root roles), by name. */
-		listPeople: method(obj({}), arr(PersonRow)),
+		listPeople: method(obj({}), arr(PersonRow, { max: 1000 })),
 		/**
 		 * A one-time sign-in link for that person's existing row, at this Pi's public address, with its QR code; recorded
 		 * in the ledger bound to that person (`intendedFor`: the owner's name for them, the person's own name when empty).

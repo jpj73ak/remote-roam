@@ -18,6 +18,7 @@ import {
 	AccessKind,
 	type HeadscaleDeviceData,
 	type HeadscaleKeyAnswerData,
+	type HeadscaleSnapshotData,
 	type HeadscaleStatusData,
 	type LedgerEntryData,
 	type LinkId,
@@ -359,6 +360,17 @@ it("configure: the API key never answered, the state ready with the URL, device 
 		assert.equal(member.online, false);
 		assert.equal(member.lastSeen, "");
 		assert.equal(member.authorized, true);
+
+		// headscaleSnapshot answers the fresh part and the mapped devices in one devices+settings round trip.
+		const before = standin.requests.length;
+		const snapshot = (await access.headscaleSnapshot!({}, context)) as HeadscaleSnapshotData;
+		assert.equal(snapshot.part.state, "ready");
+		assert.equal(snapshot.part.devices, 2);
+		assert.equal(snapshot.list.length, 2);
+		assert.equal(snapshot.list.find((device) => device.id === "1")?.name, "ann-laptop.hs.example");
+		const added = standin.requests.slice(before);
+		assert.equal(added.filter((req) => req.path === "/api/v2/tailnet/-/devices").length, 1);
+		assert.equal(added.filter((req) => req.path === "/api/v2/tailnet/-/settings").length, 1);
 
 		// Clearing forgets the API key: unset again, the file gone.
 		const cleared = (await access.headscaleClear!({}, context)) as HeadscaleStatusData;
