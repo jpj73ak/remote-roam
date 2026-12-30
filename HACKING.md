@@ -15,7 +15,10 @@ Two ways, both fine:
   dependencies), matching the versions `package.json` declares. `package-lock.json` is tracked in the
   repository so CI can run `npm ci` reproducibly (npm does not include the lockfile in the published tarball);
   `npm install` restores the same tree for anyone who installs the package, and Pi Roam accepts a hand-managed
-  `node_modules` without one.
+  `node_modules` without one. CI keeps that layout after `npm ci`: it copies `node_modules` aside and links
+  `node_modules/@earendil-works/pi-roam` to the copy outside the repo, because the plugin build only copies the
+  host app's published API files (such as the sign-in provider contract) when the host package lies outside the
+  plugin root — as the symlink above, and a real Pi's peer-dependency link, do.
 
 ## Commands
 
