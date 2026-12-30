@@ -5,7 +5,7 @@
 // row and can be revoked on its own; rotating and stopping revoke the old addresses; and its time closes it.
 
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -107,7 +107,7 @@ writeFileSync(
 		"  server.listen(paths.socket);",
 		"  appendFileSync(paths.log, new Date().toISOString() + '  INFO opentunnel::daemon: service started profile=' + profile + ' pid=' + process.pid + '\\n');",
 		"} else if (command === 'up') {",
-		"  if (process.env.FAKE_OT_FAIL === '1') { process.stderr.write('opentunnel: cannot reach opentunnel.xyz\\n'); process.exit(2); }",
+		"  if (existsSync(join(process.env.XDG_CONFIG_HOME, '..', 'fail'))) { process.stderr.write('opentunnel: cannot reach opentunnel.xyz\\n'); process.exit(2); }",
 		"  mkdirSync(dirname(paths.identity), { recursive: true, mode: 0o700 });",
 		"  if (!existsSync(paths.identity)) writeFileSync(paths.identity, JSON.stringify({ id: ID, hostname: HOST, certificateExpiry: new Date(Date.now() + 90 * 86400000).toISOString() }), { mode: 0o600 });",
 		"  if ((await status()) === undefined) {",
@@ -141,10 +141,11 @@ writeFileSync(FAKE_CLI, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${J
 });
 
 const previousBin = process.env.OPENTUNNEL_BIN;
-const previousCache = process.env.TAILSCALE_ROAM_CACHE;
-const previousFail = process.env.FAKE_OT_FAIL;
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
 process.env.OPENTUNNEL_BIN = FAKE_CLI;
-process.env.TAILSCALE_ROAM_CACHE = CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE;
+delete process.env.TAILSCALE_ROAM_CACHE;
 
 const socketFile = () => join(CACHE, "opentunnel", "run", "opentunnel", "pi.sock");
 const routesFile = () => join(CACHE, "opentunnel", "config", "opentunnel", "pi.toml");
@@ -171,10 +172,10 @@ after(async () => {
 	await stopFakeDaemon();
 	if (previousBin === undefined) delete process.env.OPENTUNNEL_BIN;
 	else process.env.OPENTUNNEL_BIN = previousBin;
-	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
-	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
-	if (previousFail === undefined) delete process.env.FAKE_OT_FAIL;
-	else process.env.FAKE_OT_FAIL = previousFail;
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
 	rmSync(DIR, { recursive: true, force: true });
 });
 
@@ -499,9 +500,11 @@ it("a failed start leaves the door closed, says why, and records the problem", a
 	const server = await testServer({ plugins: [ROOT] }, context);
 	try {
 		const access = await accessOf(server);
-		process.env.FAKE_OT_FAIL = "1";
+		const failFile = join(CACHE, "opentunnel", "fail");
+		mkdirSync(join(CACHE, "opentunnel"), { recursive: true, mode: 0o700 });
+		writeFileSync(failFile, "1");
 		await assert.rejects(access.tunnelStart!({ duration: "30m" }, context), /cannot reach opentunnel\.xyz/);
-		delete process.env.FAKE_OT_FAIL;
+		rmSync(failFile, { force: true });
 		const state = (await access.tunnel!({}, context)) as TunnelStateData;
 		assert.equal(state.on, false);
 		assert.equal(state.phase, "off");
@@ -923,6 +926,29 @@ it("revokeLink: an OpenTunnel link route dies at once, a route's owner sign-in l
 		} finally {
 			if (before === undefined) delete process.env.TAILCAT_BIN;
 			else process.env.TAILCAT_BIN = before;
+		}
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("two concurrent links both survive: the door's state and the routes file keep both routes", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const access = await accessOf(server);
+		await access.tunnelStart!({ duration: "30m", intendedFor: "Concurrent" }, context);
+		try {
+			const [first, second] = (await Promise.all([
+				access.tunnelLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/one", intendedFor: "One" }, context),
+				access.tunnelLink!({ url: "http://127.0.0.1:3000/_pi-roam/invite/two", intendedFor: "Two" }, context),
+			])) as { url: string }[];
+			const state = (await access.tunnel!({}, context)) as TunnelStateData;
+			assert.equal(state.links.length, 2, "both concurrent links are in the door's state");
+			const routes = readFileSync(routesFile(), "utf8");
+			assert.ok(routes.includes(`${routeOf(first.url)} =`), "the first link's route is served");
+			assert.ok(routes.includes(`${routeOf(second.url)} =`), "the second link's route is served");
+		} finally {
+			await access.tunnelStop!({}, context);
 		}
 	} finally {
 		await server.close(context);

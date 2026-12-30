@@ -3,7 +3,10 @@
 // `tailscale` calls run against this machine's CLI; a machine without one fails the refresh's method into
 // `lastError`, which is the state the kind keeps on such a machine).
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, it } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
@@ -11,6 +14,20 @@ import { AccessKind } from "../contract.ts";
 import accessServer from "../server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+// The tests' own cache: a temp dir, so the real cache is never touched.
+const CACHE_DIR = mkdtempSync(join(tmpdir(), "remote-roam-test-cache-"));
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE_DIR;
+delete process.env.TAILSCALE_ROAM_CACHE;
+after(() => {
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
+	rmSync(CACHE_DIR, { recursive: true, force: true });
+});
 
 let k: KindServer<typeof AccessKind>;
 beforeEach(async () => {

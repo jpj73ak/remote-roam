@@ -146,7 +146,12 @@ export type HeadscaleApi = {
 };
 
 function text(value: unknown): string {
-	return typeof value === "string" ? value : "";
+	return typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+}
+
+/** Clips an untrusted string to its contract's maximum length. */
+function clip(value: string, max: number): string {
+	return value.length > max ? value.slice(0, max) : value;
 }
 
 /** A date-time field as epoch ms; `0` when the field is missing or not a date. */
@@ -262,21 +267,23 @@ export function headscaleApi(config: HeadscaleConfig): HeadscaleApi {
 
 		devices: async () => {
 			const row = fields(await call("/tailnet/-/devices"));
-			return rows(row.devices).map((device) => {
-				const addresses = Array.isArray(device.addresses)
-					? device.addresses.filter((one): one is string => typeof one === "string" && one !== "")
-					: [];
-				return {
-					id: text(device.id) || text(device.nodeId),
-					name: text(device.name) || text(device.hostname),
-					address: addresses.find((one) => one.includes(".")) ?? addresses[0] ?? "",
-					user: text(device.user),
-					online: device.connectedToControl === true,
-					lastSeen: text(device.lastSeen),
-					authorized: device.authorized === true,
-					os: text(device.os),
-				};
-			});
+			return rows(row.devices)
+				.slice(0, 1000)
+				.map((device) => {
+					const addresses = Array.isArray(device.addresses)
+						? device.addresses.filter((one): one is string => typeof one === "string" && one !== "")
+						: [];
+					return {
+						id: clip(text(device.id) || text(device.nodeId), 100),
+						name: clip(text(device.name) || text(device.hostname), 300),
+						address: clip(addresses.find((one) => one.includes(".")) ?? addresses[0] ?? "", 100),
+						user: clip(text(device.user), 200),
+						online: device.connectedToControl === true,
+						lastSeen: clip(text(device.lastSeen), 80),
+						authorized: device.authorized === true,
+						os: clip(text(device.os), 100),
+					};
+				});
 		},
 
 		// Removing a device that is already gone is not an error: the caller wants it gone, and it is.
@@ -324,8 +331,12 @@ export function headscaleApi(config: HeadscaleConfig): HeadscaleApi {
 				throw new Error(`Headscale at ${place} minted the key but did not answer its plain text`);
 			}
 			const stamped = when(row.expires);
+			const id = text(row.id);
+			if (id === "") {
+				throw new Error(`Headscale at ${place} minted the key but did not answer its id`);
+			}
 			return {
-				id: text(row.id),
+				id,
 				plainKey,
 				expiresAt: stamped !== 0 ? stamped : Date.now() + options.expiresInDays * 86_400_000,
 			};

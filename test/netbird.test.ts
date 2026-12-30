@@ -30,14 +30,18 @@ const TOKEN = "nbp_stand_in_token_123456";
 // The tests' own cache: a temp dir, so the real cache is never touched.
 const DIR = mkdtempSync(join(tmpdir(), "netbird-server-"));
 const CACHE = join(DIR, "cache");
-const previousCache = process.env.TAILSCALE_ROAM_CACHE;
-process.env.TAILSCALE_ROAM_CACHE = CACHE;
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE;
+delete process.env.TAILSCALE_ROAM_CACHE;
 
 after(async () => {
 	// Clear the temp cache's config BEFORE restoring the real cache path — or the clear would hit the real file.
 	clearNetbirdConfig();
-	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
-	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
 	rmSync(DIR, { recursive: true, force: true });
 });
 
@@ -398,7 +402,7 @@ it("a setup key: one-off, named Pi — <who>, 7 days; the plain key answered onc
 		assert.equal(minted.label, "Pi — Guest");
 		assert.equal(minted.url, standin.url);
 		assert.ok(minted.expiresAt > Date.now() + 6 * 86_400_000, "the key dies a week out");
-		const keyId = standin.plains.entries().find(([, plain]) => plain === minted.key)?.[0];
+		const keyId = [...standin.plains.entries()].find(([, plain]) => plain === minted.key)?.[0];
 		assert.notEqual(keyId, undefined, "the plain key is the one the stand-in minted");
 		assert.equal(minted.key, standin.plains.get(keyId!));
 
@@ -456,7 +460,7 @@ it("revoking the key's ledger row revokes the key in NetBird; the live row is re
 
 		const revoked = (await access.revokeLink!({ link: minted.link }, context)) as LedgerEntryData;
 		assert.equal(revoked.state, "revoked");
-		const keyId = standin.plains.entries().find(([, plain]) => plain === minted.key)?.[0];
+		const keyId = [...standin.plains.entries()].find(([, plain]) => plain === minted.key)?.[0];
 		assert.notEqual(keyId, undefined, "the minted key is the stand-in's own");
 		assert.equal(standin.keys.find((key) => key.id === keyId)!.revoked, true, "the key is revoked in NetBird");
 		await assert.rejects(access.revokeLink!({ link: minted.link }, context), /not live/);
@@ -481,7 +485,7 @@ it("revoking a setup-key row when NetBird is not set up marks it revoked here, s
 			link: LinkId;
 			key: string;
 		};
-		const keyId = standin.plains.entries().find(([, plain]) => plain === minted.key)?.[0];
+		const keyId = [...standin.plains.entries()].find(([, plain]) => plain === minted.key)?.[0];
 		assert.notEqual(keyId, undefined, "the minted key is the stand-in's own");
 
 		// Forget NetBird's configuration: the key row stays live, but there is no management server to call.
@@ -518,7 +522,7 @@ it("a key past its own time reads expired and clears as history; a joined device
 		const entries = (await access.ledger!({}, context)) as readonly LedgerEntryData[];
 		const row = oneRow(entries, minted.link);
 		assert.equal(row.state, "expired", "a row past its own time reads expired");
-		assert.ok(row.expiresAt <= Date.now());
+		assert.ok(row.expiresAt !== null && row.expiresAt <= Date.now());
 		assert.equal(await access.removeLink!({ link: minted.link }, context), null, "an expired row clears as history");
 	} finally {
 		await server.close(context);

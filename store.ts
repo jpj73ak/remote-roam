@@ -79,11 +79,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						url,
 						serveOn,
 						funnelOn,
-						funnelExpiresAt,
+						funnelExpiresAt: funnelExpiresAt ?? null,
 						peers,
 						publicHost,
 						updatedAt,
-						lastError,
+						lastError: lastError ?? null,
 					}),
 					reads: [
 						"hostname",
@@ -104,8 +104,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			put: ({ access, status }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(rows, { access });
-					// Columns take the key absent for none, not `null`; the key column itself never changes.
-					const { funnelExpiresAt, lastError, ...rest } = status;
+					// Columns take the key absent for none, not `null`; the key column itself never changes, and the
+					// NetBird and control-server parts live in no row.
+					const { funnelExpiresAt, lastError, netbird: _netbird, control: _control, ...rest } = status;
 					const withoutKey = {
 						...rest,
 						...(funnelExpiresAt === null ? {} : { funnelExpiresAt }),

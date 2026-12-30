@@ -28,15 +28,19 @@ const TOKEN = "nbp_door_token_1234567890";
 // The tests' own cache: a temp dir, so the real cache is never touched.
 const DIR = mkdtempSync(join(tmpdir(), "netbird-door-"));
 const CACHE = join(DIR, "cache");
-const previousCache = process.env.TAILSCALE_ROAM_CACHE;
-process.env.TAILSCALE_ROAM_CACHE = CACHE;
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE;
+delete process.env.TAILSCALE_ROAM_CACHE;
 
 after(async () => {
 	await closeNetbirdDoor();
 	// Clear the temp cache's config BEFORE restoring the real cache path — or the clear would hit the real file.
 	clearNetbirdConfig();
-	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
-	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
 	rmSync(DIR, { recursive: true, force: true });
 });
 

@@ -19,6 +19,7 @@ import {
 	AllPeople,
 	BACKGROUND_CONTEXT,
 	defineFacet,
+	idOf,
 	type PersonId,
 	PI_WORKSPACE,
 	Translations,
@@ -36,7 +37,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type SharePartProps, ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import QRCode from "qrcode";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
 	AccessKind,
 	AccessView,
@@ -199,18 +200,33 @@ export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
 });
 
+/** Guards an async loader against stale answers and after unmount: `const fresh = useFreshGuard(); ... const
+ *  isFresh = fresh(); ... if (isFresh()) setX(...)` — only the newest call of that guard may set state. */
+function useFreshGuard(): () => () => boolean {
+	const alive = useRef(true);
+	const seen = useRef(0);
+	useEffect(() => {
+		alive.current = true;
+		return () => {
+			alive.current = false;
+		};
+	}, []);
+	return useCallback(() => {
+		const id = ++seen.current;
+		return () => alive.current && seen.current === id;
+	}, []);
+}
+
 /** What the funnel part reads of the access thing. */
 const FUNNEL_READ = ["funnelOn", "funnelExpiresAt"] as const;
 
 /** The guest funnel atop a Share: its state, and buttons to open it for a guest's visit, or close it now. */
 function GuestFunnelPart(_props: SharePartProps) {
 	const { t } = useMessages(messages);
-	const list = useThings(PI_WORKSPACE, { kind: AccessKind.name });
-	const row =
-		list.kind === "ready"
-			? list.rows.find((candidate) => candidate.kind === AccessKind.name && !candidate.hidden)
-			: undefined;
-	const hold = useThing(AccessKind, PI_WORKSPACE, row?.thing, FUNNEL_READ);
+	const list = useThings(PI_WORKSPACE, { kind: AccessKind });
+	const row = list.kind === "ready" ? list.rows.find((candidate) => !candidate.hidden) : undefined;
+	const id = row === undefined ? undefined : idOf(AccessKind, row);
+	const hold = useThing(AccessKind, PI_WORKSPACE, id, FUNNEL_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const control = held?.can.control;
 	const action = useAction(held);
@@ -222,7 +238,9 @@ function GuestFunnelPart(_props: SharePartProps) {
 		closes === null ? "" : new Date(closes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	return (
 		<Stack gap="small" data-share-part="guest-funnel">
-			<Text kind="title">{t("funnelTitle")}</Text>
+			<Heading level={3} size={5}>
+				{t("funnelTitle")}
+			</Heading>
 			<Text>
 				{t("funnelLine")}{" "}
 				{open
@@ -331,9 +349,21 @@ function NetbirdPeerRow({
 	);
 }
 
+/** A bounded cache of locally rendered QR SVGs by text (an origin's QR never changes). */
+const QR_SVG_CACHE = new Map<string, string>();
+const QR_SVG_CACHE_MAX = 16;
+
 /** A QR code as SVG, made here for an address the server gave no code for. */
 async function qrSvgOf(text: string): Promise<string> {
-	return await QRCode.toString(text, { type: "svg", margin: 1, width: 240 });
+	const cached = QR_SVG_CACHE.get(text);
+	if (cached !== undefined) return cached;
+	const svg = await QRCode.toString(text, { type: "svg", margin: 1, width: 240 });
+	if (QR_SVG_CACHE.size >= QR_SVG_CACHE_MAX) {
+		const oldest = QR_SVG_CACHE.keys().next().value;
+		if (oldest !== undefined) QR_SVG_CACHE.delete(oldest);
+	}
+	QR_SVG_CACHE.set(text, svg);
+	return svg;
 }
 
 /** The NetBird door address as a QR code, made here (the server gives the door no code of its own). */
@@ -363,6 +393,7 @@ function NetbirdDoorQr({ origin }: { readonly origin: string }) {
 				alignSelf: "flex-start",
 				lineHeight: 0,
 			}}
+			// biome-ignore lint/security/noDangerouslySetInnerHtml: QR SVG is generated locally by the qrcode library from a server URL
 			dangerouslySetInnerHTML={{ __html: svg }}
 		/>
 	);
@@ -390,6 +421,7 @@ function LinkShow({ answer }: { readonly answer: LinkData }) {
 			<span
 				data-tailscale-qr-svg
 				style={{ background: "#fff", padding: 10, borderRadius: 10, alignSelf: "flex-start", lineHeight: 0 }}
+				// biome-ignore lint/security/noDangerouslySetInnerHtml: QR SVG is generated locally by the qrcode library from a server URL
 				dangerouslySetInnerHTML={{ __html: answer.svg }}
 			/>
 		</Stack>
@@ -844,7 +876,7 @@ function PeopleSection({
 				</Stack>
 			)}
 			{chosen !== undefined && <Text style={MUTED}>{t("recoveryRemoveLine")}</Text>}
-			<ErrorLine text={error} />
+			<ErrorLine text={error ?? undefined} />
 		</Section>
 	);
 }
@@ -863,11 +895,14 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	// lives in no stored row. Undefined until the read answers — the panel then behaves as plain Tailscale.
 	const [controlSrv, setControlSrv] = useState<ControlServerData | undefined>(undefined);
 	const isHeadscale = controlSrv?.server === "headscale";
+	const freshControl = useFreshGuard();
 	const reloadControl = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshControl();
 		const answer = await readControlServer((ctx) => control.controlServer({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setControlSrv(answer.value);
-	}, [control, readControlServer]);
+	}, [control, readControlServer, freshControl]);
 	useEffect(() => {
 		if (control !== undefined) void reloadControl();
 	}, [control, reloadControl]);
@@ -940,11 +975,19 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const [hsKey, setHsKey] = useState<{ readonly who: string; readonly data: HeadscaleKeyAnswerData } | undefined>(
 		undefined,
 	);
+	const freshBridge = useFreshGuard();
+	const freshTunnel = useFreshGuard();
+	const freshNetbird = useFreshGuard();
+	const freshNetbirdPeers = useFreshGuard();
+	const freshHeadscale = useFreshGuard();
+	const freshHeadscaleDevices = useFreshGuard();
 	const reloadBridge = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshBridge();
 		const answer = await readBridge((ctx) => control.bridge({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setBridge(answer.value);
-	}, [control, readBridge]);
+	}, [control, readBridge, freshBridge]);
 	useEffect(() => {
 		if (control !== undefined) void reloadBridge();
 	}, [control, reloadBridge]);
@@ -971,9 +1014,11 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	};
 	const reloadTunnel = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshTunnel();
 		const answer = await readTunnel((ctx) => control.tunnel({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setTunnel(answer.value);
-	}, [control, readTunnel]);
+	}, [control, readTunnel, freshTunnel]);
 	useEffect(() => {
 		if (control !== undefined) void reloadTunnel();
 	}, [control, reloadTunnel]);
@@ -1029,9 +1074,11 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
 	const checkNetbirdNow = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshNetbird();
 		const answer = await readNetbirdCheck((ctx) => control.netbirdCheck({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setNb(answer.value);
-	}, [control, readNetbirdCheck]);
+	}, [control, readNetbirdCheck, freshNetbird]);
 	useEffect(() => {
 		if (control !== undefined) void checkNetbirdNow();
 	}, [control, checkNetbirdNow]);
@@ -1066,10 +1113,12 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const nbState = nb?.state;
 	const reloadNetbirdPeers = useCallback(async () => {
 		if (control === undefined || nbState !== "ready") return;
+		const isFresh = freshNetbirdPeers();
 		const answer = await readNetbirdPeers((ctx) => control.netbirdPeers({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setNbPeers(answer.value);
 		else if (answer.kind === "failed") setNbError(answer.error);
-	}, [control, readNetbirdPeers, nbState]);
+	}, [control, readNetbirdPeers, nbState, freshNetbirdPeers]);
 	useEffect(() => {
 		if (nbState === "ready") void reloadNetbirdPeers();
 	}, [nbState, reloadNetbirdPeers]);
@@ -1092,9 +1141,11 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	// and Save/Forget set it from their answers.
 	const checkHeadscaleNow = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshHeadscale();
 		const answer = await readHeadscaleCheck((ctx) => control.headscaleCheck({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setHs(answer.value);
-	}, [control, readHeadscaleCheck]);
+	}, [control, readHeadscaleCheck, freshHeadscale]);
 	useEffect(() => {
 		if (control !== undefined && isHeadscale) void checkHeadscaleNow();
 	}, [control, isHeadscale, checkHeadscaleNow]);
@@ -1127,9 +1178,11 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	const hsState = hs?.state;
 	const reloadHeadscaleDevices = useCallback(async () => {
 		if (control === undefined || hsState !== "ready") return;
+		const isFresh = freshHeadscaleDevices();
 		const answer = await readHeadscaleDevices((ctx) => control.headscaleDevices({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setHsDevices(answer.value);
-	}, [control, readHeadscaleDevices, hsState]);
+	}, [control, readHeadscaleDevices, hsState, freshHeadscaleDevices]);
 	useEffect(() => {
 		if (hsState === "ready") void reloadHeadscaleDevices();
 	}, [hsState, reloadHeadscaleDevices]);
@@ -1214,7 +1267,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 		state === undefined ? undefined : `${label} — ${state === "warn" ? t("tabProblem") : t("tabUp")}`;
 	return (
 		<Card padded data-tailscale-panel>
-			<Stack gap="normal">
+			<Stack gap="medium">
 				<Heading level={2} size={4}>
 					{t("kindTitle")}
 				</Heading>
@@ -1308,7 +1361,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 											void reloadBridge();
 											void reloadTunnel();
 											void checkNetbirdNow();
-											void checkHeadscaleNow();
+											if (isHeadscale) void checkHeadscaleNow();
 										}}
 									>
 										{t("refresh")}
@@ -1452,6 +1505,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 														alignSelf: "flex-start",
 														lineHeight: 0,
 													}}
+													// biome-ignore lint/security/noDangerouslySetInnerHtml: QR SVG is generated locally by the qrcode library from a server URL
 													dangerouslySetInnerHTML={{ __html: bridge.svg }}
 												/>
 												<span style={MUTED}>
@@ -1979,6 +2033,7 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 															alignSelf: "flex-start",
 															lineHeight: 0,
 														}}
+														// biome-ignore lint/security/noDangerouslySetInnerHtml: QR SVG is generated locally by the qrcode library from a server URL
 														dangerouslySetInnerHTML={{ __html: tunnel.svg }}
 													/>
 													<span style={MUTED}>{t("tunnelNote")}</span>
@@ -2023,8 +2078,11 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 													{tunnel.visits.length === 0 ? (
 														<span style={MUTED}>{t("tunnelVisitsEmpty")}</span>
 													) : (
-														tunnel.visits.map((visit, index) => (
-															<code key={index} style={{ ...MONO, overflowWrap: "anywhere" }}>
+														tunnel.visits.map((visit) => (
+															<code
+																key={`${visit.at}-${visit.event}-${visit.peer}-${visit.door}-${visit.label}`}
+																style={{ ...MONO, overflowWrap: "anywhere" }}
+															>
 																{new Date(visit.at).toLocaleTimeString([], {
 																	hour: "2-digit",
 																	minute: "2-digit",
@@ -2333,27 +2391,37 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 	const [nbKey, setNbKey] = useState<{ readonly who: string; readonly data: NetbirdKeyAnswerData } | undefined>(
 		undefined,
 	);
+	const freshLedger = useFreshGuard();
+	const freshWho = useFreshGuard();
+	const freshTunnel = useFreshGuard();
+	const freshNetbird = useFreshGuard();
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshLedger();
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setLedger(answer.value);
-	}, [control, readLedger]);
+	}, [control, readLedger, freshLedger]);
 	useEffect(() => {
 		if (control !== undefined) void reloadLedger();
 	}, [control, reloadLedger]);
 	const reloadWho = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshWho();
 		const answer = await readWho((ctx) => control.who({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setWho(answer.value);
-	}, [control, readWho]);
+	}, [control, readWho, freshWho]);
 	useEffect(() => {
 		if (control !== undefined) void reloadWho();
 	}, [control, reloadWho]);
 	const reloadTunnel = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshTunnel();
 		const answer = await readTunnel((ctx) => control.tunnel({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setTunnel(answer.value);
-	}, [control, readTunnel]);
+	}, [control, readTunnel, freshTunnel]);
 	useEffect(() => {
 		if (control !== undefined) void reloadTunnel();
 	}, [control, reloadTunnel]);
@@ -2361,9 +2429,11 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
 	const checkNetbirdNow = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshNetbird();
 		const answer = await readNetbirdCheck((ctx) => control.netbirdCheck({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setNb(answer.value);
-	}, [control, readNetbirdCheck]);
+	}, [control, readNetbirdCheck, freshNetbird]);
 	useEffect(() => {
 		if (control !== undefined) void checkNetbirdNow();
 	}, [control, checkNetbirdNow]);
@@ -2534,7 +2604,7 @@ function LinksPanel({ held }: { readonly held: ThingViewProps<typeof AccessKind,
 		}
 	};
 	return (
-		<Stack gap="normal" data-tailscale-links>
+		<Stack gap="medium" data-tailscale-links>
 			<Section part="links" title={t("linksTitle")} hint={t("linksLine")}>
 				{/* Where the link opens: its door, with the address spelled out. */}
 				<span style={MUTED}>{t("viaTitle")}</span>
@@ -2869,27 +2939,37 @@ function PeoplePanel({ held }: { readonly held: ThingViewProps<typeof AccessKind
 	const [viaChoice, setViaChoice] = useState<LinkVia | undefined>(undefined);
 	const [made, setMade] = useState<{ readonly caption: string; readonly data: LinkData } | undefined>(undefined);
 	const [revoking, setRevoking] = useState<LinkId | undefined>(undefined);
+	const freshLedger = useFreshGuard();
+	const freshWho = useFreshGuard();
+	const freshTunnel = useFreshGuard();
+	const freshNetbird = useFreshGuard();
 	const reloadLedger = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshLedger();
 		const answer = await readLedger((ctx) => control.ledger({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setLedger(answer.value);
-	}, [control, readLedger]);
+	}, [control, readLedger, freshLedger]);
 	useEffect(() => {
 		if (control !== undefined) void reloadLedger();
 	}, [control, reloadLedger]);
 	const reloadWho = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshWho();
 		const answer = await readWho((ctx) => control.who({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setWho(answer.value);
-	}, [control, readWho]);
+	}, [control, readWho, freshWho]);
 	useEffect(() => {
 		if (control !== undefined) void reloadWho();
 	}, [control, reloadWho]);
 	const reloadTunnel = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshTunnel();
 		const answer = await readTunnel((ctx) => control.tunnel({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setTunnel(answer.value);
-	}, [control, readTunnel]);
+	}, [control, readTunnel, freshTunnel]);
 	useEffect(() => {
 		if (control !== undefined) void reloadTunnel();
 	}, [control, reloadTunnel]);
@@ -2897,9 +2977,11 @@ function PeoplePanel({ held }: { readonly held: ThingViewProps<typeof AccessKind
 	// none of it), so the panel asks once on open, again on Test, and Save/Forget set it from their answers.
 	const checkNetbirdNow = useCallback(async () => {
 		if (control === undefined) return;
+		const isFresh = freshNetbird();
 		const answer = await readNetbirdCheck((ctx) => control.netbirdCheck({}, ctx));
+		if (!isFresh()) return;
 		if (answer.kind === "done") setNb(answer.value);
-	}, [control, readNetbirdCheck]);
+	}, [control, readNetbirdCheck, freshNetbird]);
 	useEffect(() => {
 		if (control !== undefined) void checkNetbirdNow();
 	}, [control, checkNetbirdNow]);
@@ -2979,7 +3061,7 @@ function PeoplePanel({ held }: { readonly held: ThingViewProps<typeof AccessKind
 			entry.state === "live" && entry.purpose === "invite" && entry.person === null && entry.intendedFor !== "",
 	);
 	return (
-		<Stack gap="normal" data-tailscale-people>
+		<Stack gap="medium" data-tailscale-people>
 			<PeopleSection
 				who={who}
 				onAlias={saveAlias}

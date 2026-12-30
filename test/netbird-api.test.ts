@@ -23,8 +23,10 @@ const WRONG = "nbp_wrong_token_000000";
 // The tests' own cache: a temp dir, so the real cache is never touched.
 const DIR = mkdtempSync(join(tmpdir(), "netbird-api-"));
 const CACHE = join(DIR, "cache");
-const previousCache = process.env.TAILSCALE_ROAM_CACHE;
-process.env.TAILSCALE_ROAM_CACHE = CACHE;
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE;
+delete process.env.TAILSCALE_ROAM_CACHE;
 
 /** One peer of the stand-in's state, with the real API's field spellings. */
 type StandinPeer = {
@@ -212,8 +214,10 @@ before(async () => {
 
 after(async () => {
 	await new Promise<void>((resolve) => standin.server.close(() => resolve()));
-	if (previousCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
-	else process.env.TAILSCALE_ROAM_CACHE = previousCache;
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
 	rmSync(DIR, { recursive: true, force: true });
 });
 
@@ -314,7 +318,7 @@ it("revokeSetupKey(): flips the key revoked; a second revoke and a gone key both
 	assert.equal(standin.keys.find((key) => key.id === minted.id)!.revoked, true, "still revoked, not un-revoked");
 });
 
-it("removePeer(): the peer is gone from the stand-in; a peer that is not there says HTTP 404 with the URL", async () => {
+it("removePeer(): the peer is gone from the stand-in; a peer that is already gone is not an error", async () => {
 	const api = client();
 	await api.removePeer("peer_b");
 	assert.equal(
@@ -322,11 +326,8 @@ it("removePeer(): the peer is gone from the stand-in; a peer that is not there s
 		undefined,
 	);
 	assert.equal((await api.peers()).length, 1);
-	await assert.rejects(api.removePeer("peer_b"), /HTTP 404/);
-	await assert.rejects(api.removePeer("peer_b"), (error: Error) => {
-		assert.ok(error.message.includes(standin.url), "the complaint names the management URL");
-		return true;
-	});
+	// Already gone is what the caller wanted (matching Headscale's remove semantics): no error.
+	await api.removePeer("peer_b");
 });
 
 it("a stopped server: the error names the URL and says it is not reachable", async () => {

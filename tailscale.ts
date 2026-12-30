@@ -86,49 +86,74 @@ function intOf(value: unknown): number {
 	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
 }
 
+/** Clips an untrusted string to its contract's maximum length. */
+function clip(value: string, max: number): string {
+	return value.length > max ? value.slice(0, max) : value;
+}
+
 /** Reads the tailnet's state: this host's MagicDNS name, the tailnet, and the peers with their path kinds. */
 export async function readTailscale(): Promise<{ hostname: string; tailnet: string; peers: PeerData[] }> {
 	const raw = await tailscale(["status", "--json"]);
 	const json = JSON.parse(raw) as TailscaleJson;
 	const hostname = text(json.Self?.DNSName).replace(/\.+$/, "");
 	const tailnet = text(json.CurrentTailnet?.MagicDNSSuffix) || text(json.CurrentTailnet?.Name).replace(/\.+$/, "");
-	const peers: PeerData[] = Object.values(json.Peer ?? {}).map((peer) => {
-		const curAddr = text(peer.CurAddr) || text(peer.curAddr);
-		const relay = text(peer.Relay) || text(peer.relay);
-		return {
-			id: text(peer.ID) || text(peer.PublicKey) || text(peer.publicKey).slice(0, 40),
-			name: (text(peer.DNSName) || text(peer.HostName) || text(peer.hostName)).replace(/\.+$/, ""),
-			os: text(peer.OS) || text(peer.os),
-			online: peer.Online === true || peer.online === true,
-			// A peer with a current address has a direct WireGuard path; one with only a relay is DERP-carried.
-			direct: curAddr !== "",
-			relay,
-			lastSeen: text(peer.LastSeen) || text(peer.lastSeen),
-			rx: intOf(peer.RxBytes ?? peer.rxBytes),
-			tx: intOf(peer.TxBytes ?? peer.txBytes),
-		};
-	});
+	const peers: PeerData[] = Object.values(json.Peer ?? {})
+		.slice(0, 1000)
+		.map((peer) => {
+			const curAddr = text(peer.CurAddr) || text(peer.curAddr);
+			const relay = text(peer.Relay) || text(peer.relay);
+			return {
+				id: clip(text(peer.ID) || text(peer.PublicKey) || text(peer.publicKey).slice(0, 40), 200),
+				name: clip((text(peer.DNSName) || text(peer.HostName) || text(peer.hostName)).replace(/\.+$/, ""), 300),
+				os: clip(text(peer.OS) || text(peer.os), 60),
+				online: peer.Online === true || peer.online === true,
+				// A peer with a current address has a direct WireGuard path; one with only a relay is DERP-carried.
+				direct: curAddr !== "",
+				relay: clip(relay, 60),
+				lastSeen: clip(text(peer.LastSeen) || text(peer.lastSeen), 80),
+				rx: intOf(peer.RxBytes ?? peer.rxBytes),
+				tx: intOf(peer.TxBytes ?? peer.txBytes),
+			};
+		});
 	return { hostname, tailnet, peers };
 }
 
 /** `tailscale serve status --json`'s answer, as the plugin reads it. */
-type ServeJson = { Web?: Record<string, { Funnel?: boolean }>; AllowFunnel?: Record<string, boolean> };
+type ServeJson = {
+	Web?: Record<string, { Funnel?: boolean; Handlers?: Record<string, unknown> }>;
+	AllowFunnel?: Record<string, boolean>;
+};
 
-/** Whether a funnel is on (a serve entry funnel is allowed for; `AllowFunnel` in current, `Funnel` in older CLI). */
-export async function funnelIsOn(): Promise<boolean | undefined> {
+/** What `tailscale serve status --json` says in one call: whether a funnel is on, and the host names serve has proxies for. */
+export type ServeRead = {
+	readonly funnelOn: boolean;
+	readonly hostnames: readonly string[];
+};
+
+/** Reads `tailscale serve status --json` once; `undefined` when the CLI cannot answer at all. */
+export async function readServe(): Promise<ServeRead | undefined> {
 	try {
 		const json = JSON.parse(await tailscale(["serve", "status", "--json"])) as ServeJson;
 		// Current CLI: a top-level `AllowFunnel` map; older: `Funnel` in the Web entry.
+		let funnelOn = false;
 		for (const allowed of Object.values(json.AllowFunnel ?? {})) {
-			if (allowed === true) return true;
+			if (allowed === true) funnelOn = true;
 		}
-		for (const entry of Object.values(json.Web ?? {})) {
-			if (entry.Funnel === true) return true;
+		const hostnames: string[] = [];
+		for (const [name, entry] of Object.entries(json.Web ?? {})) {
+			if (entry.Funnel === true) funnelOn = true;
+			if (Object.keys(entry.Handlers ?? {}).length > 0) hostnames.push(name);
 		}
-		return false;
+		return { funnelOn, hostnames };
 	} catch {
 		return undefined; // no `tailscale`, or no serve at all
 	}
+}
+
+/** Whether a funnel is on (a serve entry funnel is allowed for; `AllowFunnel` in current, `Funnel` in older CLI). */
+export async function funnelIsOn(): Promise<boolean | undefined> {
+	const read = await readServe();
+	return read === undefined ? undefined : read.funnelOn;
 }
 
 /** The marker file's directory: the plugin's cache root (the funnel's marker lives there). */

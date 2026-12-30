@@ -7,7 +7,7 @@
 // Server code only: it checks no caller (the access kind's control tick decides who reaches it).
 
 import { execFile } from "node:child_process";
-import { X509Certificate } from "node:crypto";
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import {
 	chmodSync,
 	existsSync,
@@ -80,17 +80,35 @@ type DoorWorking = {
 };
 const DOOR_STATE_KEY = Symbol.for("remote.roam.netbird-door");
 const doorGlobals = globalThis as unknown as Record<symbol, DoorWorking | undefined>;
-const W: DoorWorking = (doorGlobals[DOOR_STATE_KEY] ??= {
-	bound: undefined,
-	origin: "",
-	failure: "",
-	listener: undefined,
-	sockets: new Set<net.Socket>(),
-	visits: [],
-	flight: Promise.resolve(),
-});
-// An `apply` reload adopts a door whose shared state came from an older module instance: give it the visit log.
-if (!Array.isArray(W.visits)) W.visits = [];
+
+/** The shared door state: adopted when present (a reload shares it), repaired field by field when an older
+ *  module instance stored only part of its shape. */
+function sharedDoorState(): DoorWorking {
+	const existing = doorGlobals[DOOR_STATE_KEY];
+	if (existing !== undefined) {
+		const sockets = existing.sockets instanceof Set ? existing.sockets : new Set<net.Socket>();
+		const visits = Array.isArray(existing.visits) ? existing.visits : [];
+		const flight = typeof existing.flight?.then === "function" ? existing.flight : Promise.resolve();
+		existing.sockets = sockets;
+		existing.visits = visits;
+		existing.flight = flight;
+		if (typeof existing.origin !== "string") existing.origin = "";
+		if (typeof existing.failure !== "string") existing.failure = "";
+		return existing;
+	}
+	const fresh: DoorWorking = {
+		bound: undefined,
+		origin: "",
+		failure: "",
+		listener: undefined,
+		sockets: new Set<net.Socket>(),
+		visits: [],
+		flight: Promise.resolve(),
+	};
+	doorGlobals[DOOR_STATE_KEY] = fresh;
+	return fresh;
+}
+const W: DoorWorking = sharedDoorState();
 
 /** Notes one connection event of the door's log (the newest 40 are kept). */
 function recordVisit(event: "open" | "close", peer: string): void {
@@ -130,9 +148,14 @@ async function doorCert(address: string): Promise<{ readonly key: string; readon
 	}
 	if (madeFor === address && existsSync(keyPath) && existsSync(certPath)) {
 		try {
-			return { key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8") };
+			const key = readFileSync(keyPath, "utf8");
+			const cert = readFileSync(certPath, "utf8");
+			// Files can be corrupt or zero-length: validate both before handing them to TLS.
+			new X509Certificate(cert);
+			createPrivateKey(key);
+			return { key, cert };
 		} catch {
-			// Unreadable files are remade below.
+			// Unreadable or unusable files are remade below.
 		}
 	}
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -302,14 +325,22 @@ export function openNetbirdDoor(want: { readonly address: string; readonly port:
 		let listened: true | Error;
 		try {
 			made = tls.createServer({ key: pair.key, cert: pair.cert }, (outer) => {
-				const peer = outer.remoteAddress ?? "";
+				// The secureConnection callback runs after the TLS handshake, so a failed handshake is not logged as open.
+				const peer = (outer.remoteAddress ?? "").slice(0, 100);
 				recordVisit("open", peer);
-				outer.once("close", () => recordVisit("close", peer));
 				const inner = net.connect(want.port, "127.0.0.1");
 				W.sockets.add(outer);
 				W.sockets.add(inner);
-				outer.on("close", () => W.sockets.delete(outer));
-				inner.on("close", () => W.sockets.delete(inner));
+				// Either side closing ends the other too: `pipe` alone does not destroy its destination.
+				outer.once("close", () => {
+					W.sockets.delete(outer);
+					inner.destroy();
+					recordVisit("close", peer);
+				});
+				inner.once("close", () => {
+					W.sockets.delete(inner);
+					outer.destroy();
+				});
 				// Either side failing ends both: a browser closed mid-handshake, a connection refused behind us.
 				outer.on("error", () => {
 					outer.destroy();
@@ -444,6 +475,8 @@ export function serveNetbirdDoorStore(
 			hosts,
 			get: async () => door.value,
 			set: async ({ state }, ctx) => {
+				const current = door.value;
+				if (current.address === state.address && current.port === state.port) return null;
 				await door.change((draft) => {
 					draft.address = state.address;
 					draft.port = state.port;

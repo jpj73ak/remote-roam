@@ -88,6 +88,8 @@ export const LedgerStore = roamPlugin.local("ledger", {
 		log: method(obj({ link: NewLink }), LinkId),
 		/** The newest `limit` rows (100 by default, at most 200), newest first. */
 		recent: method(obj({ limit: opt(int()) }), arr(LedgerRow, { max: 200 })),
+		/** One row by its link id; `null` when it is not in the ledger. */
+		get: method(obj({ link: LinkId }), union([nul(), LedgerRow])),
 		/** Puts the owner's words for who link `link` is for on its row (again); answers the row as it now stands. */
 		relabel: method(obj({ link: LinkId, intendedFor: str({ max: 300 }) }), LedgerRow),
 		/** Takes one row out of the ledger (history the owner cleared); answers null. */
@@ -144,8 +146,10 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 					// A newer link of a kind that puts its older one out of use: any owner login (Pi keeps one); a recovery
 					// link per person (Pi keeps one device link per person, a newer one making the older invalid). Marked
 					// before the new row is written: a write of the same transaction counts in the condition.
-					if (link.purpose === "owner-login") {
-						tx.updateWhere(links, (row) => and(eq(row.purpose, "owner-login"), isNull(row.replacedAt)), {
+					if (link.purpose === "owner-login" || link.purpose === "bridge") {
+						// One owner login (Pi keeps one); one bridge (a fresh bridge run replaces the last).
+						const purpose = link.purpose;
+						tx.updateWhere(links, (row) => and(eq(row.purpose, purpose), isNull(row.replacedAt)), {
 							replacedAt: madeAt,
 						});
 					} else if (link.purpose === "recovery" && link.person !== null) {
@@ -181,6 +185,11 @@ export function serveLedger(host: FacetHost<PiRoamPrincipal>): void {
 						count,
 					);
 					return page.items.map(toRow);
+				}, ctx),
+			get: ({ link }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(links, { link });
+					return row === undefined ? null : toRow(row);
 				}, ctx),
 			relabel: ({ link, intendedFor }, ctx) =>
 				self.tx(async (tx) => {

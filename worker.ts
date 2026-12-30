@@ -6,6 +6,8 @@ import {
 	bool,
 	type Ctx,
 	defineFacet,
+	type IdOf,
+	idOf,
 	int,
 	nul,
 	num,
@@ -42,14 +44,15 @@ import {
 } from "./contract.ts";
 
 /** The one seeded access thing's id, as Pi's list of the kind names it. */
-async function seededThing(ctx: Ctx<PiRoamPrincipal>): Promise<string> {
+async function seededThing(ctx: Ctx<PiRoamPrincipal>): Promise<IdOf<typeof AccessKind>> {
 	const things = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: ACCESS_KIND, from: "" });
 	// The list is sent only while followed: one look, then let go.
 	const listed = await things.list.watch(ctx);
 	const row = listed.value.rows.find((candidate) => !candidate.hidden);
 	await listed.stop();
-	if (row === undefined) throw new Error("The Remote access thing is not in Pi (yet)");
-	return row.thing;
+	const id = row === undefined ? undefined : idOf(AccessKind, row);
+	if (id === undefined) throw new Error("The Remote access thing is not in Pi (yet)");
+	return id;
 }
 
 /** The NetBird part of a status answer, as a tool answers it (never absent: unset is a state too). */
@@ -183,7 +186,7 @@ function status() {
 			answered(
 				await chord(async (ctx) => {
 					const thing = await seededThing(ctx);
-					const ref = await getThingWith(AccessKind, thing, "read", ctx);
+					const ref = await getThingWith(AccessKind, thing, "control", ctx);
 					return statusOut(await ref.refresh({}, ctx));
 				}, context),
 			),
@@ -696,8 +699,9 @@ function netbird() {
 					};
 					if (clear === true) return { ...(await ref.netbirdClear!({}, ctx)), list: [] };
 					if (configure !== undefined) {
-						await ref.netbirdConfigure!(configure, ctx);
-						return await read();
+						const part = await ref.netbirdConfigure!(configure, ctx);
+						const list = part.state === "ready" ? await ref.netbirdPeers!({}, ctx) : [];
+						return { ...part, list };
 					}
 					if (setupKey === true) {
 						const named = (forWho ?? "").trim();
@@ -767,8 +771,9 @@ function headscale() {
 					};
 					if (clear === true) return { ...(await ref.headscaleClear!({}, ctx)), list: [] };
 					if (configure !== undefined) {
-						await ref.headscaleConfigure!(configure, ctx);
-						return await read();
+						const part = await ref.headscaleConfigure!(configure, ctx);
+						const list = part.state === "ready" ? await ref.headscaleDevices!({}, ctx) : [];
+						return { ...part, list };
 					}
 					if (joinKey === true) {
 						const named = (forWho ?? "").trim();

@@ -3,13 +3,30 @@
 // HTTP into a session for that same person (no new person row anywhere).
 
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { SignInRecovery } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+// The tests' own cache: a temp dir, so the real cache is never touched.
+const CACHE_DIR = mkdtempSync(join(tmpdir(), "remote-roam-test-cache-"));
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE_DIR;
+delete process.env.TAILSCALE_ROAM_CACHE;
+after(() => {
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
+	rmSync(CACHE_DIR, { recursive: true, force: true });
+});
 
 it("the owner mints a recovery sign-in link for an existing person, and a non-owner cannot hold the remote", async () => {
 	const server = await testServer({ plugins: [ROOT] }, context);
@@ -75,6 +92,33 @@ it("makeLink refuses an origin this Pi does not answer on", async () => {
 		await assert.rejects(
 			recovery.makeLink({ person: guestPerson.person, origin: "ftp://phishing.example.net" }, context),
 		);
+		recovery.release();
+	} finally {
+		await server.close(context);
+	}
+});
+
+it("a refused origin leaves an existing recovery link redeemable", async () => {
+	const server = await testServer({ plugins: [ROOT] }, context);
+	try {
+		const ownerPrincipal = await owner(server, context);
+		const ownerClient = await server.client(ownerPrincipal, context);
+		const recovery = await ownerClient.get(SignInRecovery, {}, context);
+		const guestPerson = await person(server, { name: "Third Guest" }, context);
+		const origin = `http://127.0.0.1:${server.port}`;
+		const made = (await recovery.makeLink({ person: guestPerson.person, origin }, context)) as { url: string };
+		const token = made.url.split("#")[1] ?? "";
+		// A bad origin is refused BEFORE minting, so the link already made stays in place and redeemable.
+		await assert.rejects(
+			recovery.makeLink({ person: guestPerson.person, origin: "ftp://phishing.example.net" }, context),
+			/invalid link origin/,
+		);
+		const redeem = await fetch(made.url.split("#")[0], {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token }),
+		});
+		assert.equal(redeem.status, 200, "the earlier link still signs the person in");
 		recovery.release();
 	} finally {
 		await server.close(context);

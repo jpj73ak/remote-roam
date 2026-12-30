@@ -15,6 +15,13 @@ import { ACCESS_KIND, AccessKind, type BridgeStateData, type LedgerEntryData } f
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
+// The tests' own cache: a temp dir, so the real cache (and a real running bridge) is never touched.
+const CACHE_DIR = mkdtempSync(join(tmpdir(), "remote-roam-test-cache-"));
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE_DIR;
+delete process.env.TAILSCALE_ROAM_CACHE;
+
 // A stand-in tailcat: prints the address JSON on stdout like `tailcat serve --json`, one access-log line on stderr,
 // and stays alive until signalled. Its address carries its pid, so a case can see a fresh child each run.
 const DIR = mkdtempSync(join(tmpdir(), "tailcat-fake-"));
@@ -30,7 +37,12 @@ process.env.TAILCAT_BIN = FAKE;
 after(() => {
 	if (previousBin === undefined) delete process.env.TAILCAT_BIN;
 	else process.env.TAILCAT_BIN = previousBin;
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
 	rmSync(DIR, { recursive: true, force: true });
+	rmSync(CACHE_DIR, { recursive: true, force: true });
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

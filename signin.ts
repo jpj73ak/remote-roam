@@ -116,7 +116,7 @@ export function serveSignInLinks(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			forget: ({ persons }, ctx) =>
 				self.tx(async (tx) => {
-					tx.deleteWhere(links, (row) => inArray(row.person, persons));
+					if (persons.length > 0) tx.deleteWhere(links, (row) => inArray(row.person, persons));
 					return null;
 				}, ctx),
 		};
@@ -161,14 +161,26 @@ function atOf(requestPath: string): string {
 
 /** A token's person and secret (`<person>.<secret>`; a secret has no dot), `undefined` for a text that is no token. */
 function tokenParts(token: string): { readonly person: PersonId; readonly secret: string } | undefined {
+	if (token.length === 0 || token.length > 500) return undefined;
 	const dot = token.lastIndexOf(".");
 	if (dot <= 0 || dot === token.length - 1) return undefined;
-	return { person: token.slice(0, dot) as PersonId, secret: token.slice(dot + 1) };
+	const person = token.slice(0, dot);
+	const secret = token.slice(dot + 1);
+	// Bound what reaches the store lookup: a person id is short, and a minted secret is 128 bits (16 bytes) base64url.
+	if (person.length === 0 || person.length > 100) return undefined;
+	if (secret.length < 16 || secret.length > 200) return undefined;
+	return { person: person as PersonId, secret };
 }
 
 /** The page's post: redeems the token through Pi Roam's own sign-in flow, as the built-in device-link provider does. */
 async function redeem(request: HttpRequest, ctx: Ctx): Promise<HttpResponse> {
-	const body = (await request.json()) as { readonly token?: unknown } | null;
+	let body: { readonly token?: unknown } | null = null;
+	try {
+		body = (await request.json()) as { readonly token?: unknown } | null;
+	} catch {
+		// A malformed or non-JSON body is a refused sign-in, never a thrown error.
+		return refused(await signedInPerson(ctx));
+	}
 	if (typeof body?.token !== "string") return refused(undefined);
 	const redeemed = await (await ctx.get(SignInLinks, {})).redeem(body.token, ctx);
 	if (redeemed === null) return refused(await signedInPerson(ctx));
@@ -240,6 +252,11 @@ function browserLabel(userAgent: string | null): string {
 	return named.join(" · ");
 }
 
+/** Escapes a value for use in an HTML attribute position. */
+function escapeAttr(value: string): string {
+	return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** The link's page at `path`: it posts the fragment's token, keeps the sign-in token and opens Pi. */
 function signInPage(path: string, nonce: string): string {
 	const storage = JSON.stringify(SIGN_IN_STORAGE);
@@ -261,7 +278,7 @@ function signInPage(path: string, nonce: string): string {
 		`<a id=open href="/">${messages("signInPageContinue")}</a>`,
 		"</div>",
 		"</main>",
-		`<script nonce="${nonce}">`,
+		`<script nonce="${escapeAttr(nonce)}">`,
 		`const token = location.hash.slice(1) || location.pathname.slice(${at}.length);`,
 		`history.replaceState(null, '', ${at});`,
 		"const status = document.getElementById('status');",

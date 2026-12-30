@@ -146,7 +146,12 @@ export type NetbirdApi = {
 };
 
 function text(value: unknown): string {
-	return typeof value === "string" ? value : "";
+	return typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+}
+
+/** Clips an untrusted string to its contract's maximum length. */
+function clip(value: string, max: number): string {
+	return value.length > max ? value.slice(0, max) : value;
 }
 
 function count(value: unknown): number {
@@ -259,17 +264,21 @@ export function netbirdApi(config: NetbirdConfig): NetbirdApi {
 		test: async () => ({ url: config.url, peers: rows(await call("/peers")).length }),
 
 		peers: async () =>
-			rows(await call("/peers")).map((row) => ({
-				id: text(row.id),
-				name: text(row.name) || text(row.hostname),
-				address: text(row.ip),
-				connected: row.connected === true,
-				lastSeen: text(row.last_seen),
-				user: text(row.user_id),
-				groups: rows(row.groups)
-					.map((group) => text(group.name) || text(group.id))
-					.filter((name) => name !== ""),
-			})),
+			rows(await call("/peers"))
+				.slice(0, 1000)
+				.map((row) => ({
+					id: clip(text(row.id), 200),
+					name: clip(text(row.name) || text(row.hostname), 300),
+					address: clip(text(row.ip), 100),
+					connected: row.connected === true,
+					lastSeen: clip(text(row.last_seen), 80),
+					user: clip(text(row.user_id), 200),
+					groups: rows(row.groups)
+						.map((group) => text(group.name) || text(group.id))
+						.filter((name) => name !== "")
+						.slice(0, 50)
+						.map((name) => clip(name, 200)),
+				})),
 
 		setupKeys: async () =>
 			rows(await call("/setup-keys")).map((row) => ({
@@ -306,7 +315,12 @@ export function netbirdApi(config: NetbirdConfig): NetbirdApi {
 			if (plainKey === "") {
 				throw new Error(`NetBird management at ${place} minted the key but did not answer its plain text`);
 			}
-			return { id: text(row.id), plainKey, expiresAt: when(row.expires) };
+			const id = text(row.id);
+			if (id === "") {
+				throw new Error(`NetBird management at ${place} minted the key but did not answer its id`);
+			}
+			const stamped = when(row.expires);
+			return { id, plainKey, expiresAt: stamped !== 0 ? stamped : Date.now() + options.expiresInDays * 86_400_000 };
 		},
 
 		// Revoking a key that is already revoked, or already gone, is not an error: the caller wants the key dead,
@@ -318,7 +332,7 @@ export function netbirdApi(config: NetbirdConfig): NetbirdApi {
 			if (found.status === 404) return;
 			if (!found.ok) throw notFine(found);
 			const row = fields(found.body);
-			if (row.revoked === true) return;
+			if (row.revoked === true || text(row.state) === "revoked") return;
 			const saved = await request(`/setup-keys/${key}`, {
 				method: "PUT",
 				body: { revoked: true, auto_groups: words(row.auto_groups) },
@@ -332,6 +346,8 @@ export function netbirdApi(config: NetbirdConfig): NetbirdApi {
 
 		removePeer: async (id) => {
 			const answer = await request(`/peers/${encodeURIComponent(id)}`, { method: "DELETE" });
+			// Removing a peer that is already gone is not an error: the caller wants it gone, and it is.
+			if (answer.status === 404) return;
 			if (!answer.ok) throw notFine(answer);
 		},
 	};

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, it } from "node:test";
+import { after, afterEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
@@ -16,6 +16,20 @@ import accessServer from "../server.ts";
 import { classifyControl } from "../tailscale.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+// The tests' own cache: a temp dir, so the real cache is never touched.
+const CACHE_DIR = mkdtempSync(join(tmpdir(), "remote-roam-test-cache-"));
+const previousRemoteCache = process.env.REMOTE_ROAM_CACHE;
+const previousTailscaleCache = process.env.TAILSCALE_ROAM_CACHE;
+process.env.REMOTE_ROAM_CACHE = CACHE_DIR;
+delete process.env.TAILSCALE_ROAM_CACHE;
+after(() => {
+	if (previousRemoteCache === undefined) delete process.env.REMOTE_ROAM_CACHE;
+	else process.env.REMOTE_ROAM_CACHE = previousRemoteCache;
+	if (previousTailscaleCache === undefined) delete process.env.TAILSCALE_ROAM_CACHE;
+	else process.env.TAILSCALE_ROAM_CACHE = previousTailscaleCache;
+	rmSync(CACHE_DIR, { recursive: true, force: true });
+});
 
 const savedPath = process.env.PATH;
 let dir: string | undefined;

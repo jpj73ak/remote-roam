@@ -9,7 +9,7 @@ import { iconRoute, swRoute } from "../server.ts";
 type BytesAnswer = {
 	kind: "bytes";
 	mime: string;
-	size?: number;
+	size: number;
 	read: (offset: number, length: number) => Promise<Uint8Array>;
 };
 

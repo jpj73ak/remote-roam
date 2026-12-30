@@ -8,12 +8,16 @@ import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
 	chmodSync,
+	closeSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readFileSync,
+	readSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
@@ -94,8 +98,13 @@ function ensurePrivate(dir: string): void {
 	}
 }
 
+/** The plugin's OpenTunnel root whose directories were ensured last (a cache root change re-ensures). */
+let ensuredRoot = "";
+
 /** Creates the plugin's OpenTunnel directories, private to the server's user. */
 function ensureDirs(): void {
+	const root = otRoot();
+	if (ensuredRoot === root && existsSync(join(root, "bin"))) return;
 	for (const dir of [
 		otRoot(),
 		configHome(),
@@ -109,6 +118,7 @@ function ensureDirs(): void {
 	]) {
 		ensurePrivate(dir);
 	}
+	ensuredRoot = root;
 }
 
 /** Where `opentunnel` is: `$OPENTUNNEL_BIN`, this plugin's copy in its cache, or on PATH; `undefined` when nowhere. */
@@ -136,14 +146,33 @@ export function opentunnelInstalled(): boolean {
  */
 function cliEnv(): NodeJS.ProcessEnv {
 	ensureDirs();
-	return {
-		...process.env,
+	// A minimal environment: the machine's other secrets in the Pi Roam server's environment are not the downloaded
+	// binary's to read. Only what a CLI needs to find its home, its locale and (for downloads) TLS certificates.
+	const env: NodeJS.ProcessEnv = {
 		XDG_CONFIG_HOME: configHome(),
 		XDG_DATA_HOME: dataHome(),
 		XDG_STATE_HOME: stateHome(),
 		XDG_RUNTIME_DIR: runtimeHome(),
 		PATH: join(otRoot(), "bin"),
 	};
+	for (const key of [
+		"HOME",
+		"TMPDIR",
+		"TMP",
+		"TEMP",
+		"LANG",
+		"LC_ALL",
+		"LC_CTYPE",
+		"TZ",
+		"SSL_CERT_FILE",
+		"SSL_CERT_DIR",
+		"USER",
+		"LOGNAME",
+	]) {
+		const value = process.env[key];
+		if (value !== undefined) env[key] = value;
+	}
+	return env;
 }
 
 /** Runs `opentunnel --profile pi <args>` in the plugin's own directories; answers its output or throws its words. */
@@ -267,16 +296,25 @@ export function readIdentity(): { readonly id: string; readonly hostname: string
 	}
 }
 
-/** Writes the routes file the daemon serves (`route` → `127.0.0.1:<port>`), 0600, sorted; no routes is an empty table. */
+/** Writes the routes file the daemon serves (`route` → `127.0.0.1:<port>`), 0600, sorted; no routes is an empty table.
+ *  Written to a temp file in the same directory and renamed over the target, so the daemon never reads a truncated one. */
 export function writeRoutes(routes: Readonly<Record<string, string>>): void {
 	ensureDirs();
 	let content = "[routes]\n";
 	for (const name of Object.keys(routes).sort()) content += `${name} = ${JSON.stringify(routes[name])}\n`;
-	writeFileSync(routeConfigPath(), content, { mode: 0o600 });
+	const target = routeConfigPath();
+	const temp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
 	try {
-		chmodSync(routeConfigPath(), 0o600);
-	} catch {
-		// The file exists; its mode is ours to set on creation.
+		writeFileSync(temp, content, { mode: 0o600 });
+		try {
+			chmodSync(temp, 0o600);
+		} catch {
+			// The temp file exists; its mode is ours to set on creation.
+		}
+		renameSync(temp, target);
+	} catch (failure) {
+		rmSync(temp, { force: true });
+		throw failure;
 	}
 }
 
@@ -299,22 +337,50 @@ export async function runUp(): Promise<void> {
 	await runCli(["up"], 6 * 60_000);
 }
 
-/** Ends the service: the CLI's `down`; when it cannot, the daemon's own socket (or nothing, when it is already gone). */
+/**
+ * Ends the service: the CLI's `down`; when it cannot, the daemon's own socket, then SIGTERM/SIGKILL on the pid the
+ * socket names. Throws when the daemon is still alive at the end: a door reported closed while the relay still serves
+ * its old routes would break the dead-man's switch.
+ */
 export async function runDown(): Promise<void> {
 	const bin = opentunnelBin();
 	if (bin === undefined) return;
 	try {
 		await runCli(["down"], 20_000);
-		return;
 	} catch {
 		// The CLI could not end it; end it through the daemon's socket.
 	}
-	if ((await daemonStatus()) !== undefined) {
-		await control("stop");
-		for (let i = 0; i < 40; i++) {
-			if ((await daemonStatus()) === undefined) return;
-			await new Promise((resolve) => setTimeout(resolve, 100));
+	let status = await daemonStatus();
+	if (status === undefined) return;
+	await control("stop");
+	for (let i = 0; i < 40; i++) {
+		status = await daemonStatus();
+		if (status === undefined) return;
+		await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+	}
+	if (status !== undefined) {
+		const pid = status.pid;
+		if (pid > 0 && pid !== process.pid) {
+			try {
+				process.kill(pid, "SIGTERM");
+			} catch {
+				// already gone
+			}
+			for (let i = 0; i < 20; i++) {
+				if ((await daemonStatus()) === undefined) return;
+				await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+			}
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {
+				// already gone
+			}
+			for (let i = 0; i < 20; i++) {
+				if ((await daemonStatus()) === undefined) return;
+				await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+			}
 		}
+		throw new Error(`opentunnel did not stop: the service is still running${pid > 0 ? ` (pid ${pid})` : ""}`);
 	}
 }
 
@@ -344,7 +410,24 @@ export type TunnelVisitEvent = {
 export function readVisits(limit = 40): TunnelVisitEvent[] {
 	let text = "";
 	try {
-		text = readFileSync(daemonLogPath(), "utf8");
+		// Only the tail of the log: it grows across sessions and is never rotated; 256 KB is plenty for recent visits.
+		const path = daemonLogPath();
+		const size = statSync(path).size;
+		const want = Math.min(size, 256 * 1024);
+		if (want === 0) return [];
+		const buffer = Buffer.alloc(want);
+		const fd = openSync(path, "r");
+		try {
+			readSync(fd, buffer, 0, want, size - want);
+		} finally {
+			closeSync(fd);
+		}
+		text = buffer.toString("utf8");
+		if (want < size) {
+			// Drop the partial first line the tail started in the middle of.
+			const newline = text.indexOf("\n");
+			text = newline < 0 ? "" : text.slice(newline + 1);
+		}
 	} catch {
 		return [];
 	}
@@ -389,7 +472,7 @@ export async function downloadOpenTunnel(): Promise<string> {
 		throw new Error(`no opentunnel binary is published for this platform (${process.platform} ${process.arch})`);
 	}
 	const asset = `opentunnel-${os}-${arch}.tar.gz`;
-	const sumsResponse = await fetch(`${RELEASES}/SHA256SUMS`);
+	const sumsResponse = await fetch(`${RELEASES}/SHA256SUMS`, { signal: AbortSignal.timeout(30_000) });
 	if (!sumsResponse.ok) throw new Error(`opentunnel's checksums could not be fetched (HTTP ${sumsResponse.status})`);
 	const sums = await sumsResponse.text();
 	const line = sums
@@ -399,9 +482,10 @@ export async function downloadOpenTunnel(): Promise<string> {
 	if (line === undefined) throw new Error(`the opentunnel release has no checksum for ${asset}`);
 	const want = line.split(/\s+/)[0]?.toLowerCase() ?? "";
 	if (!/^[0-9a-f]{64}$/.test(want)) throw new Error("the opentunnel release's checksum line is not a SHA-256");
-	const response = await fetch(`${RELEASES}/${asset}`);
+	const response = await fetch(`${RELEASES}/${asset}`, { signal: AbortSignal.timeout(120_000) });
 	if (!response.ok) throw new Error(`the opentunnel binary could not be downloaded (HTTP ${response.status})`);
 	const bytes = Buffer.from(await response.arrayBuffer());
+	if (bytes.length > 64 * 1024 * 1024) throw new Error("the downloaded opentunnel archive is unexpectedly large");
 	const got = createHash("sha256").update(bytes).digest("hex");
 	if (got !== want)
 		throw new Error("the downloaded opentunnel archive does not match the release's SHA-256: nothing installed");
@@ -499,6 +583,32 @@ export const TunnelStore = roamPlugin.local("tunnel-state", {
 	},
 });
 
+/** Whether two stored door states are the same (so a store write can be skipped). */
+function sameDoorState(a: TunnelDoorData, b: TunnelDoorData): boolean {
+	if (
+		a.hostname !== b.hostname ||
+		a.doorRoute !== b.doorRoute ||
+		a.startedAt !== b.startedAt ||
+		a.expiresAt !== b.expiresAt ||
+		a.error !== b.error ||
+		String(a.doorLink) !== String(b.doorLink) ||
+		a.links.length !== b.links.length ||
+		a.revoked.length !== b.revoked.length
+	)
+		return false;
+	for (let i = 0; i < a.links.length; i++) {
+		const x = a.links[i];
+		const y = b.links[i];
+		if (x.route !== y.route || String(x.link) !== String(y.link) || x.url !== y.url) return false;
+	}
+	for (let i = 0; i < a.revoked.length; i++) {
+		const x = a.revoked[i];
+		const y = b.revoked[i];
+		if (String(x.link) !== String(y.link) || x.route !== y.route || x.at !== y.at) return false;
+	}
+	return true;
+}
+
 /** Serves `TunnelStore` on `host`. */
 export function serveTunnelStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(TunnelStore, (_params, self) => {
@@ -508,6 +618,7 @@ export function serveTunnelStore(host: FacetHost<PiRoamPrincipal>): void {
 			hosts,
 			get: async () => tunnel.value,
 			set: async ({ state }, ctx) => {
+				if (sameDoorState(tunnel.value, state)) return null;
 				await tunnel.change((draft) => {
 					draft.hostname = state.hostname;
 					draft.doorRoute = state.doorRoute;
