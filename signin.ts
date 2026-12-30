@@ -257,10 +257,10 @@ function escapeAttr(value: string): string {
 	return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** The link's page at `path`: it posts the fragment's token, keeps the sign-in token and opens Pi. */
+/** The link's page at `path`: it posts the fragment's token, keeps the sign-in token and opens Pi. The page's
+ *  values (the route, the storage key, the two failure lines) travel as escaped `data-` attributes on `<main>`; the
+ *  script is fixed text that reads them from the DOM, so no value is ever built into the page's code. */
 function signInPage(path: string, nonce: string): string {
-	const storage = JSON.stringify(SIGN_IN_STORAGE);
-	const at = JSON.stringify(path);
 	return [
 		"<!doctype html>",
 		'<html lang="en">',
@@ -270,7 +270,7 @@ function signInPage(path: string, nonce: string): string {
 		'<link rel="stylesheet" href="/fonts/elanor/niphra-sans.css">',
 		'<link rel="stylesheet" href="/tokens.css">',
 		'<link rel="stylesheet" href="link.css">',
-		"<main>",
+		`<main id=page data-at="${escapeAttr(path)}" data-storage="${escapeAttr(SIGN_IN_STORAGE)}" data-failed="${escapeAttr(messages("signInPageFailed"))}" data-used="${escapeAttr(messages("signInPageUsed"))}">`,
 		`<p id=status>${messages("signInPageSigningIn")}</p>`,
 		"<div id=still hidden>",
 		`<p>${messages("signInPageStillBefore")} <strong id=who></strong>.</p>`,
@@ -279,21 +279,23 @@ function signInPage(path: string, nonce: string): string {
 		"</div>",
 		"</main>",
 		`<script nonce="${escapeAttr(nonce)}">`,
-		`const token = location.hash.slice(1) || location.pathname.slice(${at}.length);`,
-		`history.replaceState(null, '', ${at});`,
+		"const page = document.getElementById('page').dataset;",
+		"const at = page.at;",
+		"const token = location.hash.slice(1) || location.pathname.slice(at.length);",
+		"history.replaceState(null, '', at);",
 		"const status = document.getElementById('status');",
 		"const headers = { 'content-type': 'application/json' };",
-		`const kept = localStorage.getItem(${storage});`,
+		"const kept = localStorage.getItem(page.storage);",
 		"if (kept) headers.authorization = 'Bearer ' + kept;",
 		"const still = (answer) => { if (typeof answer?.signedIn !== 'string' || answer.signedIn === '') return;",
 		"  document.getElementById('who').textContent = answer.signedIn;",
 		"  document.getElementById('address').textContent = location.host;",
 		"  document.getElementById('still').hidden = false; };",
-		`fetch(${at}, { method: 'POST', headers, body: JSON.stringify({ token }) })`,
+		"fetch(at, { method: 'POST', headers, body: JSON.stringify({ token }) })",
 		"  .then((r) => r.ok || r.status === 403 ? r.json().catch(() => undefined) : undefined, () => undefined)",
-		`  .then((answer) => { if (answer?.token) localStorage.setItem(${storage}, answer.token);`,
+		"  .then((answer) => { if (answer?.token) localStorage.setItem(page.storage, answer.token);",
 		"    if (answer?.open) { location.replace(answer.open); return; }",
-		`    status.textContent = answer === undefined ? ${JSON.stringify(messages("signInPageFailed"))} : ${JSON.stringify(messages("signInPageUsed"))}; still(answer); });`,
+		"    status.textContent = answer === undefined ? page.failed : page.used; still(answer); });",
 		"</script>",
 	].join("\n");
 }

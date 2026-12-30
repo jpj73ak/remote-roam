@@ -197,10 +197,27 @@ async function doorCert(address: string): Promise<{ readonly key: string; readon
 	return { key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8") };
 }
 
+/** Node's TLS verification errors that mean a peer answered the handshake with a certificate other than this
+ *  door's own (a self-signed or otherwise untrusted, expired, or misnamed one). */
+const FOREIGN_CERT_CODES: ReadonlySet<string> = new Set([
+	"DEPTH_ZERO_SELF_SIGNED_CERT",
+	"SELF_SIGNED_CERT_IN_CHAIN",
+	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+	"UNABLE_TO_GET_ISSUER_CERT",
+	"UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+	"CERT_UNTRUSTED",
+	"CERT_HAS_EXPIRED",
+	"CERT_NOT_YET_VALID",
+	"ERR_TLS_CERT_ALTNAME_INVALID",
+	"ERR_TLS_CERT_SIGNATURE_ALGORITHM_UNSUPPORTED",
+]);
+
 /** Whoever is listening at `want` presents the certificate `certPem` — this door's own, for the address:
  *  `"ours"` on a fingerprint match, `"foreign"` when a TLS peer answers with a different certificate, and
  *  `"unreachable"` when no handshake completes at all (nothing there, or — as on this host's own NetBird
- *  address — no route back to ourselves). */
+ *  address — no route back to ourselves). The handshake verifies against this door's own certificate as the only
+ *  trust anchor (`ca`) and compares the leaf's fingerprint with it (`checkServerIdentity`): a foreign certificate
+ *  fails verification instead of being accepted unverified. */
 type DoorProbe = "ours" | "foreign" | "unreachable";
 async function doorProbe(
 	want: { readonly address: string; readonly port: number },
@@ -214,20 +231,27 @@ async function doorProbe(
 	}
 	if (ours === "") return "unreachable";
 	return await new Promise<DoorProbe>((resolve) => {
+		let otherCert = false;
 		const socket = tls.connect({
 			host: want.address,
 			port: want.port,
-			rejectUnauthorized: false,
+			ca: certPem,
+			checkServerIdentity: (_host, peer) => {
+				if (peer.fingerprint256 === ours) return undefined;
+				otherCert = true;
+				return new Error("the peer presented another certificate");
+			},
 			timeout: 3_000,
 		});
 		const done = (answer: DoorProbe) => {
 			socket.destroy();
 			resolve(answer);
 		};
-		socket.once("secureConnect", () => {
-			done(socket.getPeerCertificate()?.fingerprint256 === ours ? "ours" : "foreign");
+		socket.once("secureConnect", () => done("ours"));
+		socket.once("error", (error: NodeJS.ErrnoException) => {
+			const code = error.code ?? "";
+			done(otherCert || FOREIGN_CERT_CODES.has(code) ? "foreign" : "unreachable");
 		});
-		socket.once("error", () => done("unreachable"));
 		socket.once("timeout", () => done("unreachable"));
 	});
 }

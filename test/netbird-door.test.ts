@@ -8,6 +8,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import * as https from "node:https";
@@ -15,7 +16,7 @@ import { createServer as netCreateServer } from "node:net";
 import { hostname as osHostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
-import { createServer as tlsCreateServer } from "node:tls";
+import { type ConnectionOptions, createServer as tlsCreateServer } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type ThingId, ThingsList } from "@earendil-works/pi-roam/v1";
 import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
@@ -141,14 +142,31 @@ async function accessOf(server: Awaited<ReturnType<typeof testServer>>) {
 	);
 }
 
-/** One https request through the door (the certificate is the plugin's own: not authority-verified). */
+/** The door's own certificate, as the plugin made it in the test cache: the only trust anchor these tests use. */
+function doorCert(): Buffer {
+	return readFileSync(join(CACHE, "netbird-door", "cert.pem"));
+}
+
+/** TLS options trusting the door's own certificate and requiring that very certificate back. The identity check is
+ *  the certificate's fingerprint, not the HTTP Host header (a test sends another Host on purpose). */
+function doorTls(): ConnectionOptions {
+	const cert = doorCert();
+	const ours = new X509Certificate(cert).fingerprint256;
+	return {
+		ca: cert,
+		checkServerIdentity: (_host, peer) =>
+			peer.fingerprint256 === ours ? undefined : new Error("another certificate answered"),
+	};
+}
+
+/** One https request through the door, verified against the plugin's own certificate for the address. */
 function doorFetch(
 	origin: string,
 	path: string,
 	headers: Record<string, string> = {},
 ): Promise<{ status: number; body: string; contentType: string }> {
 	return new Promise((resolve, reject) => {
-		const request = https.request(`${origin}${path}`, { rejectUnauthorized: false, headers }, (res) => {
+		const request = https.request(`${origin}${path}`, { ...doorTls(), headers }, (res) => {
 			const chunks: Buffer[] = [];
 			res.on("data", (chunk) => chunks.push(chunk));
 			res.on("end", () =>
@@ -164,12 +182,12 @@ function doorFetch(
 	});
 }
 
-/** One https POST of JSON through the door (the certificate is the plugin's own: not authority-verified). */
+/** One https POST of JSON through the door, verified against the plugin's own certificate for the address. */
 function doorPost(origin: string, path: string, body: unknown): Promise<{ status: number; text: string }> {
 	return new Promise((resolve, reject) => {
 		const request = https.request(
 			`${origin}${path}`,
-			{ rejectUnauthorized: false, method: "POST", headers: { "content-type": "application/json" } },
+			{ ...doorTls(), method: "POST", headers: { "content-type": "application/json" } },
 			(res) => {
 				const chunks: Buffer[] = [];
 				res.on("data", (chunk) => chunks.push(chunk));
