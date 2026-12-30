@@ -1,8 +1,7 @@
-// The access kind on the server: the state's store, the thing's members and methods (each a `tailscale` call and a
-// rewritten row), the dead-man's switch that closes the funnel of itself, and the PWA's pieces — the web app manifest,
-// its icons, a tiny service worker, and the head script that links them into every page.
+// The access kind on the server: the state's store, the thing's members and methods, the tailnet status refresh
+// and funnel dead-man's switch, the shared link flows and ledger glue, and the facet wiring for the doors' modules
+// (NetBird, Headscale, tailcat bridge, OpenTunnel), the PWA and the recovery remote.
 
-import { hostname } from "node:os";
 import {
 	BACKGROUND_CONTEXT,
 	type Context,
@@ -27,81 +26,59 @@ import {
 	Things,
 	thingServer,
 } from "@earendil-works/pi-roam/v1/server";
-import QRCode from "qrcode";
-import { ICONS } from "./assets.ts";
-import { type BridgeReading, killStaleBridge, readBridge, startBridge, stopBridge } from "./bridge.ts";
+import { killStaleBridge, readBridge, stopBridge } from "./bridge.ts";
+import { bridgeAnswer, bridgeStartNow, bridgeStopNow, withBridgeLock } from "./bridge-service.ts";
 import {
 	ACCESS_KIND,
 	type AccessId,
 	AccessKind,
-	type BridgeStateData,
-	type HeadscaleDeviceData,
-	type HeadscaleKeyAnswerData,
-	type HeadscaleStatusData,
 	type InviteRole,
 	type LedgerEntryData,
-	type LedgerRowData,
 	type LinkChannel,
 	type LinkData,
 	type LinkId,
 	type LinkState,
 	type LinkVia,
-	type NetbirdKeyAnswerData,
-	type NetbirdPeerData,
-	type NetbirdStatusData,
 	type RecoveryData,
 	SignInRecovery,
 	type StatusData,
-	type TunnelLinkData,
-	type TunnelStateData,
-	type TunnelVisitData,
 	type WhoRowData,
 } from "./contract.ts";
+import { headscaleApi, readHeadscaleConfig } from "./headscale.ts";
 import {
-	clearHeadscaleConfig,
-	type HeadscaleDevice,
-	headscaleApi,
-	readHeadscaleConfig,
-	writeHeadscaleConfig,
-} from "./headscale.ts";
-import { LedgerStore, type NewLinkData, serveLedger } from "./ledger.ts";
+	headscaleAuthorizeDeviceNow,
+	headscaleCheckNow,
+	headscaleClearNow,
+	headscaleConfigureNow,
+	headscaleDevicesNow,
+	headscaleJoinKeyNow,
+	headscaleRemoveDeviceNow,
+} from "./headscale-service.ts";
+import { LedgerStore, serveLedger } from "./ledger.ts";
+import { netbirdApi, readNetbirdConfig } from "./netbird.ts";
+import { netbirdDoorCaPem, netbirdDoorState, serveNetbirdDoorStore } from "./netbird-door.ts";
 import {
-	clearNetbirdConfig,
-	type NetbirdConfig,
-	type NetbirdPeer,
-	netbirdApi,
-	readNetbirdConfig,
-	writeNetbirdConfig,
-} from "./netbird.ts";
+	netbirdCheckNow,
+	netbirdClearNow,
+	netbirdConfigureNow,
+	netbirdPeersNow,
+	netbirdRemovePeerNow,
+	netbirdSetupKeyNow,
+	reconcileNetbirdDoor,
+	withNetbird,
+} from "./netbird-service.ts";
 import {
-	closeNetbirdDoor,
-	NetbirdDoorStore,
-	netbirdDoorState,
-	openNetbirdDoor,
-	serveNetbirdDoorStore,
-} from "./netbird-door.ts";
-import {
-	daemonStatus,
-	downloadOpenTunnel,
-	opentunnelBin,
-	opentunnelInstalled,
 	randomRoute,
-	readIdentity,
-	readVisits,
-	reloadRoutes,
 	routeHost,
-	runDown,
-	runUp,
 	serveTunnelStore,
 	stopTunnelSync,
 	type TunnelDoorData,
-	type TunnelRevocationData,
 	TunnelStore,
-	type TunnelVisitEvent,
-	writeRoutes,
 } from "./opentunnel.ts";
 import { DeviceLinks, deviceLinkUrl } from "./own.server.ts";
 import { roamPlugin } from "./plugin.ts";
+import { HEAD_SCRIPT, iconRoute, MANIFEST, swRoute } from "./pwa.ts";
+import { qrOf } from "./qr.ts";
 import { longerSignInUrl, SignInLinks, serveSignInLinks } from "./signin.ts";
 import { AccessStore, serveStore } from "./store.ts";
 import {
@@ -115,70 +92,135 @@ import {
 	readTailscale,
 	readTailscaleControl,
 	rewriteLink,
+	type TailscaleControl,
 	tailscale,
 } from "./tailscale.ts";
+import {
+	appendTunnelLinkRoute,
+	assertTunnelReady,
+	disposeTunnelDoor,
+	initTunnelDoor,
+	markTunnelLinkRevoked,
+	readTunnelState,
+	reconcileTunnelOnLoad,
+	tunnelAnswer,
+	tunnelExtendNow,
+	tunnelGetLedgerRow,
+	tunnelInstallNow,
+	tunnelLinkNow,
+	tunnelLogLink,
+	tunnelRevokedLinks,
+	tunnelRevokeNow,
+	tunnelRotateNow,
+	tunnelStartNow,
+	tunnelStopNow,
+	withTunnelLock,
+} from "./tunnel-door.ts";
+import { hostOfUrl, linkPathOf, originOnly } from "./util.ts";
 import { serveWho, WhoStore } from "./who.ts";
 
-// --- The dead-man's switch -------------------------------------------------
+// Re-exported for the tests that walk the PWA routes through the server module.
+export { iconRoute, swRoute } from "./pwa.ts";
 
-/** The funnel the plugin armed, as this process keeps it: `0` with none armed. */
-let armedUntil = 0;
+// --- The server's working state --------------------------------------------
 
 /**
  * The base's runtime, captured at the facet's load: whether this is a live server (its tests serve the same facet
  * without one, and must arm nothing and close nothing), the port when a close has to put the serve back, and the
  * host's root helper for work that has no request's context (a timer, a load).
  */
-let runtimeRef:
-	| {
-			readonly value: {
-				listening?(): { readonly port: number } | undefined;
-				readonly host?: {
-					root<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>, context: Context): Promise<T>;
-				};
-			};
-	  }
-	| undefined;
+type ServerRuntimeValue = {
+	readonly value: {
+		listening?(): { readonly port: number } | undefined;
+		readonly host?: {
+			root<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>, context: Context): Promise<T>;
+		};
+	};
+};
+
+/** Server state that survives a plugin reload: the funnel's armed timer, the runtime and the process hooks. */
+type ServerWorking = {
+	runtimeRef: ServerRuntimeValue | undefined;
+	serverPort: number;
+	/** The funnel the plugin armed, as this process keeps it: `0` with none armed. */
+	armedUntil: number;
+	/** The one armed funnel timer, and the safety net that runs every minute. */
+	armedTimer: NodeJS.Timeout | undefined;
+	guardTimer: NodeJS.Timeout | undefined;
+	shuttingDown: boolean;
+	hooksInstalled: boolean;
+};
+
+const SERVER_STATE_KEY = Symbol.for("remote.roam.server-working");
+const serverGlobals = globalThis as unknown as Record<symbol, ServerWorking | undefined>;
+
+/** The shared working state: adopted on reload, repaired field by field. */
+function sharedServerState(): ServerWorking {
+	const existing = serverGlobals[SERVER_STATE_KEY];
+	if (existing !== undefined && typeof existing === "object" && existing !== null) {
+		if (existing.runtimeRef !== undefined && typeof existing.runtimeRef !== "object") existing.runtimeRef = undefined;
+		if (typeof existing.serverPort !== "number" || !Number.isFinite(existing.serverPort) || existing.serverPort < 0)
+			existing.serverPort = 0;
+		if (typeof existing.armedUntil !== "number" || !Number.isFinite(existing.armedUntil)) existing.armedUntil = 0;
+		if (existing.armedTimer !== undefined && typeof existing.armedTimer !== "object") existing.armedTimer = undefined;
+		if (existing.guardTimer !== undefined && typeof existing.guardTimer !== "object") existing.guardTimer = undefined;
+		if (typeof existing.shuttingDown !== "boolean") existing.shuttingDown = false;
+		if (typeof existing.hooksInstalled !== "boolean") existing.hooksInstalled = false;
+		return existing;
+	}
+	const fresh: ServerWorking = {
+		runtimeRef: undefined,
+		serverPort: 0,
+		armedUntil: 0,
+		armedTimer: undefined,
+		guardTimer: undefined,
+		shuttingDown: false,
+		hooksInstalled: false,
+	};
+	serverGlobals[SERVER_STATE_KEY] = fresh;
+	return fresh;
+}
+const serviceState = sharedServerState();
 
 /** Runs `fn` with the base's root context (for work with no request: a timer, a load); `undefined` when the host
  *  has no root helper (a test's facet without one). */
 async function withRootContext<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T | undefined> {
-	const host = runtimeRef?.value.host;
+	const host = serviceState.runtimeRef?.value.host;
 	if (host === undefined) return undefined;
 	return await host.root(fn, BACKGROUND_CONTEXT);
 }
 
 /** Whether this process is a live Pi Roam server (not a test's kind server). */
 function liveServer(): boolean {
-	return runtimeRef?.value.listening?.() !== undefined;
+	return serviceState.runtimeRef?.value.listening?.() !== undefined;
+}
+
+/** The Pi's current listening port (`0` while unknown). */
+function currentPort(): number {
+	return serviceState.serverPort !== 0
+		? serviceState.serverPort
+		: (serviceState.runtimeRef?.value.listening?.()?.port ?? 0);
 }
 
 /** Node timers hold at most this many milliseconds (~24.8 days); longer waits re-arm in steps. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** The one armed timer, and the safety net that runs every minute. */
-let armedTimer: NodeJS.Timeout | undefined;
-let guardTimer: NodeJS.Timeout | undefined;
-
-/** The port this Pi listens on, as the object factories capture it (`0` while unknown). */
-let serverPort = 0;
-
 /** Clears both funnel timers (the armed timeout and the minute guard). */
 function clearFunnelTimers(): void {
-	if (armedTimer !== undefined) {
-		clearTimeout(armedTimer);
-		armedTimer = undefined;
+	if (serviceState.armedTimer !== undefined) {
+		clearTimeout(serviceState.armedTimer);
+		serviceState.armedTimer = undefined;
 	}
-	if (guardTimer !== undefined) {
-		clearInterval(guardTimer);
-		guardTimer = undefined;
+	if (serviceState.guardTimer !== undefined) {
+		clearInterval(serviceState.guardTimer);
+		serviceState.guardTimer = undefined;
 	}
 }
 
 /** Disarms the funnel: both timers, the memory, and the marker (a funnel that no longer exists). */
 function disarmFunnel(): void {
 	clearFunnelTimers();
-	armedUntil = 0;
+	serviceState.armedUntil = 0;
 	markerClear();
 }
 
@@ -192,7 +234,7 @@ async function closeFunnel(): Promise<void> {
 		failed = error;
 	} finally {
 		// This CLI's `funnel --bg off` drops the whole serve config: put the tailnet's serve back.
-		const port = serverPort !== 0 ? serverPort : (runtimeRef?.value.listening?.()?.port ?? 0);
+		const port = currentPort();
 		if (port > 0) {
 			try {
 				await tailscale(["serve", "--bg", String(port)]);
@@ -207,42 +249,41 @@ async function closeFunnel(): Promise<void> {
 /** Arms the timer that closes the funnel at `until` (epoch ms), and starts the minute guard. */
 function armFunnelExpiry(until: number): void {
 	clearFunnelTimers();
-	armedUntil = until;
+	serviceState.armedUntil = until;
 	const arm = () => {
 		const left = until - Date.now();
 		if (left <= 0) {
-			armedTimer = undefined;
+			serviceState.armedTimer = undefined;
 			void closeFunnel().catch(() => {});
 			return;
 		}
-		armedTimer = setTimeout(arm, Math.min(left, MAX_TIMEOUT_MS));
-		armedTimer.unref?.();
+		serviceState.armedTimer = setTimeout(arm, Math.min(left, MAX_TIMEOUT_MS));
+		serviceState.armedTimer.unref?.();
 	};
 	arm();
-	if (guardTimer === undefined) {
-		guardTimer = setInterval(() => {
-			if (armedUntil !== 0 && Date.now() >= armedUntil) void closeFunnel().catch(() => {});
+	if (serviceState.guardTimer === undefined) {
+		serviceState.guardTimer = setInterval(() => {
+			if (serviceState.armedUntil !== 0 && Date.now() >= serviceState.armedUntil) void closeFunnel().catch(() => {});
 		}, 60_000);
-		guardTimer.unref?.();
+		serviceState.guardTimer.unref?.();
 	}
 }
 
 /** A Pi Roam shutdown: the tailcat bridge, the OpenTunnel door and an armed (or leftover) funnel close first. */
-let shuttingDown = false;
 function shutdownHook(): void {
-	if (shuttingDown) return;
-	shuttingDown = true;
+	if (serviceState.shuttingDown) return;
+	serviceState.shuttingDown = true;
 	stopBridge();
 	stopTunnelSync();
+	disposeTunnelDoor();
 	// An armed funnel, or a leftover marker (even one past its time): clear both and close the funnel if it is on.
-	if (armedUntil !== 0 || markerRead() !== null) funnelOffSync();
+	if (serviceState.armedUntil !== 0 || markerRead() !== null) funnelOffSync();
 }
 
 /** Installs the shutdown hooks (once per process; only a live server's: a test's exit closes nothing). */
-let hooksInstalled = false;
 function installShutdownHooks(): void {
-	if (hooksInstalled || !liveServer()) return;
-	hooksInstalled = true;
+	if (serviceState.hooksInstalled || !liveServer()) return;
+	serviceState.hooksInstalled = true;
 	for (const signal of ["SIGTERM", "SIGINT", "SIGQUIT"] as const) {
 		try {
 			process.on(signal, () => {
@@ -261,8 +302,14 @@ function installShutdownHooks(): void {
 /** A status with no snapshot yet (what the members answer until the first refresh). */
 const EMPTY_PEERS: StatusData["peers"] = [];
 
-/** Reads the tailnet and Pi Roam's public address, and rewrites the row; answers what it stored. */
-async function refresh(access: AccessId, store: StoreOf, ctx: Context): Promise<StatusData> {
+/** Reads the tailnet and Pi Roam's public address, and rewrites the row; answers what it stored. A caller that
+ *  already read the control server hands it in so the CLI is not asked twice. */
+async function refresh(
+	access: AccessId,
+	store: StoreOf,
+	ctx: Context,
+	knownControl?: TailscaleControl,
+): Promise<StatusData> {
 	let hostname = "";
 	let tailnet = "";
 	let peers: StatusData["peers"] = [];
@@ -275,7 +322,7 @@ async function refresh(access: AccessId, store: StoreOf, ctx: Context): Promise<
 		),
 		// The control server is read beside the status and never kept in the stored row (like NetBird's part): a
 		// failure to read it leaves it unknown rather than failing the status.
-		readTailscaleControl().catch(() => undefined),
+		knownControl !== undefined ? Promise.resolve(knownControl) : readTailscaleControl().catch(() => undefined),
 		readServe(),
 	]);
 	if (read.ok) {
@@ -288,7 +335,7 @@ async function refresh(access: AccessId, store: StoreOf, ctx: Context): Promise<
 	let funnel = serve?.funnelOn === true;
 	let funnelExpiresAt: number | null = null;
 	if (funnel) {
-		const armed = armedUntil !== 0 ? armedUntil : markerRead();
+		const armed = serviceState.armedUntil !== 0 ? serviceState.armedUntil : markerRead();
 		if (armed !== null && Date.now() >= armed) {
 			// The dead-man's switch's time has passed while nobody looked (or a persisted marker outlived a reload):
 			// close now, and let the stored state say closed.
@@ -297,7 +344,7 @@ async function refresh(access: AccessId, store: StoreOf, ctx: Context): Promise<
 		} else {
 			funnelExpiresAt = armed;
 		}
-	} else if (armedUntil !== 0 || markerRead() !== null) {
+	} else if (serviceState.armedUntil !== 0 || markerRead() !== null) {
 		// The CLI says closed: forget an armed timer (and any stale marker) of a funnel that no longer exists.
 		disarmFunnel();
 	}
@@ -345,42 +392,8 @@ async function serveUp(port: number): Promise<void> {
 	await tailscale(["serve", "--bg", String(port)]);
 }
 
-// --- The OpenTunnel door ---------------------------------------------------
+// --- Links across the doors ------------------------------------------------
 
-/** What the door's helpers reach: references captured where the access thing's object is built. */
-type TunnelIo = {
-	read(ctx: Context): Promise<TunnelDoorData>;
-	write(state: TunnelDoorData, ctx: Context): Promise<void>;
-	log(link: NewLinkData, ctx: Context): Promise<LinkId>;
-	get(link: LinkId, ctx: Context): Promise<LedgerRowData | null>;
-	recent(ctx: Context): Promise<readonly LedgerRowData[]>;
-};
-
-let tunnelIo: TunnelIo | undefined;
-
-/** One OpenTunnel door-state transition at a time: every mutating operation reads the state inside the locked step
- *  so it sees the latest state, and writes the whole document back without clobbering a concurrent change. */
-let tunnelFlight: Promise<unknown> = Promise.resolve();
-function withTunnelLock<T>(step: () => Promise<T>): Promise<T> {
-	const next = tunnelFlight.then(step, step);
-	tunnelFlight = next.then(
-		() => undefined,
-		() => undefined,
-	);
-	return next;
-}
-
-/** One bridge start/stop at a time (the child and the bridge's ledger row), nested inside a tunnel lock at most
- *  one way: a tunnel lock may take the bridge lock, never the other way around. */
-let bridgeFlight: Promise<unknown> = Promise.resolve();
-function withBridgeLock<T>(step: () => Promise<T>): Promise<T> {
-	const next = bridgeFlight.then(step, step);
-	bridgeFlight = next.then(
-		() => undefined,
-		() => undefined,
-	);
-	return next;
-}
 /** The access thing's own store, captured where its members are built (for a fresh status from a helper). */
 let statusIo: { readonly access: AccessId; readonly store: StoreOf } | undefined;
 
@@ -388,44 +401,6 @@ let statusIo: { readonly access: AccessId; readonly store: StoreOf } | undefined
 async function currentStatus(ctx: Context): Promise<StatusData> {
 	if (statusIo === undefined) throw new Error("The Tailscale status is not ready");
 	return await refresh(statusIo.access, statusIo.store, ctx);
-}
-/** The one armed door timer and its minute guard; `tunnelArmedUntil` is the closing time (epoch ms, `0` with none). */
-let tunnelTimer: NodeJS.Timeout | undefined;
-let tunnelGuard: NodeJS.Timeout | undefined;
-let tunnelArmedUntil = 0;
-
-function disarmTunnel(): void {
-	if (tunnelTimer !== undefined) {
-		clearTimeout(tunnelTimer);
-		tunnelTimer = undefined;
-	}
-	if (tunnelGuard !== undefined) {
-		clearInterval(tunnelGuard);
-		tunnelGuard = undefined;
-	}
-	tunnelArmedUntil = 0;
-}
-
-/** Keeps `entries` as revoked rows: each once (the first time stays), the newest 200. */
-function addRevoked(
-	list: TunnelRevocationData[],
-	entries: readonly { readonly link: LinkId; readonly route: string }[],
-	at: number,
-): void {
-	for (const entry of entries) {
-		if (list.some((row) => String(row.link) === String(entry.link))) continue;
-		list.push({ link: entry.link, route: entry.route, at });
-	}
-	while (list.length > 200) list.shift();
-}
-
-/** The routes this Pi serves under `state`: its own port under the door's route and each live link's route. */
-function tunnelRoutesOf(state: TunnelDoorData, port: number): Record<string, string> {
-	const target = `127.0.0.1:${port}`;
-	const routes: Record<string, string> = {};
-	if (state.doorRoute !== "") routes[state.doorRoute] = target;
-	for (const link of state.links) routes[link.route] = target;
-	return routes;
 }
 
 /**
@@ -443,9 +418,7 @@ async function linkDoor(
 	readonly tunnel: TunnelDoorData | undefined;
 }> {
 	if (via === "opentunnel") {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const state = await io.read(ctx);
+		const state = await readTunnelState(ctx);
 		if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "" || state.doorRoute === "") {
 			throw new Error("OpenTunnel is off: start it in Ways in first.");
 		}
@@ -471,869 +444,6 @@ async function linkDoor(
 	return { origin, channel: channelOf(status.funnelOn), ledgerOrigin: origin, tunnel: undefined };
 }
 
-/** The path and query of a link (`/_pi-roam/invite/#…`), which is what a fresh route keeps; a relative path as it is. */
-function linkPathOf(url: string): string {
-	if (url.startsWith("/")) return url;
-	const parsed = new URL(url);
-	return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-}
-
-/** The ledger's revoked rows: ledger link id → when it was revoked. */
-async function revokedLinks(ctx: Ctx<PiRoamPrincipal>): Promise<ReadonlyMap<string, number>> {
-	const io = tunnelIo;
-	if (io === undefined) return new Map();
-	try {
-		const state = await io.read(ctx);
-		return new Map(state.revoked.map((row) => [String(row.link), row.at]));
-	} catch {
-		return new Map();
-	}
-}
-
-/**
- * Records each route's visit tally in the ledger: every `connection-opened` of this session, grouped by the door's
- * own row or a link's row (a revoked link's route included), with the latest visit's time. Idempotent — the tally is
- * absolute, so reading the door again does not count the same visits twice.
- */
-/** The last visit tallies noted in the ledger for one door session (skips the ledger work when nothing changed). */
-let lastTunnelTally: { readonly startedAt: number; readonly tallies: ReadonlyMap<string, VisitTally> } | undefined;
-type VisitTally = { readonly uses: number; readonly last: number };
-
-function sameTallies(a: ReadonlyMap<string, VisitTally>, b: ReadonlyMap<string, VisitTally>): boolean {
-	if (a.size !== b.size) return false;
-	for (const [key, value] of a) {
-		const other = b.get(key);
-		if (other === undefined || other.uses !== value.uses || other.last !== value.last) return false;
-	}
-	return true;
-}
-
-async function recordTunnelVisits(
-	state: TunnelDoorData,
-	ctx: Ctx<PiRoamPrincipal>,
-	visits?: readonly TunnelVisitEvent[],
-): Promise<void> {
-	if (state.startedAt === 0) return;
-	const opened = (visits ?? readVisits(5000)).filter((visit) => visit.at >= state.startedAt && visit.event === "open");
-	if (opened.length === 0) return;
-	const byRoute = new Map<string, LinkId>();
-	if (state.doorRoute !== "" && state.doorLink !== null) byRoute.set(state.doorRoute, state.doorLink);
-	for (const entry of state.links) byRoute.set(entry.route, entry.link);
-	for (const entry of state.revoked) if (!byRoute.has(entry.route)) byRoute.set(entry.route, entry.link);
-	const tallies = new Map<LinkId, { uses: number; last: number }>();
-	for (const visit of opened) {
-		const link = byRoute.get(visit.route);
-		if (link === undefined) continue;
-		const tally = tallies.get(link) ?? { uses: 0, last: 0 };
-		tally.uses += 1;
-		tally.last = Math.max(tally.last, visit.at);
-		tallies.set(link, tally);
-	}
-	if (tallies.size === 0) return;
-	const keyed = new Map<string, VisitTally>();
-	for (const [link, tally] of tallies) keyed.set(String(link), { uses: tally.uses, last: tally.last });
-	if (
-		lastTunnelTally !== undefined &&
-		lastTunnelTally.startedAt === state.startedAt &&
-		sameTallies(lastTunnelTally.tallies, keyed)
-	)
-		return;
-	const ledger = await ctx.get(LedgerStore, {});
-	for (const [link, tally] of tallies) {
-		await ledger.activity({ link, uses: tally.uses, at: epochOf(tally.last) }, ctx);
-	}
-	lastTunnelTally = { startedAt: state.startedAt, tallies: keyed };
-}
-
-/**
- * The door's state now: the stored session, the daemon's own status, the access log (each visit resolved to the door
- * or the link's owner-given name), and each live per-link route joined to its ledger row.
- */
-async function tunnelAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	const io = tunnelIo;
-	if (io === undefined) throw new Error("OpenTunnel is not ready");
-	const state = await io.read(ctx);
-	const expiredNow = state.startedAt > 0 && state.expiresAt <= Date.now();
-	const allVisits = state.startedAt > 0 ? readVisits(5000) : [];
-	if (state.startedAt > 0) await recordTunnelVisits(state, ctx, allVisits);
-	if (expiredNow) {
-		// The closing time passed but the timer/guard has not closed the door yet: let it run (never inside this read's
-		// caller, which may hold the door's lock).
-		const retry = setTimeout(() => {
-			void closeTunnelExpired().catch(() => {});
-		}, 0);
-		retry.unref?.();
-	}
-	const active = state.startedAt > 0 && state.expiresAt > Date.now();
-	const hostname = state.hostname !== "" ? state.hostname : (readIdentity()?.hostname ?? "");
-	let phase: TunnelStateData["phase"] = "off";
-	let error: string | null = null;
-	let connections = 0;
-	if (active) {
-		const status = await daemonStatus();
-		if (status === undefined) {
-			phase = "error";
-			error = "the OpenTunnel service is not running";
-		} else if (status.phase === "provisioning" || status.phase === "no-tunnel") {
-			phase = "provisioning";
-		} else if (status.phase === "stopped") {
-			phase = "error";
-			error = status.lastError ?? (state.error !== "" ? state.error : "the tunnel stopped");
-		} else {
-			phase = "on";
-			connections = status.connections;
-		}
-	} else if (state.error !== "") {
-		error = state.error;
-	}
-	const url =
-		active && hostname !== "" && state.doorRoute !== "" ? `https://${routeHost(state.doorRoute, hostname)}` : "";
-	const codes = url === "" ? { qr: "", svg: "" } : await qrOf(url);
-	const rows = active ? await io.recent(ctx) : [];
-	const byLink = new Map(rows.map((row) => [String(row.link), row]));
-	const links: TunnelLinkData[] = active
-		? state.links.map((entry) => {
-				const row = byLink.get(String(entry.link));
-				return {
-					link: entry.link,
-					purpose: row?.purpose ?? "invite",
-					intendedFor: row?.intendedFor ?? "",
-					person: row?.person ?? null,
-					url: entry.url,
-					expiresAt: row?.expiresAt ?? (state.expiresAt > 0 ? state.expiresAt : null),
-				};
-			})
-		: [];
-	// What each route belonged to: the door, or the link's owner-given name (by its ledger row).
-	const known = new Map<string, { readonly door: boolean; readonly label: string }>();
-	if (state.doorRoute !== "") known.set(state.doorRoute, { door: true, label: "" });
-	for (const entry of state.links) {
-		known.set(entry.route, { door: false, label: byLink.get(String(entry.link))?.intendedFor ?? "" });
-	}
-	for (const entry of state.revoked) {
-		if (!known.has(entry.route))
-			known.set(entry.route, { door: false, label: byLink.get(String(entry.link))?.intendedFor ?? "" });
-	}
-	// This session's visits only: the daemon's log goes on across sessions, and an older session's routes are not ours to name.
-	const visits: TunnelVisitData[] = active
-		? allVisits
-				.filter((visit) => visit.at >= state.startedAt)
-				.slice(-40)
-				.map((visit) => {
-					const route = known.get(visit.route);
-					return {
-						at: visit.at,
-						event: visit.event,
-						peer: visit.peer,
-						door: route?.door === true,
-						label: route?.label ?? "",
-					};
-				})
-		: [];
-	return {
-		on: phase === "on" || phase === "provisioning",
-		phase,
-		hostname,
-		url,
-		expiresAt: active ? state.expiresAt : null,
-		qr: codes.qr,
-		svg: codes.svg,
-		links,
-		visits,
-		connections,
-		installed: opentunnelInstalled(),
-		error,
-	};
-}
-
-/** Ends a session whose closing time has passed (the dead-man's switch): the service stops, the door closes, its rows expire. */
-async function closeTunnelExpired(): Promise<void> {
-	await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) return;
-		await withRootContext(async (rootCtx) => {
-			const state = await io.read(rootCtx);
-			if (state.startedAt === 0) {
-				disarmTunnel();
-				return;
-			}
-			if (state.expiresAt > Date.now()) {
-				// Not due after all: keep the dead-man's switch armed (a spurious call must not let the timer die).
-				armTunnelExpiry(state.expiresAt);
-				return;
-			}
-			await recordTunnelVisits(state, rootCtx).catch(() => {});
-			try {
-				await runDown();
-			} catch (failure) {
-				// The service did not stop: do not report the door closed. Keep its state, record why, and retry soon.
-				const message = plainFailure(failure);
-				try {
-					await io.write({ ...state, error: message }, rootCtx);
-				} catch {
-					// The error cannot be stored; the retry below still tries the stop again.
-				}
-				armTunnelExpiry(Date.now() + 15_000);
-				return;
-			}
-			disarmTunnel();
-			try {
-				writeRoutes({});
-			} catch {
-				// No routes file then; the stopped service serves nothing anyway.
-			}
-			// No revocations: the rows' own closing time has passed, so the ledger reads them `expired`.
-			try {
-				await io.write(
-					{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], error: "" },
-					rootCtx,
-				);
-			} catch {
-				// A closed store or a failed write: the next load reconciles the state.
-			}
-		});
-	});
-}
-
-/** Arms the timer that ends the door at `until` (epoch ms) and its minute guard. */
-function armTunnelExpiry(until: number): void {
-	disarmTunnel();
-	tunnelArmedUntil = until;
-	const arm = () => {
-		const left = until - Date.now();
-		if (left <= 0) {
-			tunnelTimer = undefined;
-			void closeTunnelExpired().catch(() => {});
-			return;
-		}
-		tunnelTimer = setTimeout(arm, Math.min(left, MAX_TIMEOUT_MS));
-		tunnelTimer.unref?.();
-	};
-	arm();
-	tunnelGuard = setInterval(() => {
-		if (tunnelArmedUntil !== 0 && Date.now() >= tunnelArmedUntil) void closeTunnelExpired().catch(() => {});
-	}, 60_000);
-	tunnelGuard.unref?.();
-}
-
-/**
- * On load: adopts a door an earlier run left open (re-arms its timer), or ends one whose time has passed or whose
- * service did not survive (a reboot, a crash) — its addresses are revoked then.
- */
-async function reconcileTunnelOnLoad(ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) return;
-		const state = await io.read(ctx);
-		// No recorded session: nothing to adopt or close (a daemon of a lost session is not ours to guess at here).
-		if (state.startedAt === 0) return;
-		if (state.expiresAt <= Date.now()) {
-			await recordTunnelVisits(state, ctx).catch(() => {});
-			try {
-				await runDown();
-			} catch (failure) {
-				// The service is still serving an expired door: keep its state (with the plain error) and retry soon.
-				try {
-					await io.write({ ...state, error: plainFailure(failure) }, ctx);
-				} catch {
-					// The next load or the retry below will try again.
-				}
-				armTunnelExpiry(Date.now() + 15_000);
-				return;
-			}
-			try {
-				writeRoutes({});
-			} catch {
-				// No routes file.
-			}
-			await io.write(
-				{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], error: "" },
-				ctx,
-			);
-			return;
-		}
-		if ((await daemonStatus()) === undefined) {
-			await recordTunnelVisits(state, ctx).catch(() => {});
-			try {
-				writeRoutes({});
-			} catch {
-				// No routes file.
-			}
-			const revoked = [...state.revoked];
-			const at = Date.now();
-			if (state.doorLink !== null && state.doorRoute !== "")
-				addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], at);
-			for (const link of state.links) addRevoked(revoked, [{ link: link.link, route: link.route }], at);
-			await io.write(
-				{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], revoked, error: "" },
-				ctx,
-			);
-			return;
-		}
-		armTunnelExpiry(state.expiresAt);
-	});
-}
-
-/** Opens the door for `duration`: creates the tunnel on first use, a fresh door route, its ledger row, its timer. */
-async function tunnelStartNow(
-	duration: string,
-	intendedFor: string | undefined,
-	ctx: Ctx<PiRoamPrincipal>,
-): Promise<TunnelStateData> {
-	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const ms = durationMs(duration);
-		if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
-		if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
-		const state = await io.read(ctx);
-		if (state.startedAt > 0 && state.expiresAt > Date.now()) {
-			throw new Error("OpenTunnel is already open — stop it first, or rotate its address.");
-		}
-		if (opentunnelBin() === undefined) {
-			throw new Error(
-				"OpenTunnel is not installed: download the opentunnel binary (Download) or set $OPENTUNNEL_BIN",
-			);
-		}
-		const taken = new Set<string>([
-			state.doorRoute,
-			...state.links.map((link) => link.route),
-			...state.revoked.map((row) => row.route),
-		]);
-		const route = randomRoute(taken);
-		try {
-			writeRoutes({ [route]: `127.0.0.1:${serverPort}` });
-			await runUp();
-		} catch (failure) {
-			const message = String((failure as Error).message ?? failure).slice(0, 300);
-			await runDown().catch(() => {});
-			try {
-				writeRoutes({});
-			} catch {
-				// No routes file.
-			}
-			await io.write(
-				{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], error: message },
-				ctx,
-			);
-			throw failure;
-		}
-		const hostname = readIdentity()?.hostname ?? "";
-		if (hostname === "") {
-			await runDown().catch(() => {});
-			try {
-				writeRoutes({});
-			} catch {
-				// No routes file.
-			}
-			throw new Error("opentunnel reported no tunnel hostname");
-		}
-		const startedAt = Date.now();
-		const expiresAt = startedAt + ms;
-		const link = await io.log(
-			{
-				purpose: "door",
-				person: null,
-				intendedFor: (intendedFor ?? "").trim() || DOOR_NAME,
-				channel: "opentunnel",
-				origin: `https://${hostname}`,
-				expiresAt: epochOf(expiresAt),
-			},
-			ctx,
-		);
-		const next: TunnelDoorData = {
-			hostname,
-			doorRoute: route,
-			doorLink: link,
-			startedAt,
-			expiresAt,
-			links: [],
-			revoked: state.revoked,
-			error: "",
-		};
-		try {
-			await io.write(next, ctx);
-		} catch (failure) {
-			// The service is up but its state could not be kept: end it and clean up (no untracked public door).
-			await runDown().catch(() => {});
-			try {
-				writeRoutes({});
-			} catch {
-				// No routes file.
-			}
-			try {
-				await (await ctx.get(LedgerStore, {})).remove({ link }, ctx);
-			} catch {
-				// The row cannot be removed; the refusal below still surfaces.
-			}
-			throw failure;
-		}
-		armTunnelExpiry(expiresAt);
-		return await tunnelAnswer(ctx);
-	});
-}
-
-/** Closes the door now: the service stops, the routes file empties, and its ledger rows read `revoked`. */
-async function tunnelStopNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const state = await io.read(ctx);
-		if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
-		// The state and routes stay as they stand until the service is really down: a failed stop throws to the
-		// panel, which says so and lets the operator try again.
-		await runDown();
-		disarmTunnel();
-		try {
-			writeRoutes({});
-		} catch {
-			// No routes file.
-		}
-		const revoked = [...state.revoked];
-		const at = Date.now();
-		if (state.doorLink !== null && state.doorRoute !== "")
-			addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], at);
-		for (const link of state.links) addRevoked(revoked, [{ link: link.link, route: link.route }], at);
-		await io.write(
-			{ ...state, doorRoute: "", doorLink: null, startedAt: 0, expiresAt: 0, links: [], revoked, error: "" },
-			ctx,
-		);
-		return await tunnelAnswer(ctx);
-	});
-}
-
-/**
- * Extends the open door by `duration`: its closing time moves out (at most 90 days ahead), the timer re-arms, and
- * the ledger rows that follow the door — its own `door` row and its live links — move with it. The address, its
- * routes and the access log keep as they stand.
- */
-async function tunnelExtendNow(duration: string, ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const ms = durationMs(duration);
-		if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
-		const state = await io.read(ctx);
-		if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
-			throw new Error("OpenTunnel is not open: start it first.");
-		}
-		// The added time moves the closing time out, never past 90 days ahead of now.
-		const expiresAt = Math.min(state.expiresAt + ms, Date.now() + 90 * 86_400_000);
-		await io.write({ ...state, expiresAt }, ctx);
-		armTunnelExpiry(expiresAt);
-		const ledger = await ctx.get(LedgerStore, {});
-		const rows = [state.doorLink, ...state.links.map((link) => link.link)].filter(
-			(link): link is LinkId => link !== null,
-		);
-		if (rows.length > 0) await ledger.extend({ links: rows, expiresAt: epochOf(expiresAt) }, ctx);
-		return await tunnelAnswer(ctx);
-	});
-}
-
-/** Puts the door on a fresh random route: the old route and its ledger row die (`revoked`), a new `door` row opens. */
-async function tunnelRotateNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const state = await io.read(ctx);
-		if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
-			throw new Error("OpenTunnel is not open: start it first.");
-		}
-		if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
-		if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
-		const taken = new Set<string>([
-			state.doorRoute,
-			...state.links.map((link) => link.route),
-			...state.revoked.map((row) => row.route),
-		]);
-		const route = randomRoute(taken);
-		const old = state.doorLink === null ? null : await io.get(state.doorLink, ctx);
-		const revoked = [...state.revoked];
-		if (state.doorLink !== null && state.doorRoute !== "") {
-			addRevoked(revoked, [{ link: state.doorLink, route: state.doorRoute }], Date.now());
-		}
-		const link = await io.log(
-			{
-				purpose: "door",
-				person: null,
-				intendedFor: (old?.intendedFor ?? "").trim() || DOOR_NAME,
-				channel: "opentunnel",
-				origin: `https://${state.hostname}`,
-				expiresAt: epochOf(state.expiresAt),
-			},
-			ctx,
-		);
-		const next: TunnelDoorData = { ...state, doorRoute: route, doorLink: link, revoked };
-		try {
-			writeRoutes(tunnelRoutesOf(next, serverPort));
-			await reloadRoutes();
-			await io.write(next, ctx);
-		} catch (failure) {
-			// Roll back: the old door route keeps serving and the untracked row is removed.
-			try {
-				writeRoutes(tunnelRoutesOf(state, serverPort));
-				await reloadRoutes();
-			} catch {
-				// The routes file cannot be restored; the state below is still the old one.
-			}
-			try {
-				await (await ctx.get(LedgerStore, {})).remove({ link }, ctx);
-			} catch {
-				// The row cannot be removed; the refusal below still surfaces.
-			}
-			throw failure;
-		}
-		return await tunnelAnswer(ctx);
-	});
-}
-
-/** Mints a link on its own fresh OpenTunnel route: its path on `<route>.<hostname>`, ledger row `invite`, route served. */
-async function tunnelLinkNow(
-	input: { readonly url: string; readonly intendedFor?: string; readonly person?: PersonId },
-	ctx: Ctx<PiRoamPrincipal>,
-): Promise<LinkData> {
-	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const state = await io.read(ctx);
-		if (state.startedAt === 0 || state.expiresAt <= Date.now() || state.hostname === "") {
-			throw new Error("OpenTunnel is off: start it in Ways in first.");
-		}
-		if (state.links.length >= 256) {
-			throw new Error("The door has as many links as it can hold (256): revoke one first.");
-		}
-		if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
-		let bound: PersonId | null = null;
-		let named = (input.intendedFor ?? "").trim();
-		if (input.person !== undefined) {
-			const known = await (await ctx.get(People, {})).named({ person: input.person }, ctx);
-			if (known === null) throw new Error("That person is no longer in this Pi.");
-			bound = known.person;
-			if (named === "") named = known.name;
-		}
-		const taken = new Set<string>([
-			state.doorRoute,
-			...state.links.map((link) => link.route),
-			...state.revoked.map((row) => row.route),
-		]);
-		const route = randomRoute(taken);
-		const rewritten = `https://${routeHost(route, state.hostname)}${linkPathOf(input.url)}`;
-		const codes = await qrOf(rewritten);
-		const link = await io.log(
-			{
-				purpose: "invite",
-				person: bound,
-				intendedFor: named,
-				channel: "opentunnel",
-				// The tunnel's own host only: the random route is the link's secret, and the ledger keeps no secret.
-				origin: `https://${state.hostname}`,
-				expiresAt: epochOf(state.expiresAt),
-			},
-			ctx,
-		);
-		const next: TunnelDoorData = { ...state, links: [...state.links, { route, link, url: rewritten }] };
-		try {
-			writeRoutes(tunnelRoutesOf(next, serverPort));
-			await reloadRoutes();
-			await io.write(next, ctx);
-		} catch (failure) {
-			// Roll back the route file and the ledger row the failed write left behind.
-			try {
-				writeRoutes(tunnelRoutesOf(state, serverPort));
-				await reloadRoutes();
-			} catch {
-				// The routes file cannot be restored; the store still has the old state.
-			}
-			try {
-				await (await ctx.get(LedgerStore, {})).remove({ link }, ctx);
-			} catch {
-				// The row cannot be removed; the refusal below still surfaces.
-			}
-			throw failure;
-		}
-		return { url: rewritten, hostname: new URL(rewritten).host, ...codes };
-	});
-}
-
-/** Revokes one per-link route now: its route leaves the routes file, and its ledger row reads `revoked`. */
-async function tunnelRevokeNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	const io = tunnelIo;
-	if (io === undefined) throw new Error("OpenTunnel is not ready");
-	const state = await io.read(ctx);
-	if (state.startedAt > 0) await recordTunnelVisits(state, ctx);
-	const entry = state.links.find((row) => String(row.link) === String(link));
-	if (entry === undefined) {
-		if (state.doorLink !== null && String(state.doorLink) === String(link)) {
-			throw new Error(
-				"That is the open door's own address: rotate the door (a fresh address) or stop OpenTunnel instead.",
-			);
-		}
-		throw new Error("That link has no OpenTunnel address now.");
-	}
-	const revoked = [...state.revoked];
-	addRevoked(revoked, [{ link: entry.link, route: entry.route }], Date.now());
-	const next: TunnelDoorData = {
-		...state,
-		links: state.links.filter((row) => String(row.link) !== String(link)),
-		revoked,
-	};
-	try {
-		if (serverPort > 0) {
-			writeRoutes(tunnelRoutesOf(next, serverPort));
-			await reloadRoutes();
-		}
-		await io.write(next, ctx);
-	} catch (failure) {
-		// Put the route back if the state write failed, so the served routes match the stored state.
-		try {
-			if (serverPort > 0) {
-				writeRoutes(tunnelRoutesOf(state, serverPort));
-				await reloadRoutes();
-			}
-		} catch {
-			// The routes file cannot be restored; the store still has the old state.
-		}
-		throw failure;
-	}
-	return await tunnelAnswer(ctx);
-}
-
-/** Downloads this plugin's copy of the `opentunnel` binary when it is missing (checksum-verified); clears a past error. */
-async function tunnelInstallNow(ctx: Ctx<PiRoamPrincipal>): Promise<TunnelStateData> {
-	return await withTunnelLock(async () => {
-		await downloadOpenTunnel();
-		const io = tunnelIo;
-		if (io !== undefined) {
-			const state = await io.read(ctx);
-			if (state.error !== "") await io.write({ ...state, error: "" }, ctx);
-		}
-		return await tunnelAnswer(ctx);
-	});
-}
-
-// --- NetBird (self-hosted) -------------------------------------------------
-
-/** The last NetBird check, as this process keeps it: the Status answer carries this and never calls the network. */
-type NetbirdLast = {
-	readonly at: number;
-	readonly state: NetbirdStatusData["state"];
-	readonly url: string;
-	readonly error: string;
-	readonly peers: number;
-	readonly self: NetbirdStatusData["self"];
-};
-let netbirdLast: NetbirdLast | undefined;
-
-/** A NetBird part without its door half: the door's state is read fresh from the door itself, never remembered. */
-type NetbirdCore = Omit<NetbirdStatusData, "door">;
-
-/** The NetBird part of a Status answer: the last known check with the door's own state — fast, and never a call of
- *  NetBird's own. */
-function netbirdPart(): NetbirdStatusData {
-	const door = netbirdDoorState();
-	const last = netbirdLast;
-	if (last !== undefined) {
-		return { state: last.state, url: last.url, error: last.error, peers: last.peers, self: last.self, door };
-	}
-	// No check yet: no configuration is `unset`; one that was saved but never proven is `unchecked` (the panel's Test).
-	const config = readNetbirdConfig();
-	if (config === undefined) return { state: "unset", url: "", error: "", peers: 0, self: null, door };
-	return { state: "unchecked", url: originOnly(config.url), error: "", peers: 0, self: null, door };
-}
-
-/** A Status answer with the NetBird part of the last known check on it. */
-function withNetbird(status: StatusData): StatusData {
-	return { ...status, netbird: netbirdPart() };
-}
-
-/** The NetBird client for the saved configuration; a plain-English refusal when none is set. */
-function netbirdClient(): { readonly config: NetbirdConfig; readonly api: ReturnType<typeof netbirdApi> } {
-	const config = readNetbirdConfig();
-	if (config === undefined) {
-		throw new Error("NetBird is not set up: add the management URL and service-user token first.");
-	}
-	return { config, api: netbirdApi(config) };
-}
-
-/** This machine's own peer among `peers`, best effort by this host's own name; `null` when none matches. */
-function netbirdSelfOf(peers: readonly NetbirdPeer[]): NetbirdStatusData["self"] {
-	const mine = hostname().toLowerCase();
-	if (mine === "") return null;
-	// A peer's name, its hostname (mapped into its name) or its DNS label (its first dot-segment) may each carry this
-	// host's own name.
-	const found = peers.find((peer) => {
-		const name = peer.name.toLowerCase();
-		return name === mine || name.startsWith(`${mine}.`);
-	});
-	return found === undefined ? null : { name: found.name, address: found.address };
-}
-
-/** Keeps what a look at NetBird said, as the last known check. */
-function netbirdRemember(part: NetbirdCore): NetbirdCore {
-	netbirdLast = { at: Date.now(), ...part };
-	return part;
-}
-
-/**
- * Calls the NetBird management API now and answers its fresh state part — never a thrown fetch error: an
- * unreachable server or a refused token comes back as `unreachable` with netbird.ts's own plain sentence naming it.
- */
-async function netbirdCheckNow(): Promise<NetbirdCore> {
-	const config = readNetbirdConfig();
-	if (config === undefined) {
-		return netbirdRemember({ state: "unset", url: "", error: "", peers: 0, self: null });
-	}
-	const url = originOnly(config.url);
-	try {
-		const peers = await netbirdApi(config).peers();
-		return netbirdRemember({
-			state: "ready",
-			url,
-			error: "",
-			peers: peers.length,
-			self: netbirdSelfOf(peers),
-		});
-	} catch (failure) {
-		return netbirdRemember({
-			state: "unreachable",
-			url,
-			error: String((failure as Error).message ?? failure).slice(0, 300),
-			peers: 0,
-			self: null,
-		});
-	}
-}
-
-/** The NetBird network's peers; the read itself brings the last known check up to date. */
-async function netbirdPeersNow(): Promise<NetbirdPeerData[]> {
-	const { config, api } = netbirdClient();
-	const peers = await api.peers();
-	netbirdRemember({
-		state: "ready",
-		url: originOnly(config.url),
-		error: "",
-		peers: peers.length,
-		self: netbirdSelfOf(peers),
-	});
-	return peers;
-}
-
-/**
- * Mints a one-off NetBird setup key named `Pi — <intendedFor>` (`days` to live, 7 by default; one use, no groups) for
- * a device to join the NetBird network with. The ledger keeps the key's id — never its plain text, which this answer
- * carries once and no log, answer or row after it.
- */
-async function netbirdSetupKeyNow(
-	input: { readonly intendedFor: string; readonly days?: number },
-	ctx: Ctx<PiRoamPrincipal>,
-): Promise<NetbirdKeyAnswerData> {
-	const { config, api } = netbirdClient();
-	const named = input.intendedFor.trim();
-	if (named === "") throw new Error("Say who the setup key is for (e.g. Guest).");
-	const label = `Pi — ${named}`.slice(0, 300);
-	const minted = await api.createSetupKey({
-		name: label,
-		expiresInDays: input.days ?? 7,
-		usageLimit: 1,
-		autoGroups: [],
-	});
-	const origin = originOnly(config.url);
-	const ledger = await ctx.get(LedgerStore, {});
-	const link = await ledger.log(
-		{
-			link: {
-				purpose: "netbird-key",
-				person: null,
-				intendedFor: label,
-				channel: "netbird",
-				origin,
-				expiresAt: epochOf(minted.expiresAt),
-				netbirdKey: minted.id,
-			},
-		},
-		ctx,
-	);
-	return { link, label, key: minted.plainKey, url: origin, expiresAt: epochOf(minted.expiresAt) };
-}
-
-/**
- * Removes one NetBird peer: its id, or a name that matches exactly one peer (a name matching none or several is a
- * plain error naming it).
- */
-async function netbirdRemovePeerNow(peer: string): Promise<null> {
-	const { config, api } = netbirdClient();
-	const wanted = peer.trim();
-	const peers = await api.peers();
-	const byId = peers.find((row) => row.id === wanted);
-	let target = byId;
-	if (target === undefined) {
-		const matches = peers.filter((row) => row.name.toLowerCase() === wanted.toLowerCase());
-		if (matches.length === 0) {
-			throw new Error(
-				`No NetBird peer matches the name "${wanted}": name its id instead (netbirdPeers lists them).`,
-			);
-		}
-		if (matches.length > 1) {
-			throw new Error(
-				`"${wanted}" matches ${matches.length} NetBird peers: remove one by its id instead (netbirdPeers lists them).`,
-			);
-		}
-		target = matches[0];
-	}
-	await api.removePeer(target.id);
-	netbirdRemember({
-		state: "ready",
-		url: originOnly(config.url),
-		error: "",
-		peers: peers.length - 1,
-		self: netbirdSelfOf(peers.filter((row) => row.id !== target.id)),
-	});
-	return null;
-}
-
-/** Saves the NetBird configuration (validated by netbird.ts, plain words out) and checks it at once. */
-async function netbirdConfigureNow(input: { readonly url: string; readonly token: string }): Promise<NetbirdCore> {
-	writeNetbirdConfig({ url: input.url.trim(), token: input.token });
-	return await netbirdCheckNow();
-}
-
-/** Forgets the NetBird configuration (the token with it) and the last known check with it. */
-function netbirdClearNow(): NetbirdCore {
-	clearNetbirdConfig();
-	netbirdLast = undefined;
-	return { state: "unset", url: "", error: "", peers: 0, self: null };
-}
-
-/**
- * Puts the NetBird door where the last known check says it stands: open on this Pi's own NetBird address while a
- * configuration is saved, the check said `ready` and this Pi's own peer was found (its address may have changed —
- * the door rebinds); closed otherwise. The door's admitted host follows it in the store, and the fresh NetBird part
- * (door state included) is the answer. Never a call of NetBird's own and never a throw: a door that cannot bind
- * answers its plain `error` instead.
- */
-async function reconcileNetbirdDoor(ctx: Ctx<PiRoamPrincipal>): Promise<NetbirdStatusData> {
-	const last = netbirdLast;
-	const self = last?.self ?? null;
-	const port = serverPort !== 0 ? serverPort : (runtimeRef?.value.listening?.()?.port ?? 0);
-	const open = readNetbirdConfig() !== undefined && last?.state === "ready" && self !== null && port > 0;
-	let next: { readonly address: string; readonly port: number } = { address: "", port: 0 };
-	if (open) {
-		const door = await openNetbirdDoor({ address: self.address, port });
-		if (door.open) next = { address: self.address, port };
-	} else {
-		await closeNetbirdDoor();
-	}
-	try {
-		const store = await ctx.get(NetbirdDoorStore, {});
-		const current = await store.get({}, ctx);
-		// Skip the persisted write when the admitted host already stands as it should (no disk churn on every check).
-		if (current.address !== next.address || current.port !== next.port) await store.set({ state: next }, ctx);
-	} catch {
-		// The door itself stands; the store catches up on the next reconcile.
-	}
-	return netbirdPart();
-}
-
 /**
  * When `origin` is an address of the OpenTunnel door or one of its link routes, what the ledger keeps for it: the
  * door `opentunnel` and the tunnel's own host only — the random route is the address's secret and is never kept.
@@ -1343,8 +453,6 @@ async function openTunnelLedgerOf(
 	origin: string,
 	ctx: Context,
 ): Promise<{ readonly channel: LinkChannel; readonly origin: string } | undefined> {
-	const io = tunnelIo;
-	if (io === undefined) return undefined;
 	let host = "";
 	try {
 		host = new URL(origin).hostname;
@@ -1353,7 +461,7 @@ async function openTunnelLedgerOf(
 	}
 	let state: TunnelDoorData;
 	try {
-		state = await io.read(ctx);
+		state = await readTunnelState(ctx);
 	} catch {
 		return undefined;
 	}
@@ -1402,8 +510,7 @@ async function signInAtVia(
 	ctx: Ctx<PiRoamPrincipal>,
 	duration?: string,
 ): Promise<LinkData> {
-	const io = tunnelIo;
-	if (io === undefined) throw new Error("OpenTunnel is not ready");
+	assertTunnelReady();
 	// No duration (or `10m` left to Pi Roam's default) is Pi Roam's own 10-minute device link.
 	const isDefault = duration === undefined || duration === "10m";
 	const ms = isDefault ? undefined : durationMs(duration);
@@ -1433,14 +540,14 @@ async function signInAtVia(
 		await longer.forget({ persons: [known.person] }, ctx);
 		({ token, expiresAt } = await links.mint({ person: known.person }, ctx));
 		url = deviceLinkUrl(door.origin, token);
-		await io.log({ ...ledgerLink, expiresAt }, ctx);
+		await tunnelLogLink({ ...ledgerLink, expiresAt }, ctx);
 	} else {
 		// A duration of our own (at the OpenTunnel door, never past the door's closing time): our own one-use link.
 		const now = Date.now();
 		const until = door.tunnel === undefined ? now + ms : Math.min(now + ms, door.tunnel.expiresAt);
 		if (until <= now) throw new Error("The open door is closing: start it again first.");
 		await links.forget({ persons: [known.person] }, ctx);
-		const link = await io.log({ ...ledgerLink, expiresAt: epochOf(until) }, ctx);
+		const link = await tunnelLogLink({ ...ledgerLink, expiresAt: epochOf(until) }, ctx);
 		({ token, expiresAt } = await longer.mint({ person: known.person, expiresAt: epochOf(until), link }, ctx));
 		url = longerSignInUrl(door.origin, token);
 	}
@@ -1460,9 +567,6 @@ async function tunnelInviteNow(
 	return await inviteNewAtVia("opentunnel", input.intendedFor, input.role, ctx);
 }
 
-/** What the ledger calls the door's own row when the owner gave it no name: the door is for anyone holding its QR. */
-const DOOR_NAME = "Anyone with the door link";
-
 /** A NEW person's invite at the door `via` (see `tunnelInviteNow`). */
 async function inviteNewAtVia(
 	via: LinkVia,
@@ -1471,10 +575,9 @@ async function inviteNewAtVia(
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<LinkData> {
 	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
+		assertTunnelReady();
 		const door = await linkDoor(via, ctx);
-		if (serverPort === 0) throw new Error("pi-roam: the server does not listen yet");
+		if (currentPort() === 0) throw new Error("pi-roam: the server does not listen yet");
 		const named = intendedFor.trim();
 		if (named === "") throw new Error("Say who the invite is for (e.g. Guest).");
 		if (door.tunnel !== undefined && door.tunnel.links.length >= 256) {
@@ -1510,7 +613,7 @@ async function inviteNewAtVia(
 				? `${door.origin}${path}`
 				: `https://${routeHost(route, door.tunnel.hostname)}${path}`;
 		const codes = await qrOf(rewritten);
-		const link = await io.log(
+		const link = await tunnelLogLink(
 			{
 				purpose: "invite",
 				person: null,
@@ -1521,30 +624,7 @@ async function inviteNewAtVia(
 			},
 			ctx,
 		);
-		if (door.tunnel !== undefined) {
-			const next: TunnelDoorData = {
-				...door.tunnel,
-				links: [...door.tunnel.links, { route, link, url: rewritten }],
-			};
-			try {
-				writeRoutes(tunnelRoutesOf(next, serverPort));
-				await reloadRoutes();
-				await io.write(next, ctx);
-			} catch (failure) {
-				try {
-					writeRoutes(tunnelRoutesOf(door.tunnel, serverPort));
-					await reloadRoutes();
-				} catch {
-					// The routes file cannot be restored; the store still has the old state.
-				}
-				try {
-					await (await ctx.get(LedgerStore, {})).remove({ link }, ctx);
-				} catch {
-					// The row cannot be removed; the refusal below still surfaces.
-				}
-				throw failure;
-			}
-		}
+		if (door.tunnel !== undefined) await appendTunnelLinkRoute(door.tunnel, { route, link, url: rewritten }, ctx);
 		return { url: rewritten, hostname: new URL(rewritten).host, ...codes };
 	});
 }
@@ -1556,19 +636,16 @@ async function inviteNewAtVia(
  */
 async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<LedgerEntryData> {
 	return await withTunnelLock(async () => {
-		const io = tunnelIo;
-		if (io === undefined) throw new Error("OpenTunnel is not ready");
-		const row = await io.get(link, ctx);
+		assertTunnelReady();
+		const row = await tunnelGetLedgerRow(link, ctx);
 		if (row === null) throw new Error("That link is not in the ledger.");
-		const revoked = await revokedLinks(ctx);
+		const revoked = await tunnelRevokedLinks(ctx);
 		const now = Date.now();
 		if (row.replacedAt !== null || revoked.has(String(link)) || (row.expiresAt !== null && row.expiresAt <= now)) {
 			throw new Error("That link is not live any more (it is expired, revoked or replaced).");
 		}
 		if (row.channel === "opentunnel") {
-			const io2 = tunnelIo;
-			if (io2 === undefined) throw new Error("OpenTunnel is not ready");
-			const state = await io2.read(ctx);
+			const state = await readTunnelState(ctx);
 			if (state.links.some((entry) => String(entry.link) === String(link))) {
 				// A per-link OpenTunnel route: its route dies at once.
 				await tunnelRevokeNow(link, ctx);
@@ -1590,10 +667,7 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 			}
 			// Without a saved NetBird configuration there is no server to call back: the row is still revoked here, so
 			// a forgotten configuration never pins a live setup-key row in the ledger (issue #2).
-			const state = await io.read(ctx);
-			const list = [...state.revoked];
-			addRevoked(list, [{ link, route: "" }], now);
-			await io.write({ ...state, revoked: list }, ctx);
+			await markTunnelLinkRevoked(link, "", ctx);
 			return withState(row, now, now);
 		}
 		if (row.channel === "headscale" && row.headscaleKey !== undefined) {
@@ -1603,10 +677,7 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 			}
 			// Deleting an auth key stops NEW devices joining with it; a device that already joined stays until removed.
 			await headscaleApi(config).deleteKey(row.headscaleKey);
-			const state = await io.read(ctx);
-			const list = [...state.revoked];
-			addRevoked(list, [{ link, route: "" }], now);
-			await io.write({ ...state, revoked: list }, ctx);
+			await markTunnelLinkRevoked(link, "", ctx);
 			return withState(row, now, now);
 		}
 		// A NetBird row without a key id is a sign-in link or an invite at the NetBird door: the sign-in rows fall
@@ -1625,10 +696,7 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 					if (still.on && still.expiresAt !== null && Number(row.expiresAt) === still.expiresAt) stopBridge();
 				});
 			}
-			const state = await io.read(ctx);
-			const list = [...state.revoked];
-			addRevoked(list, [{ link, route: "" }], now);
-			await io.write({ ...state, revoked: list }, ctx);
+			await markTunnelLinkRevoked(link, "", ctx);
 			return withState(row, now, now);
 		}
 		if ((row.purpose === "recovery" || row.purpose === "owner-login") && row.person !== null) {
@@ -1638,10 +706,7 @@ async function revokeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<L
 			await links.forget({ persons: [row.person] }, ctx);
 			const longer = await ctx.get(SignInLinks, {});
 			await longer.forget({ persons: [row.person] }, ctx);
-			const state = await io.read(ctx);
-			const list = [...state.revoked];
-			addRevoked(list, [{ link, route: "" }], now);
-			await io.write({ ...state, revoked: list }, ctx);
+			await markTunnelLinkRevoked(link, "", ctx);
 			return withState(row, now, now);
 		}
 		if (row.purpose === "invite") {
@@ -1662,7 +727,7 @@ async function removeLinkNow(link: LinkId, ctx: Ctx<PiRoamPrincipal>): Promise<v
 	const ledgerNow = await ctx.get(LedgerStore, {});
 	const row = await ledgerNow.get({ link }, ctx);
 	if (row === null) throw new Error("That link is not in the ledger.");
-	const revoked = await revokedLinks(ctx);
+	const revoked = await tunnelRevokedLinks(ctx);
 	const state = withState(row, Date.now(), revoked.get(String(link))).state;
 	if (state === "live") {
 		throw new Error("That link is still live: revoke it first, or wait until it ends on its own.");
@@ -1677,82 +742,6 @@ function channelOf(funnelOn: boolean): LinkChannel {
 	return funnelOn ? "funnel" : "tailnet";
 }
 
-/** A link's origin (`scheme://host`), with nothing of its path, query or hash: safe to keep in the ledger. */
-function originOnly(url: string): string {
-	try {
-		return new URL(url).origin;
-	} catch {
-		return "";
-	}
-}
-
-/** A URL's `host` (with its port), or `undefined` when the text does not parse as a URL. */
-function hostOfUrl(url: string): string | undefined {
-	try {
-		const host = new URL(url).host;
-		return host === "" ? undefined : host;
-	} catch {
-		return undefined;
-	}
-}
-
-/** Notes the bridge's current log tally on its newest ledger row (idempotent: the count is absolute). */
-async function recordBridgeActivity(reading: BridgeReading, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	if (reading.log.length === 0) return;
-	const ledger = await ctx.get(LedgerStore, {});
-	const rows = await ledger.recent({ limit: 20 }, ctx);
-	// The running bridge's own row: the live bridge row whose closing time matches this run's (or the newest live one).
-	const row =
-		(reading.expiresAt === null
-			? undefined
-			: rows.find(
-					(entry) =>
-						entry.purpose === "bridge" &&
-						entry.channel === "bridge" &&
-						entry.replacedAt === null &&
-						entry.expiresAt !== null &&
-						Number(entry.expiresAt) === reading.expiresAt,
-				)) ??
-		rows.find((entry) => entry.purpose === "bridge" && entry.channel === "bridge" && entry.replacedAt === null);
-	if (row === undefined) return;
-	const last = reading.log[reading.log.length - 1];
-	await ledger.activity({ link: row.link, uses: reading.log.length, at: epochOf(last.at) }, ctx);
-}
-
-/** Marks the live bridge ledger row for `expiresAt` revoked in the door's revocation list (a stopped bridge must not
- *  stay `live` until its old expiry). Runs outside the bridge lock; takes the tunnel lock itself. */
-async function markBridgeRevoked(expiresAt: number | null, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	if (expiresAt === null) return;
-	const io = tunnelIo;
-	if (io === undefined) return;
-	const ledger = await ctx.get(LedgerStore, {});
-	const rows = await ledger.recent({ limit: 20 }, ctx);
-	const row = rows.find(
-		(entry) =>
-			entry.purpose === "bridge" &&
-			entry.channel === "bridge" &&
-			entry.replacedAt === null &&
-			entry.expiresAt !== null &&
-			Number(entry.expiresAt) === expiresAt,
-	);
-	if (row === undefined) return;
-	await withTunnelLock(async () => {
-		const state = await io.read(ctx);
-		const list = [...state.revoked];
-		addRevoked(list, [{ link: row.link, route: "" }], Date.now());
-		await io.write({ ...state, revoked: list }, ctx);
-	});
-}
-
-/** The bridge's state with its address as a QR code (the panel's block characters and SVG). */
-async function bridgeAnswer(ctx: Ctx<PiRoamPrincipal>): Promise<BridgeStateData> {
-	const reading = readBridge();
-	if (reading.on) await recordBridgeActivity(reading, ctx);
-	if (reading.address === "") return { ...reading, qr: "", svg: "" };
-	const codes = await qrOf(reading.address);
-	return { ...reading, ...codes };
-}
-
 /** One ledger row as the panel reads it: the row, and where it stands now (replaced, then revoked, beat expired). */
 function withState(row: Omit<LedgerEntryData, "state">, now: number, revokedAt?: number): LedgerEntryData {
 	const state: LinkState =
@@ -1764,264 +753,6 @@ function withState(row: Omit<LedgerEntryData, "state">, now: number, revokedAt?:
 					? "expired"
 					: "live";
 	return { ...row, state };
-}
-
-// --- The QR codes ----------------------------------------------------------
-
-/** A bounded cache of QR renderings by URL (a URL's QR never changes). */
-const QR_CACHE = new Map<string, { readonly qr: string; readonly svg: string }>();
-const QR_CACHE_MAX = 16;
-
-/** A link's QR code, as terminal text and as SVG markup. */
-async function qrOf(url: string): Promise<{ qr: string; svg: string }> {
-	const cached = QR_CACHE.get(url);
-	if (cached !== undefined) return cached;
-	const svg = await QRCode.toString(url, { type: "svg", margin: 1, width: 240 });
-	const made = { qr: qrBlocks(url), svg };
-	if (QR_CACHE.size >= QR_CACHE_MAX) {
-		const oldest = QR_CACHE.keys().next().value;
-		if (oldest !== undefined) QR_CACHE.delete(oldest);
-	}
-	QR_CACHE.set(url, made);
-	return made;
-}
-
-/** A QR code as block characters (no ANSI colors, so any terminal and transcript render it). */
-function qrBlocks(url: string): string {
-	const qr = QRCode.create(url, { errorCorrectionLevel: "M" });
-	const size = qr.modules.size;
-	const lines: string[] = [];
-	for (let row = 0; row < size; row++) {
-		let line = "";
-		for (let col = 0; col < size; col++) {
-			line += qr.modules.get(row, col) !== 0 ? "\u2588\u2588" : "\u3000";
-		}
-		lines.push(line);
-	}
-	return lines.join("\n");
-}
-
-// --- The PWA ---------------------------------------------------------------
-
-/** The web app manifest: "Add to Home Screen" opens Pi Roam standalone. */
-const MANIFEST = {
-	name: "Pi Roam",
-	short_name: "Pi Roam",
-	description: "Pi Roam, over this machine's Tailscale.",
-	start_url: "/",
-	scope: "/",
-	display: "standalone",
-	orientation: "any",
-	background_color: "#0f172a",
-	theme_color: "#0f172a",
-	icons: [
-		{ src: "/_remote-roam/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-		{ src: "/_remote-roam/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
-	],
-};
-
-/** The head script: links the manifest and the icons into every page, and registers the service worker. */
-const HEAD_SCRIPT = `(function(){
-	try {
-		var head = document.head;
-		var manifest = document.createElement("link");
-		manifest.rel = "manifest";
-		manifest.href = "/_remote-roam/manifest.webmanifest";
-		head.appendChild(manifest);
-		var icon = document.createElement("link");
-		icon.rel = "apple-touch-icon";
-		icon.href = "/_remote-roam/icon-192.png";
-		head.appendChild(icon);
-		var theme = document.createElement("meta");
-		theme.name = "theme-color";
-		theme.content = "#0f172a";
-		head.appendChild(theme);
-		var mobileWebApp = document.createElement("meta");
-		mobileWebApp.name = "apple-mobile-web-app-capable";
-		mobileWebApp.content = "yes";
-		head.appendChild(mobileWebApp);
-		if ("serviceWorker" in navigator) {
-			window.addEventListener("load", function () {
-				navigator.serviceWorker.register("/_remote-roam/sw.js").catch(function () {});
-			});
-		}
-	} catch (error) {}
-})();`;
-
-/** The service worker: enough to make the installed app stand alone; it caches nothing. */
-const SERVICE_WORKER = `// pi-remote-roam: the app shell's worker. It caches nothing: Pi Roam's pages are live.
-self.addEventListener("install", function () {
-	self.skipWaiting();
-});
-self.addEventListener("activate", function (event) {
-	event.waitUntil(self.clients.claim());
-});
-`;
-
-// --- Headscale --------------------------------------------------------------
-
-/** The Headscale part with nothing configured: `unset`, no URL, no counts. */
-const EMPTY_HEADSCALE: HeadscaleStatusData = {
-	state: "unset",
-	url: "",
-	error: "",
-	devices: 0,
-	approvalOn: false,
-	httpsEnabled: false,
-};
-
-/** The Headscale client for the saved configuration; a plain-English refusal when none is set. */
-function headscaleClient(): {
-	readonly config: { readonly url: string; readonly token: string };
-	readonly api: ReturnType<typeof headscaleApi>;
-} {
-	const config = readHeadscaleConfig();
-	if (config === undefined) {
-		throw new Error("Headscale is not set up: add its API key first.");
-	}
-	return { config, api: headscaleApi(config) };
-}
-
-/** A failure's plain sentence, short enough for a stored error. */
-function plainFailure(error: unknown): string {
-	return String((error as Error)?.message ?? error).slice(0, 300);
-}
-
-/**
- * Calls the Headscale API now and answers the fresh state part — never a thrown fetch error: an unreachable server
- * or a refused key comes back as `unreachable` with headscale.ts's own plain sentence naming it.
- */
-async function headscaleCheckNow(): Promise<HeadscaleStatusData> {
-	const config = readHeadscaleConfig();
-	if (config === undefined) return { ...EMPTY_HEADSCALE };
-	const url = originOnly(config.url);
-	try {
-		const api = headscaleApi(config);
-		const [devices, settings] = await Promise.all([api.devices(), api.settings()]);
-		return {
-			state: "ready",
-			url,
-			error: "",
-			devices: devices.length,
-			approvalOn: settings.devicesApprovalOn,
-			httpsEnabled: settings.httpsEnabled,
-		};
-	} catch (error) {
-		return {
-			state: "unreachable",
-			url,
-			error: plainFailure(error),
-			devices: 0,
-			approvalOn: false,
-			httpsEnabled: false,
-		};
-	}
-}
-
-/** The Headscale network's devices (a fresh call; a plain error when not set up or unreachable). */
-async function headscaleDevicesNow(): Promise<HeadscaleDeviceData[]> {
-	const { api } = headscaleClient();
-	return (await api.devices()).map((device) => ({ ...device }));
-}
-
-/**
- * One Headscale device by its id, or by a name that matches exactly one device: a name matching none or several is
- * a plain error naming it.
- */
-async function headscaleDeviceTarget(api: ReturnType<typeof headscaleApi>, asked: string): Promise<HeadscaleDevice> {
-	const devices = await api.devices();
-	const wanted = asked.trim();
-	const byId = devices.find((device) => device.id === wanted);
-	if (byId !== undefined) return byId;
-	const low = wanted.toLowerCase();
-	const matches = devices.filter(
-		(device) => device.name.toLowerCase() === low || device.name.toLowerCase().split(".")[0] === low,
-	);
-	if (matches.length === 0) {
-		throw new Error(`No Headscale device matches "${wanted}": name its id instead (headscaleDevices lists them).`);
-	}
-	if (matches.length > 1) {
-		throw new Error(
-			`"${wanted}" matches ${matches.length} Headscale devices: name one by its id instead (headscaleDevices lists them).`,
-		);
-	}
-	return matches[0];
-}
-
-/** Removes one Headscale device. A device already gone is the answer the caller wanted. */
-async function headscaleRemoveDeviceNow(device: string): Promise<null> {
-	const { api } = headscaleClient();
-	const target = await headscaleDeviceTarget(api, device);
-	await api.removeDevice(target.id);
-	return null;
-}
-
-/** Approves or unapproves one Headscale device. */
-async function headscaleAuthorizeDeviceNow(device: string, authorized: boolean): Promise<null> {
-	const { api } = headscaleClient();
-	const target = await headscaleDeviceTarget(api, device);
-	await api.authorizeDevice(target.id, authorized);
-	return null;
-}
-
-/** Saves the Headscale API key for this Pi's Headscale server (its URL from the tailscale client's own prefs). */
-async function headscaleConfigureNow(input: { readonly token: string }): Promise<HeadscaleStatusData> {
-	const control = await readTailscaleControl();
-	if (control.server !== "headscale") {
-		throw new Error("This Pi's tailscale client is not joined to Headscale: there is nothing to set up.");
-	}
-	writeHeadscaleConfig({ url: control.url, token: input.token.trim() });
-	return await headscaleCheckNow();
-}
-
-/** Forgets the Headscale configuration (the API key with it). */
-function headscaleClearNow(): HeadscaleStatusData {
-	clearHeadscaleConfig();
-	return { ...EMPTY_HEADSCALE };
-}
-
-/**
- * Mints a one-off Headscale join key (auth key, preapproved) described `Pi — <intendedFor>` (`days` to live, 7 by
- * default — Headscale's own range is 1 to 90). The ledger keeps the key's id — never its plain text or the API key.
- */
-async function headscaleJoinKeyNow(
-	input: { readonly intendedFor: string; readonly days?: number },
-	ctx: Ctx<PiRoamPrincipal>,
-): Promise<HeadscaleKeyAnswerData> {
-	const { config, api } = headscaleClient();
-	const named = input.intendedFor.trim();
-	if (named === "") throw new Error("Say who the join key is for (e.g. Guest).");
-	// Headscale's key description is at most 50 characters.
-	const label = `Pi — ${named}`.slice(0, 50);
-	const minted = await api.createKey({
-		description: label,
-		expiresInDays: input.days ?? 7,
-		preauthorized: true,
-	});
-	const origin = originOnly(config.url);
-	const ledger = await ctx.get(LedgerStore, {});
-	const link = await ledger.log(
-		{
-			link: {
-				purpose: "headscale-key",
-				person: null,
-				intendedFor: label,
-				channel: "headscale",
-				origin,
-				expiresAt: epochOf(minted.expiresAt),
-				headscaleKey: minted.id,
-			},
-		},
-		ctx,
-	);
-	return {
-		link,
-		label,
-		key: minted.plainKey,
-		command: `tailscale up --login-server ${origin} --authkey ${minted.plainKey}`,
-		url: origin,
-		expiresAt: epochOf(minted.expiresAt),
-	};
 }
 
 // --- The facet -------------------------------------------------------------
@@ -2053,7 +784,7 @@ export default defineFacet((host) => {
 			// A saved configuration is checked once at load, so a door a restart closed opens again on its own — the
 			// check is this load's own, never a request's.
 			if (readNetbirdConfig() !== undefined) await netbirdCheckNow();
-			await reconcileNetbirdDoor(ctx);
+			await reconcileNetbirdDoor(ctx, currentPort());
 		} catch {
 			// The door is reconciled again on the next check; nothing here may fail the access thing.
 		}
@@ -2075,13 +806,17 @@ export default defineFacet((host) => {
 	host.serve(roamPlugin.local("opentunnel-io", { version: 1, params: {}, members: {} }), (_params, self) => {
 		const tunnelStore = self.get(TunnelStore, {});
 		const ledgerRef = self.get(LedgerStore, {});
-		tunnelIo = {
-			read: (ctx) => tunnelStore.get({}, ctx),
-			write: (state, ctx) => tunnelStore.set({ state }, ctx).then(() => undefined),
-			log: (link, ctx) => ledgerRef.log({ link }, ctx),
-			get: (link, ctx) => ledgerRef.get({ link }, ctx),
-			recent: (ctx) => ledgerRef.recent({ limit: 100 }, ctx),
-		};
+		initTunnelDoor({
+			io: {
+				read: (ctx) => tunnelStore.get({}, ctx),
+				write: (state, ctx) => tunnelStore.set({ state }, ctx).then(() => undefined),
+				log: (link, ctx) => ledgerRef.log({ link }, ctx),
+				get: (link, ctx) => ledgerRef.get({ link }, ctx),
+				recent: (ctx) => ledgerRef.recent({ limit: 100 }, ctx),
+			},
+			port: () => currentPort(),
+			withRootContext: (fn) => withRootContext(fn),
+		});
 		// Pi Roam refuses a Host name no plugin admits: the door's live routes are admitted while it is open.
 		self.contribute(
 			Http,
@@ -2100,7 +835,7 @@ export default defineFacet((host) => {
 	killStaleBridge();
 	// The base's runtime, for the live-server check and the port a close puts back.
 	host.serve(roamPlugin.local("runtime", { version: 1, params: {}, members: {} }), (_params, self) => {
-		runtimeRef = self.registry(ServerRuntime);
+		serviceState.runtimeRef = self.registry(ServerRuntime);
 		return {};
 	});
 	// The owner's recovery links: Pi Roam's native device sign-in for an EXISTING person's row, for the moment every
@@ -2178,7 +913,7 @@ export default defineFacet((host) => {
 					const rows = found.filter(
 						(row): row is { person: PersonId; name: string; owner: boolean } => row !== undefined,
 					);
-					return rows.sort((a, b) => a.name.localeCompare(b.name));
+					return rows.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 1000);
 				},
 				makeLink: async ({ person, origin, intendedFor }, ctx): Promise<RecoveryData> => {
 					const people = await ctx.get(People, {});
@@ -2231,7 +966,7 @@ export default defineFacet((host) => {
 			statusIo = { access: thing, store };
 			// The port this Pi listens on, as the base's runtime says it (read at the object's start).
 			const port = self.registry(ServerRuntime).value.listening?.()?.port ?? 0;
-			serverPort = port;
+			serviceState.serverPort = port;
 			const read = () => self.liveQuery(store.rows.one, { access: thing }, { first: 1 });
 			let row: ReturnType<typeof read> | undefined;
 			const theRow = () => {
@@ -2266,7 +1001,8 @@ export default defineFacet((host) => {
 					const ms = durationMs(duration);
 					if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
 					// Funnel rides Tailscale's hosted ingress: a Headscale-joined client cannot offer it.
-					if ((await readTailscaleControl()).server === "headscale") {
+					const control = await readTailscaleControl();
+					if (control.server === "headscale") {
 						throw new Error(
 							"Funnel runs on Tailscale's hosted service and is not available on Headscale — use the OpenTunnel door or the NetBird door for guests.",
 						);
@@ -2275,7 +1011,7 @@ export default defineFacet((host) => {
 					const until = Date.now() + ms;
 					markerWrite(until);
 					armFunnelExpiry(until);
-					return withNetbird(await refresh(thing, store, ctx));
+					return withNetbird(await refresh(thing, store, ctx, control));
 				},
 				funnelStop: async (_input, ctx) => {
 					await closeFunnel();
@@ -2331,15 +1067,15 @@ export default defineFacet((host) => {
 					return { url: rewritten, hostname: hostOfUrl(rewritten) ?? host, ...codes };
 				},
 				ledger: async (_input, ctx) => {
-					const rows = await ledger.recent({ limit: 100 }, ctx);
-					const revoked = await revokedLinks(ctx);
+					const rows = await ledger.recent({ limit: 200 }, ctx);
+					const revoked = await tunnelRevokedLinks(ctx);
 					const now = Date.now();
 					return rows.map((row) => withState(row, now, revoked.get(String(row.link))));
 				},
 				relabel: async ({ link, intendedFor }, ctx) => {
 					const row = await ledger.relabel({ link, intendedFor: intendedFor.trim() }, ctx);
-					const revoked = await revokedLinks(ctx);
-					return withState(row, Date.now(), revoked.get(String(row.link)));
+					const revoked = await tunnelRevokedLinks(ctx);
+					return withState(row, Date.now(), revoked.get(String(link)));
 				},
 				who: async (_input, ctx) => {
 					const people = await ctx.get(People, {});
@@ -2386,44 +1122,8 @@ export default defineFacet((host) => {
 				},
 				bridge: async (_input, ctx) => await bridgeAnswer(ctx),
 				bridgeStart: async ({ duration, intendedFor }, ctx) =>
-					await withBridgeLock(async () => {
-						const ms = durationMs(duration);
-						if (ms === undefined) throw new Error(`Not a duration, or past 90 days: ${duration}`);
-						if (port === 0) throw new Error("pi-roam: the server does not listen yet");
-						const named = (intendedFor ?? "").trim();
-						const reading = await startBridge(port, ms, named);
-						// The ledger records the bridge and who it is for — never the address, which is the capability itself.
-						try {
-							await ledger.log(
-								{
-									link: {
-										purpose: "bridge",
-										person: null,
-										intendedFor: named,
-										channel: "bridge",
-										origin: "",
-										expiresAt: reading.expiresAt === null ? null : epochOf(reading.expiresAt),
-									},
-								},
-								ctx,
-							);
-						} catch (failure) {
-							// No untracked bridge: if its ledger row could not be written, stop it again.
-							stopBridge();
-							throw failure;
-						}
-						return await bridgeAnswer(ctx);
-					}),
-				bridgeStop: async (_input, ctx) => {
-					const before = await withBridgeLock(async () => {
-						const reading = readBridge();
-						if (reading.on) await recordBridgeActivity(reading, ctx);
-						stopBridge();
-						return reading;
-					});
-					if (before.on) await markBridgeRevoked(before.expiresAt, ctx);
-					return await bridgeAnswer(ctx);
-				},
+					await bridgeStartNow({ duration, ...(intendedFor === undefined ? {} : { intendedFor }), port }, ctx),
+				bridgeStop: async (_input, ctx) => await bridgeStopNow(ctx),
 				tunnel: async (_input, ctx) => tunnelAnswer(ctx),
 				tunnelStart: async ({ duration, intendedFor }, ctx) => tunnelStartNow(duration, intendedFor, ctx),
 				tunnelStop: async (_input, ctx) => tunnelStopNow(ctx),
@@ -2452,27 +1152,27 @@ export default defineFacet((host) => {
 				tunnelInstall: async (_input, ctx) => tunnelInstallNow(ctx),
 				netbirdCheck: async (_input, ctx) => {
 					await netbirdCheckNow();
-					return await reconcileNetbirdDoor(ctx);
+					return await reconcileNetbirdDoor(ctx, currentPort());
 				},
 				netbirdPeers: async (_input, ctx) => {
 					const peers = await netbirdPeersNow();
-					await reconcileNetbirdDoor(ctx);
+					await reconcileNetbirdDoor(ctx, currentPort());
 					return peers;
 				},
 				netbirdSetupKey: async ({ intendedFor, days }, ctx) =>
 					netbirdSetupKeyNow({ intendedFor, ...(days === undefined ? {} : { days }) }, ctx),
 				netbirdRemovePeer: async ({ peer }, ctx) => {
 					const done = await netbirdRemovePeerNow(peer);
-					await reconcileNetbirdDoor(ctx);
+					await reconcileNetbirdDoor(ctx, currentPort());
 					return done;
 				},
 				netbirdConfigure: async ({ url, token }, ctx) => {
 					await netbirdConfigureNow({ url, token });
-					return await reconcileNetbirdDoor(ctx);
+					return await reconcileNetbirdDoor(ctx, currentPort());
 				},
 				netbirdClear: async (_input, ctx) => {
 					netbirdClearNow();
-					return await reconcileNetbirdDoor(ctx);
+					return await reconcileNetbirdDoor(ctx, currentPort());
 				},
 				headscaleCheck: async (_input, _ctx) => await headscaleCheckNow(),
 				headscaleDevices: async (_input, _ctx) => await headscaleDevicesNow(),
@@ -2490,7 +1190,8 @@ export default defineFacet((host) => {
 			await (await ctx.get(AccessStore, {})).clear({ access: thing }, ctx);
 		},
 	});
-	// The PWA: the manifest, the icons, the worker, and the head script that links them into every page.
+	// The PWA: the manifest, the icons, the worker, the NetBird door's local CA, and the head script that links them
+	// into every page.
 	host.serve(roamPlugin.local("pwa", { version: 1, params: {}, members: {} }), (_params, self) => {
 		self.contribute(Http, {
 			routes: {
@@ -2501,44 +1202,31 @@ export default defineFacet((host) => {
 				"GET /_remote-roam/sw.js": swRoute(),
 				"GET /_remote-roam/icon-192.png": iconRoute(192),
 				"GET /_remote-roam/icon-512.png": iconRoute(512),
+				"GET /_remote-roam/netbird-ca.pem": {
+					public: true,
+					handler: async () => {
+						const pem = netbirdDoorCaPem();
+						if (pem === undefined) {
+							return {
+								kind: "json" as const,
+								status: 404,
+								value: { error: "No NetBird door certificate has been made yet." },
+							};
+						}
+						const bytes = Buffer.from(pem, "utf8");
+						return {
+							kind: "bytes" as const,
+							mime: "application/x-pem-file; charset=utf-8",
+							size: bytes.length,
+							download: "remote-roam-netbird-ca.pem",
+							read: async (offset: number, length: number) => bytes.subarray(offset, offset + length),
+							headers: { "Cache-Control": "no-store" },
+						};
+					},
+				},
 			},
 		});
 		self.contribute(PageHeadScripts, { source: HEAD_SCRIPT, when: "always" });
 		return {};
 	});
 });
-
-/**
- * The worker script's route. A `kind: "bytes"` answer is a *ranged* read: the host calls `read(offset, length)` again
- * and again, walking through the body until a read comes back short, so `read` must cut from `offset` and `size` must
- * say how far the body goes - a read that answers the whole body whatever the offset streams it forever, and a browser
- * assembling the worker script then grows its buffer until it dies (issue #1).
- */
-export function swRoute() {
-	const bytes = new TextEncoder().encode(SERVICE_WORKER);
-	return {
-		public: true as const,
-		handler: async () => ({
-			kind: "bytes" as const,
-			mime: "text/javascript",
-			size: bytes.length,
-			inline: true as const,
-			read: async (offset: number, length: number) => bytes.subarray(offset, offset + length),
-		}),
-	};
-}
-
-/** One icon route: the PNG at `size`, answered whole (a ranged read like `swRoute`, at a declared `size`). */
-export function iconRoute(size: number) {
-	const body = ICONS.get(size) ?? new Uint8Array();
-	return {
-		public: true as const,
-		handler: async () => ({
-			kind: "bytes" as const,
-			mime: "image/png",
-			size: body.length,
-			inline: true as const,
-			read: async (offset: number, length: number) => body.subarray(offset, offset + length),
-		}),
-	};
-}

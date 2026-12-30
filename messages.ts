@@ -321,9 +321,13 @@ export const messages = roamPlugin.messages({
 		netbirdPeersEmpty: "No peers yet — a device joins with a setup key (Links & QR tab).",
 		netbirdDoorAddress: "NetBird door address",
 		netbirdDoorLine:
-			"Pi Roam is reachable over your NetBird network at this address. Your browser shows a certificate warning once — it is this plugin's own certificate.",
+			"Pi Roam is reachable over your NetBird network at this address. Your browser warns about the certificate until the plugin's local CA is installed on that device.",
 		netbirdDoorError: "The door could not open: {error}",
 		netbirdDoorCopy: "Copy NetBird door address",
+		netbirdDoorCert: "Door certificate",
+		netbirdDoorCertDownload: "Download CA certificate",
+		netbirdDoorCertHint:
+			"the plugin's local root CA — install it once on each device to stop the browser's certificate warning",
 		netbirdDoorLog: "Connection log",
 		netbirdDoorLogEmpty: "No connection yet.",
 		netbirdDoorVisitOpen: "connected",

@@ -736,7 +736,7 @@ export const SignInRecovery = roamPlugin.remote("sign-in-recovery", {
 	state: {},
 	methods: {
 		/** The people of this Pi (root roles), by name. */
-		listPeople: method(obj({}), arr(PersonRow)),
+		listPeople: method(obj({}), arr(PersonRow, { max: 1000 })),
 		/**
 		 * A one-time sign-in link for that person's existing row, at this Pi's public address, with its QR code; recorded
 		 * in the ledger bound to that person (`intendedFor`: the owner's name for them, the person's own name when empty).

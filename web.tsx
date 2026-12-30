@@ -37,7 +37,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type SharePartProps, ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import QRCode from "qrcode";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
 	AccessKind,
 	AccessView,
@@ -275,7 +275,7 @@ function GuestFunnelPart(_props: SharePartProps) {
 }
 
 /** One tailnet peer: online dot, name, OS, its path as a chip, and its traffic. */
-function PeerRow({ peer }: { readonly peer: StatusData["peers"][number] }) {
+const PeerRow = memo(function PeerRow({ peer }: { readonly peer: StatusData["peers"][number] }) {
 	const how = peer.online ? (peer.direct ? "direct" : peer.relay !== "" ? `relay ${peer.relay}` : "relay") : "offline";
 	const seen = peer.online ? "" : peer.lastSeen === "" ? "" : ` · ${peer.lastSeen.slice(0, 10)}`;
 	return (
@@ -301,19 +301,21 @@ function PeerRow({ peer }: { readonly peer: StatusData["peers"][number] }) {
 			</span>
 		</Row>
 	);
-}
+});
 
 /** One NetBird peer: name, NetBird address, connected or offline, when last seen, its user — and Remove. */
-function NetbirdPeerRow({
+const NetbirdPeerRow = memo(function NetbirdPeerRow({
 	peer,
 	armed,
 	removing,
+	onArm,
 	onRemove,
 }: {
 	readonly peer: NetbirdPeerData;
 	readonly armed: boolean;
 	readonly removing: boolean;
-	readonly onRemove: () => void;
+	readonly onArm: (peer: NetbirdPeerData) => void;
+	readonly onRemove: (peer: NetbirdPeerData) => void;
 }) {
 	const { t } = useMessages(messages);
 	const seen =
@@ -342,12 +344,18 @@ function NetbirdPeerRow({
 			<span style={MUTED}>{peer.connected ? t("netbirdConnected") : t("offline")}</span>
 			<span style={MUTED}>{t("netbirdLastSeen").replace("{when}", seen)}</span>
 			<span style={MUTED}>{peer.user}</span>
-			<Button hierarchy="secondary" semantic="negative" pending={removing} disabled={removing} onClick={onRemove}>
+			<Button
+				hierarchy="secondary"
+				semantic="negative"
+				pending={removing}
+				disabled={removing}
+				onClick={() => (armed ? onRemove(peer) : onArm(peer))}
+			>
 				{armed ? t("netbirdRemoveSure").replace("{name}", peer.name) : t("netbirdRemove")}
 			</Button>
 		</Row>
 	);
-}
+});
 
 /** A bounded cache of locally rendered QR SVGs by text (an origin's QR never changes). */
 const QR_SVG_CACHE = new Map<string, string>();
@@ -367,7 +375,7 @@ async function qrSvgOf(text: string): Promise<string> {
 }
 
 /** The NetBird door address as a QR code, made here (the server gives the door no code of its own). */
-function NetbirdDoorQr({ origin }: { readonly origin: string }) {
+const NetbirdDoorQr = memo(function NetbirdDoorQr({ origin }: { readonly origin: string }) {
 	const [svg, setSvg] = useState("");
 	useEffect(() => {
 		let live = true;
@@ -397,10 +405,10 @@ function NetbirdDoorQr({ origin }: { readonly origin: string }) {
 			dangerouslySetInnerHTML={{ __html: svg }}
 		/>
 	);
-}
+});
 
 /** A made link's display: its URL with a copy button, and the QR on white. */
-function LinkShow({ answer }: { readonly answer: LinkData }) {
+const LinkShow = memo(function LinkShow({ answer }: { readonly answer: LinkData }) {
 	return (
 		<Stack gap="small" data-tailscale-qr>
 			<Row gap={8} between>
@@ -426,7 +434,7 @@ function LinkShow({ answer }: { readonly answer: LinkData }) {
 			/>
 		</Stack>
 	);
-}
+});
 
 /** The word each ledger purpose, channel and state is shown with (the messages' keys). */
 const PURPOSE_WORDS = {
@@ -475,7 +483,7 @@ const DURATION_CHOICES = [
 ] as const;
 
 /** One shared time picker for the funnel, bridge, OpenTunnel and sign-in links: the same look and choices everywhere. */
-function DurationSelect({
+const DurationSelect = memo(function DurationSelect({
 	value,
 	onChange,
 	label,
@@ -500,7 +508,7 @@ function DurationSelect({
 			))}
 		</select>
 	);
-}
+});
 
 /** When something in the ledger happened, short ("27 Dec, 22:10"). */
 function whenOf(ms: number): string {
@@ -508,7 +516,7 @@ function whenOf(ms: number): string {
 }
 
 /** One ledger row: who it is for (or Unnamed), what it is, the door it travels, when it was made, and where it stands. */
-function LedgerRow({
+const LedgerRow = memo(function LedgerRow({
 	entry,
 	onRelabel,
 	onRevoke,
@@ -667,10 +675,10 @@ function LedgerRow({
 			{note !== "" && <span style={MUTED}>{note}</span>}
 		</Row>
 	);
-}
+});
 
 /** The ledger: live links first (named, then unnamed apart), then the History of expired, replaced and revoked ones. */
-function LedgerSection({
+const LedgerSection = memo(function LedgerSection({
 	ledger,
 	onRelabel,
 	onRevoke,
@@ -766,15 +774,16 @@ function LedgerSection({
 			)}
 		</Section>
 	);
-}
+});
 
 /** One person: their own name, the owner's word for who they are, and (owner only) remove. */
-function WhoLine({
+const WhoLine = memo(function WhoLine({
 	row,
 	onAlias,
 	removable,
 	busy,
 	removing,
+	onArm,
 	onRemove,
 }: {
 	readonly row: WhoRowData;
@@ -782,7 +791,8 @@ function WhoLine({
 	readonly removable: boolean;
 	readonly busy: boolean;
 	readonly removing: boolean;
-	readonly onRemove: () => void;
+	readonly onArm: (row: WhoRowData) => void;
+	readonly onRemove: (row: WhoRowData) => void;
 }) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState(row.alias);
@@ -807,19 +817,24 @@ function WhoLine({
 				{t("whoSave")}
 			</Button>
 			{removable && (
-				<Button semantic="negative" pending={busy && removing} disabled={busy} onClick={onRemove}>
+				<Button
+					semantic="negative"
+					pending={busy && removing}
+					disabled={busy}
+					onClick={() => (removing ? onRemove(row) : onArm(row))}
+				>
 					{removing ? t("recoveryRemoveSure").replace("{name}", row.name) : t("recoveryRemove")}
 				</Button>
 			)}
 		</Row>
 	);
-}
+});
 
 /**
  * The people of this Pi, one row each: who the owner says they are (an alias, saved per person) and removal.
  * Sign-in links and invites are made below, in Links & QR, where the door a link opens on is chosen. Admin's alone.
  */
-function PeopleSection({
+const PeopleSection = memo(function PeopleSection({
 	who,
 	onAlias,
 	onChanged,
@@ -839,21 +854,25 @@ function PeopleSection({
 	// role row and group membership naming them, revokes the invite links they made, and the sign-in plugin's
 	// removed-persons step ends their sign-ins and closes their links. Owners are never removable; the button
 	// asks twice before it calls.
-	const remove = async (row: WhoRowData) => {
-		if (acts === undefined) return;
-		setError(null);
-		setBusy(row.person);
-		try {
-			await acts.removePerson({ person: row.person }, BACKGROUND_CONTEXT);
-			setRemoving(undefined);
-			onChanged();
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-			setRemoving(undefined);
-		} finally {
-			setBusy(undefined);
-		}
-	};
+	const remove = useCallback(
+		async (row: WhoRowData) => {
+			if (acts === undefined) return;
+			setError(null);
+			setBusy(row.person);
+			try {
+				await acts.removePerson({ person: row.person }, BACKGROUND_CONTEXT);
+				setRemoving(undefined);
+				onChanged();
+			} catch (cause) {
+				setError(cause instanceof Error ? cause.message : String(cause));
+				setRemoving(undefined);
+			} finally {
+				setBusy(undefined);
+			}
+		},
+		[acts, onChanged],
+	);
+	const armRemove = useCallback((row: WhoRowData) => setRemoving(row.person), []);
 	const rows = who ?? [];
 	const chosen = rows.find((row) => row.person === removing);
 	return (
@@ -870,7 +889,8 @@ function PeopleSection({
 							removable={acts !== undefined && !row.owner}
 							busy={busy === row.person}
 							removing={removing === row.person}
-							onRemove={removing === row.person ? () => void remove(row) : () => setRemoving(row.person)}
+							onArm={armRemove}
+							onRemove={remove}
 						/>
 					))}
 				</Stack>
@@ -879,7 +899,7 @@ function PeopleSection({
 			<ErrorLine text={error ?? undefined} />
 		</Section>
 	);
-}
+});
 
 /** The access panel (Remote Access): five tabs — Tailscale (the address, Ways in, the tailnet peers), OpenTunnel (its door line and door), NetBird (its line and section), People (who's who, adding a person, invites not yet joined), and Links & QR (the link builder and the link ledger). The last two panels stay mounted across tabs. */
 function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_READ>) {
@@ -1122,20 +1142,24 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 	useEffect(() => {
 		if (nbState === "ready") void reloadNetbirdPeers();
 	}, [nbState, reloadNetbirdPeers]);
-	const removeNetbirdPeerNow = async (peer: NetbirdPeerData) => {
-		if (control === undefined) return;
-		setNbRemoving(peer.id);
-		const answer = await netbirdRemoveRun((ctx) => control.netbirdRemovePeer({ peer: peer.id }, ctx));
-		setNbRemoving(undefined);
-		if (answer.kind === "done") {
-			setNbArmed(undefined);
-			setNbPeers((rows) => rows?.filter((row) => row.id !== peer.id));
-			void checkNetbirdNow();
-			void reloadNetbirdPeers();
-		} else if (answer.kind === "failed") {
-			setNbError(answer.error);
-		}
-	};
+	const removeNetbirdPeerNow = useCallback(
+		async (peer: NetbirdPeerData) => {
+			if (control === undefined) return;
+			setNbRemoving(peer.id);
+			const answer = await netbirdRemoveRun((ctx) => control.netbirdRemovePeer({ peer: peer.id }, ctx));
+			setNbRemoving(undefined);
+			if (answer.kind === "done") {
+				setNbArmed(undefined);
+				setNbPeers((rows) => rows?.filter((row) => row.id !== peer.id));
+				void checkNetbirdNow();
+				void reloadNetbirdPeers();
+			} else if (answer.kind === "failed") {
+				setNbError(answer.error);
+			}
+		},
+		[control, netbirdRemoveRun, checkNetbirdNow, reloadNetbirdPeers],
+	);
+	const armNetbirdPeer = useCallback((peer: NetbirdPeerData) => setNbArmed(peer.id), []);
 	// Headscale: the part comes from its own check (`headscaleCheck` answers it fresh; the thing's stored state
 	// keeps none of it), so the panel asks once it knows this Pi is on Headscale, again on Test and on Refresh,
 	// and Save/Forget set it from their answers.
@@ -1256,12 +1280,17 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 			? ""
 			: new Date(status.funnelExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	// Each tab's state, as its dot: Tailscale when the tailnet (Serve or the funnel) or the bridge is up;
-	// OpenTunnel when the door is open (amber while it reports a problem); NetBird once set up and reaching its
-	// server (amber while a check cannot reach it).
+	// OpenTunnel when the door is open (amber while it reports a problem); NetBird when its door is open (amber
+	// while the door reports a problem or NetBird itself is unreachable).
 	const tabStates: Record<"tailscale" | "opentunnel" | "netbird", TabState | undefined> = {
 		tailscale: status.serveOn || status.funnelOn || bridge?.on === true ? "on" : undefined,
 		opentunnel: tunnel?.on === true ? "on" : tunnel?.phase === "error" ? "warn" : undefined,
-		netbird: nb?.state === "ready" ? "on" : nb?.state === "unreachable" ? "warn" : undefined,
+		netbird:
+			nb?.door.open === true
+				? "on"
+				: nb !== undefined && (nb.door.error !== "" || nb.state === "unreachable")
+					? "warn"
+					: undefined,
 	};
 	const tabAria = (label: string, state: TabState | undefined) =>
 		state === undefined ? undefined : `${label} — ${state === "warn" ? t("tabProblem") : t("tabUp")}`;
@@ -2249,6 +2278,17 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 														<code style={{ ...MONO, overflowWrap: "anywhere" }}>{nb.door.origin}</code>
 														<NetbirdDoorQr origin={nb.door.origin} />
 														<span style={MUTED}>{t("netbirdDoorLine")}</span>
+														<Row gap={8} between>
+															<span style={MUTED}>{t("netbirdDoorCert")}</span>
+															<a
+																href="/_remote-roam/netbird-ca.pem"
+																download
+																style={{ ...MUTED, color: "inherit", textDecoration: "underline" }}
+															>
+																{t("netbirdDoorCertDownload")}
+															</a>
+														</Row>
+														<span style={MUTED}>{t("netbirdDoorCertHint")}</span>
 														<span style={MUTED}>{t("netbirdDoorLog")}</span>
 														{nb.door.visits.length === 0 ? (
 															<span style={MUTED}>{t("netbirdDoorLogEmpty")}</span>
@@ -2306,11 +2346,8 @@ function AccessScreen({ held }: ThingViewProps<typeof AccessKind, typeof ACCESS_
 																peer={peer}
 																armed={nbArmed === peer.id}
 																removing={nbRemoving === peer.id}
-																onRemove={
-																	nbArmed === peer.id
-																		? () => void removeNetbirdPeerNow(peer)
-																		: () => setNbArmed(peer.id)
-																}
+																onArm={armNetbirdPeer}
+																onRemove={removeNetbirdPeerNow}
 															/>
 														))}
 													</Stack>
@@ -2995,6 +3032,11 @@ function PeoplePanel({ held }: { readonly held: ThingViewProps<typeof AccessKind
 		},
 		[control, aliasRun],
 	);
+	const reloadPeople = useCallback(() => {
+		void reloadWho();
+		// Removing a person revokes their links: the ledger is re-read beside the people.
+		void reloadLedger();
+	}, [reloadWho, reloadLedger]);
 	// Revoking a pending invite: only an OpenTunnel invite can be revoked here (a tailnet or NetBird invite is Pi
 	// Roam's own and is revoked in its Share dialog); `revokeLink` ends the route and answers its row as it now stands.
 	const revokePending = useCallback(
@@ -3062,15 +3104,7 @@ function PeoplePanel({ held }: { readonly held: ThingViewProps<typeof AccessKind
 	);
 	return (
 		<Stack gap="medium" data-tailscale-people>
-			<PeopleSection
-				who={who}
-				onAlias={saveAlias}
-				onChanged={() => {
-					void reloadWho();
-					// Removing a person revokes their links: the ledger is re-read beside the people.
-					void reloadLedger();
-				}}
-			/>
+			<PeopleSection who={who} onAlias={saveAlias} onChanged={reloadPeople} />
 			<Separator />
 			<Section part="add-person" title={t("addPersonTitle")} hint={t("addPersonLine")}>
 				{inviteDoors.length > 1 && (

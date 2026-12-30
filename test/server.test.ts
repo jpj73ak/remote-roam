@@ -3,7 +3,7 @@
 // `tailscale` calls run against this machine's CLI; a machine without one fails the refresh's method into
 // `lastError`, which is the state the kind keeps on such a machine).
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, it } from "node:test";
@@ -12,6 +12,7 @@ import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { AccessKind } from "../contract.ts";
 import accessServer from "../server.ts";
+import { markerClear, markerRead, markerWrite } from "../tailscale.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -69,4 +70,18 @@ it("an Admin's refresh answers the whole state and stores it", async () => {
 		assert.equal(typeof status.updatedAt, "number");
 		await until(ref.updatedAt!, (at) => at === status.updatedAt, within("the updatedAt", ctx));
 	});
+});
+
+it("the funnel marker lives in a private cache directory and is kept 0600", () => {
+	const until = Date.now() + 60_000;
+	chmodSync(CACHE_DIR, 0o755);
+	markerWrite(until);
+	try {
+		assert.equal(markerRead(), until);
+		assert.equal(statSync(CACHE_DIR).mode & 0o777, 0o700, "the cache directory is private");
+		assert.equal(statSync(join(CACHE_DIR, "funnel.json")).mode & 0o777, 0o600, "the marker is private");
+	} finally {
+		markerClear();
+	}
+	assert.equal(markerRead(), null);
 });

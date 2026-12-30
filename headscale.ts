@@ -14,9 +14,9 @@
 //   POST   /api/v2/tailnet/-/keys                    → a key; this answer alone carries its plain `key` (≤ 50-char description, ≤ 90 days)
 //   DELETE /api/v2/tailnet/-/keys/{keyId}            → {} (the key revoked; devices that joined stay until removed)
 
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cacheRoot } from "./cache.ts";
+import { cacheRoot, ensurePrivateDir } from "./cache.ts";
 
 /** Where this Pi's Headscale API key lives: one small file, private to the server's user. */
 function configPath(): string {
@@ -81,7 +81,7 @@ function checked(config: HeadscaleConfig): URL {
 /** Saves the configuration (validated first), private to the server's user. */
 export function writeHeadscaleConfig(config: HeadscaleConfig): void {
 	checked(config);
-	mkdirSync(dirname(configPath()), { recursive: true, mode: 0o700 });
+	ensurePrivateDir(dirname(configPath()));
 	writeFileSync(configPath(), `${JSON.stringify(config, null, "\t")}\n`, { mode: 0o600 });
 	try {
 		chmodSync(configPath(), 0o600);

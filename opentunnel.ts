@@ -459,6 +459,35 @@ export function readVisits(limit = 40): TunnelVisitEvent[] {
 /** The release the Download button installs: a tested, pinned one; its checksums come from the release's SHA256SUMS. */
 const RELEASE = "v0.7.0";
 const RELEASES = `https://github.com/anomalyco/opentunnel/releases/download/${RELEASE}`;
+/** The checksum list is a few small lines; the archive is a few megabytes. */
+const SUMS_MAX_BYTES = 1 * 1024 * 1024;
+const ARCHIVE_MAX_BYTES = 64 * 1024 * 1024;
+
+/** Reads a response body up to `max` bytes, refusing a declared or streamed size past it before buffering more. */
+async function readAtMost(response: Response, max: number, what: string): Promise<Buffer> {
+	const declared = Number(response.headers.get("content-length") ?? "");
+	if (Number.isFinite(declared) && declared > max) throw new Error(`${what} is unexpectedly large`);
+	if (response.body === null) return Buffer.alloc(0);
+	const reader = response.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (value === undefined) continue;
+			total += value.byteLength;
+			if (total > max) {
+				await reader.cancel().catch(() => {});
+				throw new Error(`${what} is unexpectedly large`);
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	return Buffer.concat(chunks, total);
+}
 
 /**
  * Downloads this plugin's copy of the `opentunnel` binary from GitHub releases into its cache, verifying the
@@ -474,7 +503,7 @@ export async function downloadOpenTunnel(): Promise<string> {
 	const asset = `opentunnel-${os}-${arch}.tar.gz`;
 	const sumsResponse = await fetch(`${RELEASES}/SHA256SUMS`, { signal: AbortSignal.timeout(30_000) });
 	if (!sumsResponse.ok) throw new Error(`opentunnel's checksums could not be fetched (HTTP ${sumsResponse.status})`);
-	const sums = await sumsResponse.text();
+	const sums = (await readAtMost(sumsResponse, SUMS_MAX_BYTES, "the opentunnel release's checksums")).toString("utf8");
 	const line = sums
 		.split("\n")
 		.map((row) => row.trim())
@@ -484,8 +513,7 @@ export async function downloadOpenTunnel(): Promise<string> {
 	if (!/^[0-9a-f]{64}$/.test(want)) throw new Error("the opentunnel release's checksum line is not a SHA-256");
 	const response = await fetch(`${RELEASES}/${asset}`, { signal: AbortSignal.timeout(120_000) });
 	if (!response.ok) throw new Error(`the opentunnel binary could not be downloaded (HTTP ${response.status})`);
-	const bytes = Buffer.from(await response.arrayBuffer());
-	if (bytes.length > 64 * 1024 * 1024) throw new Error("the downloaded opentunnel archive is unexpectedly large");
+	const bytes = await readAtMost(response, ARCHIVE_MAX_BYTES, "the downloaded opentunnel archive");
 	const got = createHash("sha256").update(bytes).digest("hex");
 	if (got !== want)
 		throw new Error("the downloaded opentunnel archive does not match the release's SHA-256: nothing installed");
